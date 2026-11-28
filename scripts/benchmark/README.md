@@ -69,13 +69,12 @@ The run prints a human-readable summary as it goes, then the full JSON.
 `results/*.json` is gitignored (see `results/.gitignore`) — results are
 local artifacts, not committed. Commit only the harness.
 
-## What is NOT measured here (Phase 1)
+## What is NOT measured here
 
-Browser-dependent benchmarks land in **Phase 1**: time-to-first-token
-(TTFT), tokens/sec, and WebGPU / WASM-SIMD capability probes require a
-real browser harness and cannot run headless in this environment. Until
-then those numbers are **pending browser harness (Phase 1)** — do not
-invent them.
+Time-to-first-token (TTFT), tokens/sec and WebGPU / WASM-SIMD capability
+probes need a real browser harness and cannot run headless. Until that
+harness exists (ROADMAP item 30) those numbers are **pending browser
+harness**. Do not invent them.
 
 ## How Phase 8 compares runs
 

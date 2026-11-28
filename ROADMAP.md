@@ -141,18 +141,42 @@ ships on its own.
 10. **Self-hosted package proxy.** A reference `PackageCdn` that serves npm
    tarballs, transformed to ESM, from your own infrastructure.
 
-## Full-stack applications (planned)
+## Full-stack applications (shipped)
 
-Planned work: run a frontend, an API and a Postgres database (PGlite in its own Worker) as one application.
-- **Entry point:** `startApplicationRuntime(spec)` on a new `./app` subpath.
-- **Database access:** through `net.createConnection` to virtual TCP ports and a Postgres wire gateway, so unmodified `pg` / Drizzle work.
-- **Prerequisite:** item 18 (shared copy-on-read VFS).
+Builderforce PRD 31 §W9 runs a frontend, an API and a Postgres database as one
+application. Its phases shipped in 2026.11.1–2026.11.5:
+- **0–1:** flat-cost spawns (see [DONE.md](DONE.md)).
+- **2–4:** `startApplicationRuntime(spec)` on `./app`; `net.createConnection` to
+  virtual TCP; PGlite on the host origin behind a Postgres wire gateway, so
+  unmodified `pg` and Drizzle work.
+- **6a–6d:** Python (Pyodide), PHP (php-wasm), .NET (browser-wasm + Roslyn) and
+  Rust (prebuilt `wasm32-wasip1`; an in-browser `rustc` needs SharedArrayBuffer
+  and is refused).
+- **7:** `type: 'training'` Python services on `@webdit/torch`.
 
-The design and phases are in Builderforce PRD 31 §W9. Builderforce's run loop uses this as its browser target.
+What is left of W9 is Builderforce-side wiring and exit tests, tracked in its
+make.md §W9 and the `HOST-G001` gap entry.
 
-**Runtimes after Node** (committed): Python (Pyodide), PHP (php-wasm), .NET (browser-wasm + Roslyn) and Rust (WASI). Each is a `RuntimeProvider` adapter that reaches the shared database through virtual TCP.
+## Local AI inference: what is left
 
-**Python also runs LLM training** (LoRA/QLoRA on small models). It uses a PyTorch-style `torch` module backed by one WebGPU tensor engine with autograd, in `@webdit/torch`, so the math runs on the GPU.
+Phases 0–8 of the adaptive local-inference and memory runtime are done (see
+[DONE.md](DONE.md)). Still open:
+
+30. **Browser perf harness.** Real numbers for TTFT (< 5 s), decode tokens/s
+   (≥ 5 on a 1B Q4 model), prefill throughput, peak memory, model download and
+   cache, WebContainer start-up, and embedding and retrieval latency. Every one
+   of these is "pending browser harness" in the phase reports. The headless
+   suite cannot measure them, and the two browser-only e2e tests
+   (`express`, `sveltekit`) are still skipped.
+31. **A real engine in `workerEntry.ts`.** The worker runs the mock backend. The
+   ONNX, wllama and WebLLM adapters are written and tested against injected
+   modules, but no host wiring or real-weight run exists yet. Any engine that is
+   added must have its size, compatibility and performance recorded.
+32. **KV cache in front of real decode.** `createKvCacheRuntime` is a
+   mock-backed stand-in, so its speedups are simulated costs. Put it in front of
+   `InferenceBackend.generate` once item 31 lands.
+33. **ANN index for knowledge memory.** The dense pass is an exact scan, which is
+   fine at 10k chunks. Larger collections need HNSW, as in the memory layer.
 
 ## Toward a full Node runtime
 
@@ -186,12 +210,26 @@ Known limits of what shipped, roughly in the order they are worth closing:
    in-process kernel (`packages/core/scripts/frameworks-diag.ts`) `nuxt dev` does not
    wait, it spins: the thread is CPU-bound and never yields (no output, timers
    never fire), so the next step is a CPU profile of that loop.
-   Framework start-up is also slow (about 20–35 s to Next's first page) because
-   each process receives the whole file system; see item 18.
+   Framework start-up was measured at about 20–35 s to Next's first page before
+   the flat-cost spawn work (W9 phase 1, see [DONE.md](DONE.md)); the figure after
+   it is not measured yet (item 18).
 17. **Shell gaps.** No `fg`/`bg` (a background job cannot be brought back to
    the terminal), no arithmetic `$(( ))`; `npx` installs only what has a `bin`.
-18. **Process start-up cost.** Each process receives a full snapshot of the file
-   system; a shared, copy-on-read store (or OPFS) would make spawning O(1).
+18. **Process start-up: what is left.** Spawns are flat in project size since W9
+   phase 1 (snapshot pack + change journal + copy-on-read mount + warm spare
+   Worker; see [DONE.md](DONE.md)). Still open:
+   - Next.js first-page time against the pre-change 20–35 s, warm spare on and
+     off. This is the last PRD 31 §W9 phase 1 exit condition and needs a real
+     browser run.
+   - The rest of the W9 phase 0 baseline: virtual HTTP and WebSocket latency,
+     and many Node processes running at once.
+   - Memory: a worker keeps its whole pack buffer alive, and the spare holds one
+     more mirror. Release the pack once every file has been read or the pack is
+     rebuilt.
+   - The cold mount still builds the path index in O(files). Making it fully
+     lazy needs a layered VFS (base pack + overlay + whiteouts). The warm spare
+     already keeps this off the critical path.
+   - The pack's 4 GiB `RangeError` guard has no test.
 
 ## Integrator feedback (2026-11-21)
 
@@ -214,8 +252,6 @@ checked against the source. Items 19–27 shipped in 2026.11.9 and item 28 in 20
    Not applicable here: the reported unauthenticated `/__dotnet/*` route is in the
    integrator's own wrapper. This launcher serves only the public .NET bundle under
    `/dotnet/`, contained to the bundle directory.
-
-- Unreleased: a `CodeScanner` port on the Security Shield — installs, process writes and spawns are checked against an embedder-supplied scanner (`security.scanner`), refusing blocked code with `code.blocked` and reporting unfinished scans as `code.scan_incomplete`.
 
 ## Principles
 

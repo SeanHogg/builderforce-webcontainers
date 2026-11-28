@@ -5,7 +5,7 @@
  * an injected `WllamaModule` so this package carries no llama.cpp/wllama
  * dependency; a host that prefers GGUF models provides the module. Kept as
  * the secondary path pending the Phase 1 decision recorded in
- * `docs/phase-1/report.md`.
+ * `DONE.md` (phase 1).
  */
 
 import type {

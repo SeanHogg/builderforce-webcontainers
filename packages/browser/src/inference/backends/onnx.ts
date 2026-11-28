@@ -1,7 +1,7 @@
 /**
  * Phase 1 — Local CPU Inference Engine: ONNX Runtime Web backend.
  *
- * Chosen as the primary CPU-first backend (see `docs/phase-1/report.md` for
+ * Chosen as the primary CPU-first backend (see `DONE.md` (phase 1) for
  * the tradeoff analysis against Wllama/llama.cpp WASM and WebLLM). The
  * backend is an adapter over a `ort-wasm` module object — tests inject a
  * mock module; the browser loads the real `onnxruntime-web` package (an
