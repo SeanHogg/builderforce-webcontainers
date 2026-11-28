@@ -9,7 +9,7 @@ import {
   retentionValue,
 } from '../src/residency/eviction.js';
 import { estimateReloadCostMs, estimateReuseProbability, estimateWeightBytes } from '../src/residency/estimates.js';
-import { createMemoryManager, probeRamBytes, probeStorageQuotaBytes } from '../src/residency/manager.js';
+import { createMemoryManager } from '../src/residency/manager.js';
 import { detectPressure, planWorkspace } from '../src/residency/pressure.js';
 import { createMemorySink, createModelCacheSink } from '../src/residency/storageSink.js';
 import type { ResidentEntry, TrackedEntry } from '../src/residency/types.js';
@@ -297,12 +297,5 @@ describe('createMemoryManager', () => {
     const memorySink = createModelCacheSink({ cache: createMemoryModelCache() });
     const spilled = await memorySink.spill(entry('solo', 8, { payload: 'hi' }), 1);
     expect((await memorySink.reload(spilled))?.payload).toBe('hi');
-  });
-});
-
-describe('environment probes', () => {
-  it('reports RAM and storage facts without throwing', async () => {
-    expect(probeRamBytes()).toBeGreaterThan(0);
-    expect(await probeStorageQuotaBytes()).toBeGreaterThanOrEqual(0);
   });
 });

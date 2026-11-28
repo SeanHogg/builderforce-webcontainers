@@ -25,7 +25,7 @@
  *
  * The concerns live in their own modules: victims.ts (victim selection +
  * quota accounting), spillTier.ts (the storage tier), workspace.ts (the
- * dynamic workspace), envProbe.ts (RAM / storage facts).
+ * dynamic workspace), RAM / storage facts come from memory-engine/device.
  */
 
 import type {
@@ -35,7 +35,7 @@ import type {
   ResidentEntry,
   TrackedEntry,
 } from './types.js';
-import { probeRamBytes } from './envProbe.js';
+import { probeRamBytes } from '@seanhogg/builderforce-memory-engine/device';
 import { costAwareStrategy } from './eviction.js';
 import type { AdmitResult, MemoryManager, MemoryManagerOptions } from './managerTypes.js';
 import { detectPressure } from './pressure.js';
@@ -43,7 +43,6 @@ import { createSpillTier, resolveStorageBudget } from './spillTier.js';
 import { selectVictims } from './victims.js';
 import { createWorkspaceController } from './workspace.js';
 
-export { probeRamBytes, probeStorageQuotaBytes } from './envProbe.js';
 export type { AdmitResult, MemoryManager, MemoryManagerOptions } from './managerTypes.js';
 
 const DEFAULT_PRESSURE = 0.85;

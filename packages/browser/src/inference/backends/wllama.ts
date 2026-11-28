@@ -31,7 +31,7 @@ import type {
   ModelRef,
 } from '../types.js';
 import { renderChatPrompt } from './onnx.js';
-import { detectBackendEnv } from '../capabilities.js';
+import { detectBackendEnv } from '@seanhogg/builderforce-memory-engine/device';
 import { weightsFingerprint } from '../weightsFingerprint.js';
 
 export interface WllamaModule {

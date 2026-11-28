@@ -26,9 +26,8 @@ import {
   type InferenceRequest,
   type WorkerConfig,
 } from './protocol.js';
-import { probeRuntimeCapabilities } from './capabilities.js';
-import { detectSharedArrayBuffer, detectWasmSimd, detectWebGpu } from '../shared/hardwareProbe.js';
-import { estimateTokens } from '../shared/tokens.js';
+import { detectSharedArrayBuffer, detectWasmSimd, hasWebGpu, probeRuntimeCapabilities } from '@seanhogg/builderforce-memory-engine/device';
+import { estimateTokens } from '@seanhogg/builderforce-memory/tokens';
 import { withPrefixCache } from '../kvcache/backendCache.js';
 import { createPrefixStore, type PrefixStore } from '../kvcache/prefixStore.js';
 import type { BackendContext, ChatMessage, InferenceBackend } from './types.js';
@@ -79,7 +78,7 @@ export function startInferenceWorkerHost(
       return detectWasmSimd();
     },
     get webgpu() {
-      return detectWebGpu();
+      return hasWebGpu();
     },
   };
 

@@ -19,9 +19,9 @@
  * the manifest last, so a reader sees a whole save or the previous one, never a
  * torn one; `read()` takes the manifest and the file in one transaction, and
  * `list()` reads only the manifest. Built on the runtime's one IndexedDB helper
- * (shared/idb.ts). Without IndexedDB, saves fail and reads miss.
+ * (@seanhogg/builderforce-memory/idb). Without IndexedDB, saves fail and reads miss.
  */
-import { lazyIdbStore } from '../../shared/idb.js';
+import { lazyIdbStore } from '@seanhogg/builderforce-memory/idb';
 
 export { TRAINING_ARTIFACT_DIR } from './trainingArtifactDir.js';
 

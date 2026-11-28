@@ -23,7 +23,7 @@ import { AGENTS_CAPABILITY, PERSISTED_FORMAT_VERSION, countWideningIssues, narro
 import type { AgentsPolicy, ManifestIssue } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { messageOf } from '../app/asyncHelpers.js';
 import { narrowHostRelay, type AiCeiling, type HostRelay } from '../app/hostRelay.js';
-import { lazyIdbStore } from '../shared/idb.js';
+import { lazyIdbStore } from '@seanhogg/builderforce-memory/idb';
 import { claimRuntimeLease, type LeaseTokenStore, type LockManagerLike, type RuntimeLease } from '../shared/runtimeLease.js';
 
 /** Where a runtime sits in its environment's tree; persisted once per runtime, keyed by `environmentId`. */

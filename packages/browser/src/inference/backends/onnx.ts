@@ -25,7 +25,7 @@ import type {
   InferenceToken,
   ModelRef,
 } from '../types.js';
-import { detectBackendEnv } from '../capabilities.js';
+import { detectBackendEnv } from '@seanhogg/builderforce-memory-engine/device';
 
 /** Minimal shape of the onnxruntime-web wasm inference session we use. */
 export interface OrtWasmModule {

@@ -1,8 +1,8 @@
 /**
  * `@seanhogg/builderforce-webcontainers/ml` — the in-browser ML runtime: local
  * inference (client, worker host, backends, model cache), the adaptive
- * execution controller, memory residency, the knowledge/retrieval layer,
- * prefetch, KV-cache optimisation and online learning. Kept off the package
+ * execution controller, memory residency, prefetch,
+ * KV-cache optimisation and online learning. Kept off the package
  * root so dev-runtime consumers never load it. The inference worker bundle is
  * `@seanhogg/builderforce-webcontainers/ml/worker.js`.
  */
@@ -18,7 +18,6 @@ export { createWebLlmBackend } from './inference/backends/webllm.js';
 export type { WebLlmBackendOptions, WebLlmModule, WebLlmModel } from './inference/backends/webllm.js';
 export { createMockBackend, MOCK_VOCAB } from './inference/backends/mock.js';
 export type { MockBackendOptions } from './inference/backends/mock.js';
-export { probeRuntimeCapabilities } from './inference/capabilities.js';
 export { startInferenceWorkerHost, runInferenceWorker } from './inference/worker.js';
 export { buildEngineBackends } from './inference/engineRegistry.js';
 export type { EngineRegistryOptions, ImportModule } from './inference/engineRegistry.js';
@@ -57,7 +56,7 @@ export type {
   LayerNode,
   WorkloadProfile,
 } from './adaptive/types.js';
-export { createMemoryManager, probeRamBytes, probeStorageQuotaBytes } from './residency/manager.js';
+export { createMemoryManager } from './residency/manager.js';
 export type { AdmitResult, MemoryManager, MemoryManagerOptions } from './residency/manager.js';
 export { arcStrategy, costAwareStrategy, lfuStrategy, lruStrategy, retentionValue, strategyByName } from './residency/eviction.js';
 export { bytesPerParam, estimateReloadCostMs, estimateReuseProbability, estimateWeightBytes } from './residency/estimates.js';
@@ -80,35 +79,6 @@ export type {
   ResidentEntry,
   TrackedEntry,
 } from './residency/types.js';
-export {
-  createKnowledgeMemory,
-  createIndexedDbKnowledgePersistence,
-  createMemoryKnowledgePersistence,
-  chunkText as chunkKnowledgeText,
-  normalizeText as normalizeKnowledgeText,
-  contentHash as knowledgeContentHash,
-  estimateTokens,
-} from './memoryIntegration/index.js';
-export type {
-  KnowledgeMemory,
-  KnowledgeMemoryOptions,
-  KnowledgeMemoryStats,
-  IndexedDbKnowledgePersistenceOptions,
-  TextEmbedder,
-  KnowledgeKind,
-  KnowledgeDocument,
-  KnowledgeHit,
-  KnowledgePersistence,
-  StoredKnowledgeDoc,
-  StoredChunk,
-  SourceReference,
-  RetrieveOptions,
-  ContextOptions,
-  AssembledContext,
-  IngestResult,
-  RetentionPolicy,
-  RerankHook,
-} from './memoryIntegration/index.js';
 export { createPrefetcher } from './prefetch/prefetcher.js';
 export {
   mergePredictions,

@@ -8,7 +8,7 @@
  * index walked with a key cursor, so pruning and `keys()` never load a zip. Every operation fails soft —
  * storage blocked (private windows) or full means a miss, never a throw.
  */
-import { done, request } from './shared/idb.js';
+import { done, request } from '@seanhogg/builderforce-memory/idb';
 
 export interface SnapshotStoreOptions {
   /** IndexedDB database name. Default `bfwc-snapshots`. */

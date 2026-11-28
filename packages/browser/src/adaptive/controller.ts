@@ -23,15 +23,16 @@ import type {
 import { planExecution } from './planner.js';
 import { estimateWeightBytes } from '../residency/estimates.js';
 import { now as nowMs } from '../shared/clock.js';
-import { estimateTokens } from '../shared/tokens.js';
+import { estimateTokens } from '@seanhogg/builderforce-memory/tokens';
 import {
+  DEFAULT_RAM_BYTES,
   detectCrossOriginIsolated,
   detectSharedArrayBuffer,
   detectWasmSimd,
-  detectWebGpu,
+  hasWebGpu,
   probeDeviceMemoryBytes,
   probeHardwareConcurrency,
-} from '../shared/hardwareProbe.js';
+} from '@seanhogg/builderforce-memory-engine/device';
 
 /** A linear layer graph derived from the workload, for the planner to partition. */
 function defaultGraph(workload: WorkloadProfile) {
@@ -56,15 +57,12 @@ function defaultGraph(workload: WorkloadProfile) {
   };
 }
 
-/** RAM assumed when `navigator.deviceMemory` is unreported (4 GiB). */
-const DEFAULT_RAM_BYTES = 4 * 1024 * 1024 * 1024;
-
 /** Probe hardware facts from the environment (never throws; facts not gates). */
 export function probeHardware(): HardwareProfile {
   return {
     cores: probeHardwareConcurrency() ?? 4,
     wasmSimd: detectWasmSimd(),
-    webgpu: detectWebGpu(),
+    webgpu: hasWebGpu(),
     crossOriginIsolated: detectCrossOriginIsolated(),
     sharedArrayBuffer: detectSharedArrayBuffer(),
     ramBytes: probeDeviceMemoryBytes() ?? DEFAULT_RAM_BYTES,

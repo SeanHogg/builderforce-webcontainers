@@ -15,7 +15,7 @@
  * to the worker without making its own copy.
  */
 
-import { lazyIdbStore } from '../shared/idb.js';
+import { lazyIdbStore } from '@seanhogg/builderforce-memory/idb';
 
 export interface ModelCacheEntry {
   /** Model id, e.g. `builderforce/tiny-instruct-q4`. */

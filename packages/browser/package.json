@@ -119,7 +119,8 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
-    "@seanhogg/builderforce-memory": "^2026.10.89",
+    "@seanhogg/builderforce-memory": "^2026.10.93",
+    "@seanhogg/builderforce-memory-engine": "^2026.10.67",
     "@seanhogg/builderforce-webcontainers-core": "workspace:^",
     "esbuild-wasm": "^0.24.0",
     "node-forge": "^1.4.3"
