@@ -8,6 +8,12 @@
  * optional dependency the host app provides). Nothing here imports the
  * package directly, keeping the core package dependency-free and the
  * backend swappable.
+ *
+ * The port below is NOT onnxruntime-web's own API: real `InferenceSession`
+ * runs tensors and has no text generation. A host wrapper that owns the
+ * tokenizer and decode loop exports this port; `inference/bridges/onnx.ts`
+ * validates it and rejects a raw `onnxruntime-web` import with a clear reason.
+ * No `kv` port: past-key-values handling lives inside the host's decode loop.
  */
 
 import type {

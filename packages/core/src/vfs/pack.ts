@@ -16,27 +16,13 @@
  * Paths are stored as code units for the same reason. Every value round-trips
  * exactly, a leading BOM included.
  */
-import type { FileContent, VirtualFileSystem } from '../vfs.js';
+import type { VirtualFileSystem } from '../vfs.js';
+import { BYTES, FORMAT, HEADER_WORDS, MAGIC, MAX_PACK_CONTENTS, TEXT, UTF16 } from './packFormat.js';
+import { PackReader, type UnpackedSnapshot } from './packReader.js';
 
-const MAGIC = 0x4b504642; // 'BFPK'
-const FORMAT = 1;
-const HEADER_WORDS = 8;
-const TEXT = 0;
-const BYTES = 1;
-const UTF16 = 2;
+export type { UnpackedSnapshot } from './packReader.js';
 
 const encoder = new TextEncoder();
-/** `ignoreBOM`: a file that starts with U+FEFF keeps it. */
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-
-/** What a pack holds, contents not yet read: each file's is a function that copies it out. */
-export interface UnpackedSnapshot {
-  /** The journal sequence the snapshot was taken at. */
-  seq: number;
-  files: Array<[string, () => FileContent]>;
-  /** Explicit directories (`explicitDirectories()`). */
-  dirs: string[];
-}
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -65,8 +51,12 @@ class Writer {
   }
 }
 
-/** Pack `fs` (every file and explicit directory) as it is now, labelled with journal sequence `seq`. */
-export function packFileSystem(fs: VirtualFileSystem, seq: number): ArrayBuffer {
+/**
+ * Pack `fs` (every file and explicit directory) as it is now, labelled with journal sequence `seq`.
+ * `maxContents` is the most bytes of contents a pack may hold: always the format's u32 limit in
+ * production, a parameter only so a test can reach the guard without allocating 4 GiB.
+ */
+export function packFileSystem(fs: VirtualFileSystem, seq: number, maxContents: number = MAX_PACK_CONTENTS): ArrayBuffer {
   const paths = fs.list();
   const dirs = fs.explicitDirectories();
   const contents = paths.map((path) => fs.readFile(path)!);
@@ -115,7 +105,7 @@ export function packFileSystem(fs: VirtualFileSystem, seq: number): ArrayBuffer 
   });
 
   // Offsets and lengths are u32: past 4 GiB of contents they would wrap silently.
-  if (writer.end - contentsOffset > 0xffffffff) throw new RangeError('The file system is too large to pack (over 4 GiB of contents).');
+  if (writer.end - contentsOffset > maxContents) throw new RangeError('The file system is too large to pack (over 4 GiB of contents).');
   const out = writer.end === writer.bytes.length ? writer.bytes : writer.bytes.slice(0, writer.end);
   const buffer = out.buffer as ArrayBuffer;
   const header = new Uint32Array(buffer, 0, HEADER_WORDS + all.length);
@@ -128,48 +118,7 @@ export function packFileSystem(fs: VirtualFileSystem, seq: number): ArrayBuffer 
   return buffer;
 }
 
-/** Code units → a string, in chunks small enough for `fromCharCode`'s argument limit. */
-function fromUnits(units: Uint16Array): string {
-  let text = '';
-  for (let i = 0; i < units.length; i += 8192) text += String.fromCharCode.apply(null, units.subarray(i, i + 8192) as unknown as number[]);
-  return text;
-}
-
-/** Read a pack's index. Contents stay in `buffer` until each file's function is called. */
+/** Read a pack's index. Contents stay in `buffer` until each file's function is called (see {@link PackReader}). */
 export function readPack(buffer: ArrayBuffer): UnpackedSnapshot {
-  const head = new Uint32Array(buffer, 0, HEADER_WORDS);
-  if (head[0] !== MAGIC || head[1] !== FORMAT) throw new Error('Not a file-system pack (or a pack from another runtime version).');
-  const seq = head[2]! + head[3]! * 2 ** 32;
-  const fileCount = head[4]!;
-  const dirCount = head[5]!;
-  const pathChars = head[6]!;
-  const contentsOffset = head[7]!;
-  const total = fileCount + dirCount;
-  const lengths = new Uint32Array(buffer, HEADER_WORDS * 4, total);
-  const tableOffset = (HEADER_WORDS + total) * 4;
-  const table = new Uint32Array(buffer, tableOffset, fileCount * 3);
-  const joined = fromUnits(new Uint16Array(buffer, tableOffset + fileCount * 12, pathChars));
-
-  const names: string[] = new Array(total);
-  let at = 0;
-  for (let i = 0; i < total; i++) {
-    const end = at + lengths[i]!;
-    names[i] = joined.slice(at, end);
-    at = end;
-  }
-
-  const files: Array<[string, () => FileContent]> = new Array(fileCount);
-  for (let i = 0; i < fileCount; i++) {
-    const kind = table[i * 3]!;
-    const start = contentsOffset + table[i * 3 + 1]!;
-    const length = table[i * 3 + 2]!;
-    files[i] = [names[i]!, () => readContent(buffer, kind, start, length)];
-  }
-  return { seq, files, dirs: names.slice(fileCount) };
-}
-
-function readContent(buffer: ArrayBuffer, kind: number, start: number, length: number): FileContent {
-  if (kind === BYTES) return new Uint8Array(buffer.slice(start, start + length));
-  if (kind === UTF16) return fromUnits(new Uint16Array(buffer.slice(start, start + length)));
-  return decoder.decode(new Uint8Array(buffer, start, length));
+  return new PackReader(buffer).unpack();
 }

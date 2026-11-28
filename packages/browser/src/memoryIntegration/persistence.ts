@@ -2,6 +2,10 @@
  * Phase 6 — persistence for the knowledge layer. IndexedDB in the browser via the
  * shared `lazyIdbStore` helper (no IndexedDB ⇒ a no-op store and the index is
  * simply rebuilt), plus an in-memory implementation for tests.
+ *
+ * The dense (ANN) index is NOT stored here: it is derived from the persisted
+ * chunk vectors and rebuilt by `load()`, after the embedder-fingerprint check, so
+ * a store written under another embedder can never feed stale vectors into it.
  */
 
 import { lazyIdbStore } from '../shared/idb.js';

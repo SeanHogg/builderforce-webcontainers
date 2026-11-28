@@ -1,4 +1,6 @@
 import { normalizePath, join, dirname } from './paths.js';
+import { MountedBase, type MountStats } from './vfs/mountedBase.js';
+import type { PackReader } from './vfs/packReader.js';
 
 export type FileContent = string | Uint8Array;
 
@@ -44,6 +46,8 @@ export interface WatchOptions {
 /** A file's contents, or a function returning them on first read (a snapshot not yet copied out). */
 export type SeedContent = FileContent | (() => FileContent);
 
+export type { MountStats } from './vfs/mountedBase.js';
+
 const decoder = new TextDecoder();
 
 /**
@@ -61,7 +65,9 @@ const decoder = new TextDecoder();
  *
  * Files loaded with `seed` may hold their contents behind a function, called on
  * the first read and replaced by its result (copy-on-read): a process starts
- * from a snapshot without copying the files it never opens.
+ * from a snapshot without copying the files it never opens. A pack loaded with
+ * `mountPack` into an empty file system is not loaded at all: it stays a base
+ * layer these maps sit on, answered through `MountedBase` (vfs/mountedBase.ts).
  */
 export class VirtualFileSystem {
   private readonly files = new Map<string, SeedContent>();
@@ -71,6 +77,8 @@ export class VirtualFileSystem {
   private readonly children = new Map<string, Set<string>>([['/', new Set()]]);
   /** Directories created with `mkdir`: they outlive their last file. */
   private readonly explicit = new Set<string>();
+  /** The pack mounted below the maps above, if any. */
+  private readonly base = new MountedBase(this.files, this.children, this.explicit);
   /** Listener → whether it wants directory promotions too. */
   private readonly listeners = new Map<(change: FsChange) => void, boolean>();
   /** Changes waiting to be reported (with "promotion only"): a change made by a listener waits for the one being reported, so every listener sees one order. */
@@ -81,6 +89,7 @@ export class VirtualFileSystem {
   /** A stored file's contents, copying a seeded file out of its snapshot on first read. (A property, not a method: subclasses map methods only.) */
   private readonly content = (key: string): FileContent | undefined => {
     const stored = this.files.get(key);
+    if (stored === undefined) return this.base.read(key);
     if (typeof stored !== 'function') return stored;
     const contents = stored();
     this.files.set(key, contents);
@@ -89,9 +98,10 @@ export class VirtualFileSystem {
 
   writeFile(path: string, contents: FileContent): void {
     const key = normalizePath(path);
-    if (key === '/' || this.children.has(key)) throw new Error(`EISDIR: illegal operation on a directory, open '${key}'`);
-    const created = !this.files.has(key);
-    if (created) this.link(key);
+    if (key === '/' || this.base.hasDir(key)) throw new Error(`EISDIR: illegal operation on a directory, open '${key}'`);
+    const created = !this.base.hasFile(key);
+    if (!this.files.has(key)) this.link(key);
+    this.base.retire(key, 'replace');
     this.files.set(key, contents);
     this.versions.set(key, ++this.clock);
     this.mtimes.set(key, Date.now());
@@ -109,11 +119,11 @@ export class VirtualFileSystem {
   }
 
   isFile(path: string): boolean {
-    return this.files.has(normalizePath(path));
+    return this.base.hasFile(normalizePath(path));
   }
 
   isDirectory(path: string): boolean {
-    return this.children.has(normalizePath(path));
+    return this.base.hasDir(normalizePath(path));
   }
 
   exists(path: string): boolean {
@@ -123,16 +133,16 @@ export class VirtualFileSystem {
   /** Create a directory (and its parents). A no-op when it already exists. */
   mkdir(path: string): void {
     const key = normalizePath(path);
-    if (this.files.has(key)) throw new Error(`EEXIST: file already exists, mkdir '${key}'`);
+    if (this.base.hasFile(key)) throw new Error(`EEXIST: file already exists, mkdir '${key}'`);
     if (key === '/') return;
-    const existed = this.children.has(key);
-    const promoted = existed && !this.explicit.has(key);
-    this.explicit.add(key);
+    const existed = this.base.hasDir(key);
+    const promoted = existed && !this.base.isExplicit(key);
+    this.base.markExplicit(key);
+    this.ensureDir(key);
     if (existed) {
       if (promoted) this.emit({ type: 'mkdir', path: key, promoted: true }, true);
       return;
     }
-    this.ensureDir(key);
     this.emit({ type: 'mkdir', path: key });
   }
 
@@ -145,30 +155,50 @@ export class VirtualFileSystem {
     for (const dir of dirs) {
       const key = normalizePath(dir);
       if (key === '/') continue;
-      if (this.files.has(key)) throw new Error(`EEXIST: file already exists, mkdir '${key}'`);
-      this.explicit.add(key);
+      if (this.base.hasFile(key)) throw new Error(`EEXIST: file already exists, mkdir '${key}'`);
+      this.base.markExplicit(key);
       this.ensureDir(key);
     }
     const now = Date.now();
     for (const [path, contents] of files) {
       const key = normalizePath(path);
-      if (key === '/' || this.children.has(key)) throw new Error(`EISDIR: illegal operation on a directory, open '${key}'`);
+      if (key === '/' || this.base.hasDir(key)) throw new Error(`EISDIR: illegal operation on a directory, open '${key}'`);
       if (!this.files.has(key)) this.link(key);
+      this.base.retire(key, 'replace');
       this.files.set(key, contents);
       this.versions.set(key, ++this.clock);
       this.mtimes.set(key, now);
     }
   }
 
+  /**
+   * Load a pack as this file system's base without reading it: O(1) beyond its
+   * header while the file system is empty; otherwise it is seeded the eager way.
+   */
+  mountPack(pack: PackReader): void {
+    const mounted = this.base.mount(pack, this.clock);
+    if (mounted !== undefined) this.clock += mounted;
+    else {
+      const { files, dirs } = pack.unpack();
+      this.seed(files, dirs);
+    }
+  }
+
+  /** What is still held from mounted packs. */
+  mountStats(): MountStats {
+    return this.base.stats();
+  }
+
   /** Direct children of a directory (files and sub-directories), sorted. */
   readdir(path: string): string[] {
-    return [...(this.children.get(normalizePath(path)) ?? [])].sort();
+    const key = normalizePath(path);
+    return [...(this.children.get(key) ?? this.base.names(key))].sort();
   }
 
   /** Direct children with their kind, sorted by name — `readdir` for callers that render a tree. */
   entries(path: string): DirectoryEntry[] {
     const dir = normalizePath(path);
-    return this.readdir(dir).map((name) => ({ name, kind: this.children.has(join(dir, name)) ? 'directory' : 'file' }));
+    return this.readdir(dir).map((name) => ({ name, kind: this.base.hasDir(join(dir, name)) ? 'directory' : 'file' }));
   }
 
   /**
@@ -183,15 +213,15 @@ export class VirtualFileSystem {
     if (!this.exists(source)) throw new Error(`ENOENT: no such file or directory, rename '${source}' -> '${target}'`);
     if (this.exists(target)) throw new Error(`EEXIST: file already exists, rename '${source}' -> '${target}'`);
     if (target.startsWith(source + '/')) throw new Error(`EINVAL: cannot move '${source}' into itself`);
-    if (this.files.has(source)) {
+    if (this.base.hasFile(source)) {
       const contents = this.content(source)!;
       this.removeFile(source);
       this.writeFile(target, contents);
       return;
     }
     const prefix = source + '/';
-    const moved = [...this.files.keys()].filter((path) => path.startsWith(prefix)).map((path) => [path, this.content(path)!] as const);
-    const dirs = [...this.explicit].filter((dir) => dir === source || dir.startsWith(prefix));
+    const moved = this.base.orderedFiles().filter((path) => path.startsWith(prefix)).map((path) => [path, this.content(path)!] as const);
+    const dirs = this.base.orderedExplicit().filter((dir) => dir === source || dir.startsWith(prefix));
     this.rm(source);
     this.mkdir(target);
     for (const dir of dirs) this.mkdir(target + dir.slice(source.length));
@@ -200,37 +230,41 @@ export class VirtualFileSystem {
 
   /** Every file path, sorted. */
   list(): string[] {
-    return [...this.files.keys()].sort();
+    return [...this.base.mountedFiles(), ...this.files.keys()].sort();
   }
 
   /** Directories created explicitly with `mkdir` — what `list()` cannot reproduce. */
   explicitDirectories(): string[] {
-    return [...this.explicit].sort();
+    return this.base.orderedExplicit().sort();
   }
 
   /** Remove a file, or a directory and everything under it. */
   rm(path: string): void {
     const key = normalizePath(path);
-    if (this.files.has(key)) {
+    if (this.base.hasFile(key)) {
       this.removeFile(key);
       return;
     }
-    if (!this.children.has(key)) return;
-    for (const name of [...(this.children.get(key) ?? [])]) this.rm(key === '/' ? '/' + name : `${key}/${name}`);
+    const names = this.base.entriesOf(key);
+    if (!names) return;
+    for (const name of [...names]) this.rm(key === '/' ? '/' + name : `${key}/${name}`);
     if (key === '/') return;
-    const wasExplicit = this.explicit.delete(key);
+    const wasExplicit = this.base.isExplicit(key);
+    if (wasExplicit) this.base.dropExplicit(key);
     if (this.children.has(key)) this.unlinkDir(key);
     if (wasExplicit) this.emit({ type: 'remove', path: key });
   }
 
   /** The file's version (bumped on every write), or undefined when absent. */
   version(path: string): number | undefined {
-    return this.versions.get(normalizePath(path));
+    const key = normalizePath(path);
+    return this.versions.get(key) ?? this.base.version(key);
   }
 
   /** When the file was last written (epoch ms), or undefined when absent. */
   mtime(path: string): number | undefined {
-    return this.mtimes.get(normalizePath(path));
+    const key = normalizePath(path);
+    return this.mtimes.get(key) ?? this.base.mtime(key);
   }
 
   /** Write many files at once, under `at` (default `/`). A nested object is a directory, created even when empty. */
@@ -248,7 +282,7 @@ export class VirtualFileSystem {
   /** Flat snapshot keyed without the leading slash (`src/main.tsx`). */
   toFlat(): FlatFiles {
     const out: FlatFiles = {};
-    for (const path of this.files.keys()) out[path.slice(1)] = this.content(path)!;
+    for (const path of this.base.orderedFiles()) out[path.slice(1)] = this.content(path)!;
     return out;
   }
 
@@ -263,6 +297,7 @@ export class VirtualFileSystem {
   }
 
   private removeFile(key: string): void {
+    this.base.retire(key, 'remove');
     this.files.delete(key);
     this.versions.delete(key);
     this.mtimes.delete(key);
@@ -278,8 +313,8 @@ export class VirtualFileSystem {
   }
 
   private ensureDir(dir: string): void {
-    if (this.children.has(dir)) return;
-    if (this.files.has(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
+    if (this.base.entriesOf(dir)) return;
+    if (this.base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
     this.children.set(dir, new Set());
     this.link(dir);
   }
@@ -287,14 +322,15 @@ export class VirtualFileSystem {
   /** Detach `key` from its parent, pruning implicit ancestors left empty. */
   private unlink(key: string): void {
     const parent = dirname(key);
-    const siblings = this.children.get(parent);
+    const siblings = this.base.entriesOf(parent);
     if (!siblings) return;
     siblings.delete(key.slice(key.lastIndexOf('/') + 1));
-    if (siblings.size === 0 && parent !== '/' && !this.explicit.has(parent)) this.unlinkDir(parent);
+    if (siblings.size === 0 && parent !== '/' && !this.base.isExplicit(parent)) this.unlinkDir(parent);
   }
 
   private unlinkDir(dir: string): void {
     this.children.delete(dir);
+    this.base.gone(dir);
     this.unlink(dir);
   }
 

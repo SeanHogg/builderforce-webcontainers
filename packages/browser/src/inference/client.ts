@@ -1,5 +1,6 @@
 import {
   INFERENCE_CANCEL,
+  INFERENCE_CONFIGURE,
   INFERENCE_DISPOSE_MODEL,
   INFERENCE_DONE,
   INFERENCE_ERROR,
@@ -8,13 +9,16 @@ import {
   INFERENCE_LOG,
   INFERENCE_PROBE,
   INFERENCE_TOKEN,
+  type ConfigureRequest,
   type DoneReply,
+  type EngineModules,
   type ErrorReply,
   type InferenceReply,
   type LogReply,
   type ReadyReply,
   type TokenReply,
   type WireGenerateOptions,
+  type WorkerConfig,
 } from './protocol.js';
 import { createModelCache, type ModelCache } from './modelCache.js';
 import { createTokenStream, type TokenStream } from './tokenStream.js';
@@ -50,6 +54,14 @@ export interface InferenceClientOptions {
    */
   fetchModel?: (ref: ModelRef) => Promise<ArrayBuffer>;
   logger?: (message: string) => void;
+  /**
+   * Real engine modules the worker should load (see `WorkerConfig`). Key order
+   * is the preference order; the mock backend stays last. Sent to the worker as
+   * its first message. Engines that fail to import are skipped and reported to `logger`.
+   */
+  engines?: EngineModules;
+  /** Opt-in KV prefix cache in the worker (reuse shows as `stats.prefixTokensReused`). */
+  prefixCache?: WorkerConfig['prefixCache'];
 }
 
 interface Pending {
@@ -119,6 +131,7 @@ export function createInferenceClient(options: InferenceClientOptions = {}): Inf
           ttftMs: done.ttftMs,
           decodeMs: done.decodeMs,
           tokensPerSecond: done.tokensPerSecond,
+          ...(done.prefixTokensReused !== undefined ? { prefixTokensReused: done.prefixTokensReused } : {}),
         });
         return;
       }
@@ -159,6 +172,10 @@ export function createInferenceClient(options: InferenceClientOptions = {}): Inf
     w.onmessage = (event) => handleReply(event.data as InferenceReply);
     w.onerror = (event) => failAll(new Error(event.message ?? 'inference worker failed'));
     activeWorker = w;
+    if (options.engines || options.prefixCache) {
+      const config: WorkerConfig = { engines: options.engines, prefixCache: options.prefixCache };
+      w.postMessage({ type: INFERENCE_CONFIGURE, id: nextId++, config } satisfies ConfigureRequest);
+    }
     return w;
   };
 

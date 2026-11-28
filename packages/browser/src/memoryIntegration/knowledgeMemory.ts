@@ -25,6 +25,8 @@ import {
   type ChunkOptions,
 } from './text.js';
 import { estimateTokens } from '../shared/tokens.js';
+import { createDenseIndex, type DenseIndexOptions } from './denseIndex.js';
+import type { VectorIndexKind } from './vectorIndex.js';
 import type {
   AssembledContext,
   ContextOptions,
@@ -40,7 +42,7 @@ import type {
   TextEmbedder,
 } from './types.js';
 
-export interface KnowledgeMemoryOptions {
+export interface KnowledgeMemoryOptions extends DenseIndexOptions {
   embedder: TextEmbedder;
   persistence?: KnowledgePersistence;
   chunk?: ChunkOptions;
@@ -66,6 +68,8 @@ export interface KnowledgeMemory {
   /** Retention/maintenance; returns removed ids. */
   compact(policy: RetentionPolicy): Promise<string[]>;
   stats(): KnowledgeMemoryStats;
+  /** Which dense index is serving queries now (`'auto'` reports what it has switched to). */
+  indexKind(): VectorIndexKind;
 }
 
 const DAY_MS = 86_400_000;
@@ -79,12 +83,16 @@ export function createKnowledgeMemory(options: KnowledgeMemoryOptions): Knowledg
   const docs = new Map<string, StoredKnowledgeDoc>();
   const chunks = new Map<string, { doc: StoredKnowledgeDoc; chunk: StoredChunk }>();
   const lexical = new LexicalIndex();
+  // Derived state, never persisted: rebuilt from the persisted docs (and their
+  // fingerprint-checked vectors) on load(), so a stale vector can never reach it.
+  const denseIndex = createDenseIndex(dimensions, options);
 
   const indexDoc = (doc: StoredKnowledgeDoc) => {
     docs.set(doc.id, doc);
     for (const c of doc.chunks) {
       chunks.set(c.id, { doc, chunk: c });
       lexical.set(c.id, doc.title ? `${doc.title}\n${c.text}` : c.text);
+      denseIndex.add(c.id, c.vector);
     }
   };
   const unindexDoc = (id: string) => {
@@ -93,6 +101,7 @@ export function createKnowledgeMemory(options: KnowledgeMemoryOptions): Knowledg
     for (const c of doc.chunks) {
       chunks.delete(c.id);
       lexical.delete(c.id);
+      denseIndex.remove(c.id);
     }
     docs.delete(id);
   };
@@ -213,20 +222,13 @@ export function createKnowledgeMemory(options: KnowledgeMemoryOptions): Knowledg
     }
 
     const queryVector = inSpace() ? await embedder.embed(query) : undefined;
-    const dense: Array<{ id: string; score: number }> = [];
-    if (queryVector && inSpace() && validVector(queryVector)) {
-      const qv = toUnit(queryVector);
-      for (const [id, { doc, chunk }] of chunks) {
-        if (chunk.vector.length !== dimensions || !passes(doc, opts)) continue;
-        let dot = 0;
-        for (let i = 0; i < dimensions; i++) dot += chunk.vector[i]! * qv[i]!;
-        dense.push({ id, score: dot });
-      }
-    }
-    dense.sort(compareHits);
+    const dense =
+      queryVector && inSpace() && validVector(queryVector)
+        ? denseIndex.search(queryVector, pool, (id) => passes(chunks.get(id)!.doc, opts))
+        : [];
 
     const fused = reciprocalRankFusion([
-      { ids: dense.slice(0, pool).map((hit) => hit.id), weight: opts.denseWeight ?? 1 },
+      { ids: dense.map((hit) => hit.id), weight: opts.denseWeight ?? 1 },
       { ids: sparse, weight: opts.sparseWeight ?? 1 },
     ], rrfK);
     const now = opts.now ?? clock();
@@ -318,6 +320,7 @@ export function createKnowledgeMemory(options: KnowledgeMemoryOptions): Knowledg
     },
     remove,
     get: (id) => docs.get(id),
+    indexKind: () => denseIndex.kind,
     retrieve,
     assembleContext,
     async compact(policy) {

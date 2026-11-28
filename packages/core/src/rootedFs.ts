@@ -13,7 +13,8 @@
  * A subclass so it is accepted wherever a `VirtualFileSystem` is; every public
  * method is mapped (rootedFs.test.ts fails on one that is not).
  */
-import { VirtualFileSystem, type DirectoryEntry, type FileContent, type FlatFiles, type FsChange, type SeedContent, type WatchOptions } from './vfs.js';
+import { VirtualFileSystem, type DirectoryEntry, type FileContent, type FlatFiles, type FsChange, type MountStats, type SeedContent, type WatchOptions } from './vfs.js';
+import type { PackReader } from './vfs/packReader.js';
 import { normalizePath } from './paths.js';
 import { pathBelow } from './pathContainment.js';
 
@@ -116,6 +117,16 @@ class RootedFileSystem extends VirtualFileSystem {
       [...files].map(([path, contents]) => [real(path), contents] as const),
       [...dirs].map(real),
     );
+  }
+
+  /** A pack cannot be a layer below a directory: its paths are seeded under `root`, the eager way. */
+  override mountPack(pack: PackReader): void {
+    const { files, dirs } = pack.unpack();
+    this.seed(files, dirs);
+  }
+
+  override mountStats(): MountStats {
+    return this.base.mountStats();
   }
 
   override watch(listener: (change: FsChange) => void, options: WatchOptions = {}): () => void {

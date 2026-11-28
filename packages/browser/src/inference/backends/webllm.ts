@@ -6,6 +6,14 @@
  * adapter reports unavailable when WebGPU is absent and the runtime's
  * backend selection never depends on it. It exists so the abstraction is
  * proven to host a WebGPU backend ahead of Phase 5.
+ *
+ * The module port below is NOT `@mlc-ai/web-llm`'s own API. The real library
+ * exposes `CreateMLCEngine(modelId)` and `engine.chat.completions.create({
+ * stream: true })`; `inference/bridges/webllm.ts` converts it into this port
+ * (see its header for the exact assumptions, including that WebLLM fetches
+ * its own weights so `ModelRef.id` must be a WebLLM model id). It has no `kv`
+ * port: WebLLM keeps its KV cache inside the engine and offers no public
+ * snapshot/restore, so `withPrefixCache` passes straight through.
  */
 
 import type {
@@ -25,7 +33,10 @@ export interface WebLlmModule {
 }
 
 export interface WebLlmModel {
-  generate(prompt: string, options: { maxTokens: number; temperature: number; signal?: AbortSignal }): AsyncIterable<string>;
+  generate(
+    prompt: string,
+    options: { maxTokens: number; temperature: number; signal?: AbortSignal; messages?: ChatMessage[] },
+  ): AsyncIterable<string>;
   release(): Promise<void>;
 }
 
@@ -66,6 +77,7 @@ export function createWebLlmBackend(options: WebLlmBackendOptions): InferenceBac
         maxTokens: options?.maxTokens ?? 256,
         temperature: options?.temperature ?? 0.7,
         signal: options?.signal,
+        messages, // WebLLM applies the model's own chat template to structured messages
       })) {
         yield { token, index: index++ };
       }

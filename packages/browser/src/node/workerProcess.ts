@@ -112,9 +112,15 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
     };
   }
 
-  function start(message: StartMessage): void {
-    const { snapshot } = message;
+  /** Load what a start or prime message carries. A function of its own, so no closure of `start` captures the snapshot (and with it the pack). */
+  function mountStart(snapshot: StartMessage['snapshot']): void {
     quietly(() => (snapshot.pack ? mountSnapshot(fs, snapshot) : applyOps(fs, snapshot.ops)));
+  }
+
+  function start(received: StartMessage): void {
+    mountStart(received.snapshot);
+    // The closures below outlive this call. They keep the message, not the pack it carried: the file system alone decides how long the pack lives.
+    const message: StartMessage = { ...received, snapshot: { ops: [] } };
     for (const port of message.ports) knownPorts.add(port);
     /** Commands another Worker kind runs (Python): spawned through the page, never resolved here. */
     const foreign = message.foreignCommands ? new RegExp(message.foreignCommands) : undefined;

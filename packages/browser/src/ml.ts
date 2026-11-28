@@ -20,6 +20,15 @@ export { createMockBackend, MOCK_VOCAB } from './inference/backends/mock.js';
 export type { MockBackendOptions } from './inference/backends/mock.js';
 export { probeRuntimeCapabilities } from './inference/capabilities.js';
 export { startInferenceWorkerHost, runInferenceWorker } from './inference/worker.js';
+export { buildEngineBackends } from './inference/engineRegistry.js';
+export type { EngineRegistryOptions, ImportModule } from './inference/engineRegistry.js';
+export type { EngineKind, EngineModules, EngineSpec, WorkerConfig } from './inference/protocol.js';
+export { withPrefixCache } from './kvcache/backendCache.js';
+export type { PrefixCacheOptions } from './kvcache/backendCache.js';
+export { createPrefixStore, DEFAULT_PREFIX_STORE_BYTES } from './kvcache/prefixStore.js';
+export type { PrefixStore, PrefixLookup } from './kvcache/prefixStore.js';
+export type { KvState, KvStatePort } from './inference/types.js';
+export type { MockBackend } from './inference/backends/mock.js';
 export type {
   BackendInfo,
   BackendKind,

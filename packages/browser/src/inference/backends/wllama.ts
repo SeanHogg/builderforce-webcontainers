@@ -6,6 +6,17 @@
  * dependency; a host that prefers GGUF models provides the module. Kept as
  * the secondary path pending the Phase 1 decision recorded in
  * `DONE.md` (phase 1).
+ *
+ * The port below is NOT wllama's own API. Real `@wllama/wllama` exposes a
+ * `Wllama` class (`loadModel(blobs)`, `createCompletion(prompt, { onNewToken })`,
+ * `tokenize`, `exit`), and `inference/bridges/wllama.ts` converts that class
+ * into this port; `engineRegistry.ts` applies the bridge to a host-named URL.
+ *
+ * KV reuse: when the loaded model exposes `tokenize`, `kvSave` and `kvLoad`
+ * this adapter exposes a `kv` port (`withPrefixCache` can then restore a
+ * stored prefix). Stock wllama builds without session save/restore leave `kv`
+ * undefined, so the decorator passes straight through; llama.cpp's own
+ * in-context prefix reuse (`useCache`) still applies inside one session.
  */
 
 import type {
@@ -15,10 +26,13 @@ import type {
   GenerateOptions,
   InferenceBackend,
   InferenceToken,
+  KvState,
+  KvStatePort,
   ModelRef,
 } from '../types.js';
 import { renderChatPrompt } from './onnx.js';
 import { detectBackendEnv } from '../capabilities.js';
+import { weightsFingerprint } from '../weightsFingerprint.js';
 
 export interface WllamaModule {
   init(config: { simd: boolean }): Promise<void>;
@@ -28,6 +42,12 @@ export interface WllamaModule {
 export interface WllamaModel {
   generate(prompt: string, options: { maxTokens: number; temperature: number; signal?: AbortSignal }): AsyncIterable<string>;
   release(): Promise<void>;
+  /** Optional: token ids of `text` with the model's tokenizer. */
+  tokenize?(text: string): Promise<number[]>;
+  /** Optional: serialise the KV state after truncating it to the first `upTo` tokens. */
+  kvSave?(upTo: number): Promise<Uint8Array>;
+  /** Optional: restore a state written by `kvSave`. */
+  kvLoad?(data: Uint8Array): Promise<void>;
 }
 
 export interface WllamaBackendOptions {
@@ -37,6 +57,28 @@ export interface WllamaBackendOptions {
 export function createWllamaBackend(options: WllamaBackendOptions): InferenceBackend {
   let module: WllamaModule | undefined;
   let model: WllamaModel | undefined;
+  let loadedRef: ModelRef | undefined;
+  let weightsHash = '';
+  let lastTokens: number[] = [];
+
+  const kvPort = (m: WllamaModel & Required<Pick<WllamaModel, 'tokenize' | 'kvSave' | 'kvLoad'>>): KvStatePort => ({
+    compatibility: () => ({
+      modelId: loadedRef?.id ?? '',
+      weightsHash,
+      tokenizerId: `wllama:${loadedRef?.id ?? ''}`,
+      positionalConfig: 'model-default',
+      attentionConfig: 'model-default',
+    }),
+    async tokenize(messages: ChatMessage[]) {
+      lastTokens = await m.tokenize(renderChatPrompt(messages));
+      return lastTokens;
+    },
+    async snapshot(upTo: number): Promise<KvState> {
+      const data = await m.kvSave(upTo);
+      return { tokens: lastTokens.slice(0, upTo), data, bytes: data.byteLength };
+    },
+    restore: (state: KvState) => m.kvLoad(state.data as Uint8Array),
+  });
 
   return {
     kind: 'wllama',
@@ -52,10 +94,18 @@ export function createWllamaBackend(options: WllamaBackendOptions): InferenceBac
       };
     },
 
+    get kv(): KvStatePort | undefined {
+      return model?.tokenize && model.kvSave && model.kvLoad
+        ? kvPort(model as WllamaModel & Required<Pick<WllamaModel, 'tokenize' | 'kvSave' | 'kvLoad'>>)
+        : undefined;
+    },
+
     async load(modelRef: ModelRef, weights: ArrayBuffer, context: BackendContext): Promise<void> {
       module ??= await options.loadModule();
       await module.init({ simd: context.wasmSimd });
+      weightsHash = weightsFingerprint(weights); // before loadModel: the bytes may be transferred away
       model = await module.loadModel(weights, modelRef.id);
+      loadedRef = modelRef;
       context.log(`wllama: loaded ${modelRef.id}`);
     },
 
@@ -74,6 +124,8 @@ export function createWllamaBackend(options: WllamaBackendOptions): InferenceBac
     async dispose(): Promise<void> {
       await model?.release();
       model = undefined;
+      loadedRef = undefined;
+      lastTokens = [];
     },
   };
 }

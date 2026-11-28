@@ -69,6 +69,42 @@ The run prints a human-readable summary as it goes, then the full JSON.
 `results/*.json` is gitignored (see `results/.gitignore`) — results are
 local artifacts, not committed. Commit only the harness.
 
+## Process start-up and virtual network benchmarks (PRD 31 §W9 phase 0)
+
+Four scripts in `packages/browser/scripts/` measure the runtime itself rather
+than the build. They print a table and assert nothing, and they sit outside the
+vitest glob, so `pnpm test` never runs them. Each drives the real `ProcessHost`
+through its public API with an in-thread Worker double that clones messages as a
+browser does (shared code in `scripts/lib/benchHarness.ts`), and reports the
+median of 7 runs in milliseconds. The double leaves out real thread start-up, so
+read the numbers as the runtime's own cost (message hops, kernel, node shims),
+not a browser's wall-clock.
+
+Run them from `packages/browser`, with the same vite-node invocation for every
+script (`<vite-node>` is the `vite-node` package directory your install
+provides, for example `node_modules/vite-node` under the workspace root):
+
+```sh
+cd packages/browser
+node <vite-node>/vite-node.mjs scripts/spawn-bench.ts        # spawn cost vs project size
+node <vite-node>/vite-node.mjs scripts/http-bench.ts         # virtual HTTP latency
+node <vite-node>/vite-node.mjs scripts/ws-bench.ts           # WebSocket latency
+node <vite-node>/vite-node.mjs scripts/concurrency-bench.ts  # N Node processes at once
+```
+
+| Script | Measures |
+| --- | --- |
+| `spawn-bench.ts` | Spawn cost for 100 / 1,000 / 10,000 files: first spawn, repeat spawn, spawn after one edit |
+| `http-bench.ts` | Page → virtual server (2 B and 1 MB responses, 1 MB request body), process → process loopback (2 B and 1 MB), and the time to the first chunk of a streaming response |
+| `ws-bench.ts` | WebSocket connect time through the upgrade path, and echo round trip for a 16 B text and a 64 KB binary message |
+| `concurrency-bench.ts` | For N = 1, 4 and 16 Node processes started together, each answering one request: total wall time, per-process start time (median and slowest), and the time from listening to the response |
+
+Set `BENCH_WARM=0` to turn off the primed spare Worker, so every spawn is cold
+(on by default, as in production). Compare runs only on the same machine and
+Node version: the output starts with the Node version and the warm-spare setting.
+Do not commit the numbers; the baseline values belong in DONE.md once someone
+has run the scripts.
+
 ## What is NOT measured here
 
 Time-to-first-token (TTFT), tokens/sec and WebGPU / WASM-SIMD capability

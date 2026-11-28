@@ -16,6 +16,7 @@ export const INFERENCE_LOAD = 'inference:load';
 export const INFERENCE_GENERATE = 'inference:generate';
 export const INFERENCE_CANCEL = 'inference:cancel';
 export const INFERENCE_DISPOSE_MODEL = 'inference:dispose-model';
+export const INFERENCE_CONFIGURE = 'inference:configure';
 export const INFERENCE_CAPABILITIES = 'inference:capabilities';
 export const INFERENCE_READY = 'inference:ready';
 export const INFERENCE_ERROR = 'inference:error';
@@ -55,7 +56,39 @@ export interface DisposeModelRequest {
   id: number;
 }
 
+/** Engines a host may name by module URL. */
+export type EngineKind = 'onnx' | 'wllama' | 'webllm';
+
+/** One engine module: a bare URL, or a URL plus the engine's own settings. */
+export type EngineSpec =
+  | string
+  | {
+      url: string;
+      /** wllama only: its `CONFIG_PATHS` (wasm asset URLs by name), required by the real library. */
+      wasmPaths?: Record<string, string>;
+    };
+
+/**
+ * Host-named engine modules. Key order IS the preference order; the mock
+ * backend always stays last, so an engine that cannot load falls through.
+ */
+export type EngineModules = Partial<Record<EngineKind, EngineSpec>>;
+
+/** Worker settings sent once, as the first message, when the host configures anything. */
+export interface WorkerConfig {
+  engines?: EngineModules;
+  /** Opt-in KV prefix cache in front of backends that expose a `kv` port. */
+  prefixCache?: boolean | { maxBytes?: number };
+}
+
+export interface ConfigureRequest {
+  type: typeof INFERENCE_CONFIGURE;
+  id: number;
+  config: WorkerConfig;
+}
+
 export type InferenceRequest =
+  | ConfigureRequest
   | ProbeRequest
   | LoadRequest
   | GenerateRequest
@@ -99,6 +132,8 @@ export interface DoneReply {
   ttftMs: number;
   decodeMs: number;
   tokensPerSecond: number;
+  /** Prompt tokens restored from the prefix cache; absent when no cache ran. */
+  prefixTokensReused?: number;
 }
 
 export type InferenceReply =
@@ -116,4 +151,5 @@ export interface GenerationStatsPayload {
   ttftMs: number;
   decodeMs: number;
   tokensPerSecond: number;
+  prefixTokensReused?: number;
 }

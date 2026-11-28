@@ -10,6 +10,7 @@
 
 import {
   INFERENCE_CANCEL,
+  INFERENCE_CONFIGURE,
   INFERENCE_DISPOSE_MODEL,
   INFERENCE_DONE,
   INFERENCE_ERROR,
@@ -23,10 +24,13 @@ import {
   type GenerateRequest,
   type InferenceReply,
   type InferenceRequest,
+  type WorkerConfig,
 } from './protocol.js';
 import { probeRuntimeCapabilities } from './capabilities.js';
 import { detectSharedArrayBuffer, detectWasmSimd, detectWebGpu } from '../shared/hardwareProbe.js';
 import { estimateTokens } from '../shared/tokens.js';
+import { withPrefixCache } from '../kvcache/backendCache.js';
+import { createPrefixStore, type PrefixStore } from '../kvcache/prefixStore.js';
 import type { BackendContext, ChatMessage, InferenceBackend } from './types.js';
 
 interface WorkerGlobalLike {
@@ -38,6 +42,11 @@ interface WorkerGlobalLike {
 export interface InferenceWorkerHostOptions {
   /** Backends in preference order; the first available one is used. */
   backends: InferenceBackend[];
+  /**
+   * Rebuilds the backend list from the host's configure message (engine module
+   * URLs). Absent = the configure message only affects `prefixCache`.
+   */
+  buildBackends?: (config: WorkerConfig) => InferenceBackend[];
   now?: () => number;
 }
 
@@ -57,7 +66,9 @@ export function startInferenceWorkerHost(
   worker: WorkerGlobalLike,
   options: InferenceWorkerHostOptions,
 ): () => void {
-  const { backends } = options;
+  let backends = options.backends;
+  let config: WorkerConfig = {};
+  let prefixStore: PrefixStore | undefined;
   const now = options.now ?? (() => Date.now());
   const context: BackendContext = {
     log: (message) => worker.postMessage({ type: INFERENCE_LOG, id: -1, message }),
@@ -81,11 +92,15 @@ export function startInferenceWorkerHost(
     reply({ type: INFERENCE_ERROR, id, message: error instanceof Error ? error.message : String(error) });
 
   async function selectBackend(): Promise<InferenceBackend> {
+    const skipped: string[] = [];
     for (const backend of backends) {
       const info = await backend.probe();
       if (info.available) return backend;
+      const why = `${info.kind} unavailable${info.reason ? `: ${info.reason}` : ''}`;
+      skipped.push(why);
+      context.log(why); // a fall-through is reported, never silent
     }
-    throw new Error('no inference backend available in this environment');
+    throw new Error(`no inference backend available in this environment${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
   }
 
   /** Abort any running generation and release the loaded model. */
@@ -93,7 +108,16 @@ export function startInferenceWorkerHost(
     activeAbort?.abort();
     const previous = active;
     active = undefined;
+    prefixStore?.clear(); // KV states belong to the model that is going away
     await previous?.dispose();
+  }
+
+  /** Opt-in KV prefix cache around the selected backend (`prefixCache` in the configure message). */
+  function maybeCache(backend: InferenceBackend): InferenceBackend {
+    if (!config.prefixCache) return backend;
+    const maxBytes = typeof config.prefixCache === 'object' ? config.prefixCache.maxBytes : undefined;
+    prefixStore ??= createPrefixStore({ maxBytes });
+    return withPrefixCache(backend, { store: prefixStore, report: context.log });
   }
 
   async function handleGenerate(id: number, request: GenerateRequest) {
@@ -121,6 +145,7 @@ export function startInferenceWorkerHost(
       const ttftMs = firstTokenAt >= 0 ? firstTokenAt - started : finished - started;
       const decodeMs = firstTokenAt >= 0 ? finished - firstTokenAt : 0;
       const prompt = countPrompt(backend, request.messages);
+      const extras = backend.takeGenerationExtras?.() ?? {};
       const done: DoneReply = {
         type: INFERENCE_DONE,
         id,
@@ -131,6 +156,7 @@ export function startInferenceWorkerHost(
         ttftMs,
         decodeMs,
         tokensPerSecond: decodeMs > 0 ? (generated / decodeMs) * 1000 : 0,
+        ...(extras.prefixTokensReused !== undefined ? { prefixTokensReused: extras.prefixTokensReused } : {}),
       };
       reply(done);
     } finally {
@@ -148,6 +174,18 @@ export function startInferenceWorkerHost(
     void (async () => {
       try {
         switch (request.type) {
+          case INFERENCE_CONFIGURE: {
+            // Sent once by the client, before any other request; handled with no
+            // await so the next message always sees the configured backends.
+            config = request.config ?? {};
+            try {
+              if (options.buildBackends) backends = options.buildBackends(config);
+            } catch (error) {
+              // Keep the previous list (ends in the mock); the host sees why in its logger.
+              context.log(`engine configuration failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            break;
+          }
           case INFERENCE_PROBE: {
             const capabilities = probeRuntimeCapabilities(backends);
             reply({ type: INFERENCE_READY, id, capabilities });
@@ -159,7 +197,7 @@ export function startInferenceWorkerHost(
             await releaseActive();
             const next = await selectBackend();
             await next.load(request.ref, request.weights, context);
-            active = next;
+            active = maybeCache(next);
             reply({ type: INFERENCE_READY, id, capabilities: probeRuntimeCapabilities(backends) });
             break;
           }
@@ -186,6 +224,9 @@ export function startInferenceWorkerHost(
 }
 
 /** Entry point used by the real worker bundle. */
-export function runInferenceWorker(backends: InferenceBackend[]): void {
-  startInferenceWorkerHost(globalThis as unknown as WorkerGlobalLike, { backends });
+export function runInferenceWorker(
+  backends: InferenceBackend[],
+  buildBackends?: InferenceWorkerHostOptions['buildBackends'],
+): void {
+  startInferenceWorkerHost(globalThis as unknown as WorkerGlobalLike, { backends, buildBackends });
 }

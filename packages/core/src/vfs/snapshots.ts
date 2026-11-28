@@ -18,7 +18,8 @@
  */
 import type { VirtualFileSystem } from '../vfs.js';
 import { VfsJournal, applyOps, type VfsOp } from './journal.js';
-import { packFileSystem, readPack } from './pack.js';
+import { packFileSystem } from './pack.js';
+import { PackReader } from './packReader.js';
 
 /** What a new process starts from: the pack and the changes made after it. */
 export interface VfsSnapshot {
@@ -101,9 +102,13 @@ export class VfsSnapshots {
   }
 }
 
-/** Load a snapshot into a new, empty file system (no change events; contents copied out on first read). */
+/**
+ * Load a snapshot into a new, empty file system (no change events). The pack
+ * becomes the file system's base layer, read on demand — O(1) beyond its
+ * header — and each file's contents are copied out on first read; the pack
+ * is released once every file was read, replaced or removed.
+ */
 export function mountSnapshot(fs: VirtualFileSystem, snapshot: VfsSnapshot): void {
-  const { files, dirs } = readPack(snapshot.pack);
-  fs.seed(files, dirs);
+  fs.mountPack(new PackReader(snapshot.pack));
   applyOps(fs, snapshot.ops);
 }

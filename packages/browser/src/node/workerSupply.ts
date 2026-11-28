@@ -57,8 +57,15 @@ export class WorkerSupply {
     this.disposed = true;
     clearTimeout(this.refill);
     this.refill = undefined;
-    this.spare?.worker.terminate();
+    if (this.spare) this.retire(this.spare);
     this.spare = undefined;
+  }
+
+  /** Terminate a spare that will not be used and cut its handlers (they close over the spare), so nothing the page holds keeps it or what it was primed with. */
+  private retire(spare: Spare): void {
+    spare.worker.onmessage = null;
+    spare.worker.onerror = null;
+    spare.worker.terminate();
   }
 
   /** The spare and the ops since its prime, if it acknowledged and is not too far behind; drops a spare that never will be usable. */
@@ -68,7 +75,7 @@ export class WorkerSupply {
     this.spare = undefined;
     const ops = spare.failed ? undefined : this.snapshots.delta(spare.seq);
     if (!ops) {
-      spare.worker.terminate();
+      this.retire(spare);
       return undefined;
     }
     spare.worker.onmessage = null;
