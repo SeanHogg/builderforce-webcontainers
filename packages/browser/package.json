@@ -19,7 +19,6 @@
       "types": "./dist/ml.d.ts",
       "import": "./dist/ml.js"
     },
-    "./ml/worker.js": "./dist/inference/worker.bundle.js",
     "./app": {
       "types": "./dist/app.d.ts",
       "import": "./dist/app.js"

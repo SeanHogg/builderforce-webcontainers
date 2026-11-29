@@ -5,8 +5,8 @@
  * it, so the request finds the data already resident. This is an optimization
  * layer, deliberately decoupled from every other phase:
  *
- *   - It never decides WHEN to run a workload (that is `src/adaptive/`).
- *   - It never calls an inference backend (that is `src/inference/`).
+ *   - It never decides WHEN to run a workload (that is brain-embedded `execution/adaptive`).
+ *   - It never calls an inference backend (that is brain-embedded `pageEngines/`).
  *   - It never owns residency (that is `src/residency/`) — it only READS a
  *     pressure signal (the Phase 3 residency manager's `pressure().pressured`,
  *     or any injected `shouldThrottle()`).

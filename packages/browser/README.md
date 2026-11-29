@@ -394,25 +394,19 @@ iframe.src = runtime.url;
 
 ## The `./ml` subpath
 
-The in-browser ML runtime lives on its own subpath so the root stays the dev
-runtime only: local inference (`createInferenceClient`, backends, the IndexedDB
-`createModelCache`), the adaptive execution controller, memory residency, the
-knowledge/retrieval layer, prefetch, KV-cache optimisation and online learning.
+The in-browser model cache, memory residency and prefetch live on their own
+subpath so the root stays the dev runtime only. Inference itself (the engines,
+the KV prefix cache, the adaptive CPU/GPU controller and the online learner) is
+`@seanhogg/builderforce-brain-embedded`'s, not this package's. Knowledge memory
+(`createKnowledgeMemory`, chunking, vector indexes) lives in
+`@seanhogg/builderforce-memory/knowledge-memory`.
 
 ```ts
-import { createInferenceClient, createModelCache } from '@seanhogg/builderforce-webcontainers/ml';
+import { createModelCache } from '@seanhogg/builderforce-webcontainers/ml';
 
-const client = createInferenceClient({
-  // Optional: adopt an existing weights database instead of `bfwc-inference-models`.
-  cache: createModelCache({ dbName: 'my-weights', storeName: 'weights', dbVersion: 1 }),
-});
-await client.load({ id: 'tiny-q4', paramsB: 1.1, quantization: 'q4', source: { kind: 'url', url: modelUrl } });
-for await (const { token } of client.generate([{ role: 'user', content: 'hi' }], { signal })) render(token);
+// Adopt an existing weights database instead of `bfwc-inference-models`.
+const cache = createModelCache({ dbName: 'my-weights', storeName: 'weights', dbVersion: 1 });
 ```
-
-The client starts the self-contained worker bundle that ships beside it. If your
-bundler does not copy it, serve `@seanhogg/builderforce-webcontainers/ml/worker.js`
-yourself and pass `createWorker: () => new Worker(url)`.
 
 ## Applications (the `./app` subpath)
 

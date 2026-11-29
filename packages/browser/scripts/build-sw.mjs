@@ -7,7 +7,6 @@
 //   dist/runtimes/python/worker.js  the Python process worker (Pyodide);
 //   dist/runtimes/php/worker.js  the PHP process worker (php-wasm fetched at run time, never bundled);
 //   dist/runtimes/dotnet/worker.js  the .NET process worker (the runtime bundle fetched at run time, never bundled);
-//   dist/inference/worker.bundle.js  the local inference worker (Phase 1).
 // dist/assets.js exports what a preview origin serves (the service worker, the
 // relay page, the Node, Python, PHP and .NET process workers) as strings, so a server (a
 // Worker, an Express app) can serve them straight from the installed package
@@ -83,14 +82,6 @@ await mkdir('dist/runtimes/rust', { recursive: true });
 const rustWorker = await bundle('src/runtimes/rust/worker.ts');
 await writeFile('dist/runtimes/rust/worker.js', rustWorker);
 await writeFile('dist/rust-worker.js', rustWorker);
-
-// The local inference worker (Phase 1): self-contained so it can run on a
-// dedicated worker thread. It gets its OWN path — dist/inference/worker.js is
-// tsc's ES module (startInferenceWorkerHost / runInferenceWorker, re-exported
-// by ./ml) and must not be overwritten. The client finds the bundle beside
-// dist/inference/client.js; package.json exports it as `./ml/worker.js`.
-await mkdir('dist/inference', { recursive: true });
-await writeFile('dist/inference/worker.bundle.js', await bundle('src/inference/workerEntry.ts'));
 
 await writeFile('dist/sw.js', serviceWorker);
 await writeFile('dist/relay.html', relayHtml);

@@ -4,8 +4,8 @@
  * The prefetcher predicts WHICH data a workload will need next and loads it
  * asynchronously, ahead of the request that needs it. It is deliberately
  * decoupled from every other phase:
- *   - `src/inference/` only knows how to run; it never asks to prefetch.
- *   - `src/adaptive/` decides where/how to run; it never triggers a prefetch.
+ *   - the inference engines (brain-embedded `pageEngines/`) only know how to run; they never ask to prefetch.
+ *   - the adaptive controller (brain-embedded `execution/adaptive`) decides where/how to run; it never triggers a prefetch.
  *   - `src/residency/` owns residency; the prefetcher only *reads* a pressure
  *     signal from it (or an injected `shouldThrottle()`).
  *

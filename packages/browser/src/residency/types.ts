@@ -4,7 +4,7 @@
  * Owns WHERE model weights and layer components live (RAM / optional VRAM hint /
  * browser storage) and HOW they are admitted, quoted, and evicted under a hard
  * byte budget. It does not decide WHEN to run inference — that is the Adaptive
- * Heterogeneous Execution Controller in `src/adaptive/`.
+ * Heterogeneous Execution Controller (brain-embedded `execution/adaptive`).
  *
  * Browser-compatible only: pure TypeScript, no native code, no dependencies.
  * SharedArrayBuffer and WebGPU are optional probed facts, never gates.
