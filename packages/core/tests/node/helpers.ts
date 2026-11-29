@@ -34,3 +34,29 @@ export async function runNode(files: FlatFiles, entry = 'index.js', args: string
   const kernel = kernelWith(files);
   return { kernel, ...(await exec(kernel, 'node', [entry, ...args], options)) };
 }
+
+/** Resolve once `condition` holds (polled). */
+export function until(condition: () => boolean, timeoutMs = 5000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (condition()) {
+        clearInterval(timer);
+        resolve();
+      } else if (Date.now() - started > timeoutMs) {
+        clearInterval(timer);
+        reject(new Error('timed out waiting for a condition'));
+      }
+    }, 5);
+  });
+}
+
+/** Start `server.js` and wait for its port to open. */
+export async function serve(files: Record<string, string>): Promise<{ kernel: Kernel; output: Promise<string>; kill(): void }> {
+  const kernel = kernelWith(files);
+  const ready = new Promise<void>((resolve) => kernel.servers.onListening(() => resolve()));
+  const proc = kernel.run('node', ['server.js']);
+  const output = readAll(proc.combinedOutput);
+  await ready;
+  return { kernel, output, kill: () => proc.kill() };
+}

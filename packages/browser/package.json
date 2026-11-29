@@ -59,13 +59,18 @@
       "types": "./dist/launcher/server/index.d.ts",
       "import": "./dist/launcher/server/index.js"
     },
+    "./package-proxy/server": {
+      "types": "./dist/packageProxy/server/index.d.ts",
+      "import": "./dist/packageProxy/server/index.js"
+    },
     "./manifest": {
       "types": "./dist/manifest/index.d.ts",
       "import": "./dist/manifest/index.js"
     }
   },
   "bin": {
-    "bfwc-launch": "dist/launcher/server/cli.js"
+    "bfwc-launch": "dist/launcher/server/cli.js",
+    "bfwc-package-proxy": "dist/packageProxy/server/cli.js"
   },
   "type": "module",
   "sideEffects": false,

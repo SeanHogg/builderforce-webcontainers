@@ -98,3 +98,29 @@ export function acceptConnection(accept: ConnectionHandler | undefined): ByteCha
   (accept ?? closeOnData)(server);
   return client;
 }
+
+/**
+ * A client end usable now whose far end is still being dialled (`System.upgrade`
+ * is asynchronous, `connectWebSocket` wants its channel at once). Bytes sent
+ * before the dial settles wait for it; nothing listening there (`undefined`, or a
+ * failed dial) hangs up, which the client hears as a close.
+ */
+export function channelWhenDialled(dial: Promise<ByteChannel | undefined>): ByteChannel {
+  const [client, near] = createChannelPair();
+  const waiting: Uint8Array[] = [];
+  const stopWaiting = near.onData((data) => waiting.push(data));
+  void dial.then(
+    (far) => {
+      stopWaiting();
+      if (!far) return near.close();
+      if (near.closed) return far.close();
+      for (const data of waiting) far.send(data);
+      near.onData((data) => far.send(data));
+      far.onData((data) => near.send(data));
+      near.onClose(() => far.close());
+      far.onClose(() => near.close());
+    },
+    () => near.close(),
+  );
+  return client;
+}

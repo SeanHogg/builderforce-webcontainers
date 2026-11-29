@@ -16,6 +16,7 @@ import type { JobInput, Shell } from './exec.js';
 import { devServerHandoff } from './devHandoff.js';
 import { hostNow } from '../node/hostClock.js';
 import { isBrokenPipe } from '../system/signals.js';
+import { binToRun, installedName } from './npxBin.js';
 
 export const NPM_VERSION = '10.8.2';
 
@@ -228,10 +229,16 @@ export async function npxCommand(ctx: CommandContext, shell: Shell, input: JobIn
     ctx.io.stderr(`npx: installing ${spec}\n`);
     const status = await install({ ...ctx, io: { ...ctx.io, stdout: () => undefined } }, { add: [spec] }, scratch);
     if (status !== 0) return status;
-    found = findExecutable(ctx.fs, binName, scratch, { PATH: '' }) ?? findExecutable(ctx.fs, ctx.fs.readdir(join(scratch, 'node_modules/.bin'))[0] ?? binName, scratch, { PATH: '' });
-    if (!found) {
-      ctx.io.stderr(`npx: ${spec} has no executable named ${binName}\n`);
+    // `-p pkg cmd` runs `cmd`; otherwise the package decides, as in npm (never another package's bin from its tree).
+    const wanted = explicitPackage ? binName : binToRun(readPackage(ctx, join(scratch, 'node_modules', installedName(spec) ?? binName)));
+    if (!wanted) {
+      ctx.io.stderr('npm error could not determine executable to run\n');
       return 1;
+    }
+    found = findExecutable(ctx.fs, wanted, scratch, { PATH: '' });
+    if (!found) {
+      ctx.io.stderr(`bfsh: command not found: ${wanted}\n`);
+      return 127;
     }
   }
   return shell.fork({}).exec([found, ...rest].map(quote).join(' '), io, input, ctx.signal);

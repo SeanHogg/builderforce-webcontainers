@@ -168,6 +168,12 @@ export interface System {
    * (`ECONNREFUSED`).
    */
   connect(port: number): Promise<ByteChannel | undefined>;
+  /**
+   * Open an upgraded connection (a WebSocket) to the server on `port` in this
+   * runtime (loopback only): the client end, which carries the server's `101`
+   * reply and then its frames; undefined when nothing on `port` takes upgrades.
+   */
+  upgrade(port: number, request: HttpRequestData): Promise<ByteChannel | undefined>;
   /** Send a request to a virtual server in this runtime (`http.get('http://localhost:3000')`); undefined when nothing listens. The body streams. */
   loopback(port: number, request: HttpRequestData): Promise<HttpStreamResponse | undefined>;
   /** Where a browser reaches a server on `port` (the preview URL), if known. */

@@ -4,7 +4,10 @@ import { readProjectConfig } from '../projectConfig.js';
 import { isBareSpecifier, resolveAlias, splitPackageSpecifier } from '../resolve.js';
 import { acquireExtendedConfigs, acquireTypes, type FetchLike } from './acquire.js';
 import { angularDiagnostics } from './angular.js';
+import { buildComponentSources, componentRoots, componentText, relocateDiagnostic, type ComponentScriptProviders } from './components/index.js';
 import { createVirtualHost } from './compilerHost.js';
+import { lintProject } from './lint/lint.js';
+import type { LintOptions } from './lint/types.js';
 import { sortDiagnostics, toCheckDiagnostic, type CheckDiagnostic } from './diagnostics.js';
 import { resolveCheckProjects, type CheckProject } from './projects.js';
 import { AMBIENT_SHIM_PATH, ambientShim } from './shims.js';
@@ -31,6 +34,16 @@ export interface TypecheckOptions {
   store?: TypeStore;
   /** Cap on fetched declaration files. Default 2000. */
   maxTypeFiles?: number;
+  /**
+   * Lint with ESLint after the type-check; its messages join `diagnostics` with
+   * `source: 'eslint'`. Off unless given (see check/lint).
+   */
+  lint?: LintOptions;
+  /**
+   * Compilers that turn a `.vue` / `.svelte` script into TypeScript, so a component's
+   * own script is checked and its imports are typed. Without them components stay `any`.
+   */
+  components?: ComponentScriptProviders;
 }
 
 export interface TypecheckResult {
@@ -39,6 +52,8 @@ export interface TypecheckResult {
   untypedPackages: string[];
   /** Project files that were checked, project-relative. */
   files: string[];
+  /** Files ESLint ran over, project-relative; present only when linting was on. */
+  linted?: string[];
 }
 
 interface Reach {
@@ -55,12 +70,12 @@ function toFileSystem(files: VirtualFileSystem | FileTree): VirtualFileSystem {
 }
 
 /** Everything a set of programs can reach outside the project: packages, type references, libs. */
-function collectReach(ts: typeof TS, fs: VirtualFileSystem, projects: CheckProject[], isAliased: (spec: string) => boolean): Reach {
+function collectReach(ts: typeof TS, read: (path: string) => string | undefined, projects: CheckProject[], isAliased: (spec: string) => boolean): Reach {
   const reach: Reach = { specifiers: new Set(), typeReferences: new Set(), libFiles: new Set() };
   for (const project of projects) {
     const { options } = project;
     for (const path of project.rootNames) {
-      const info = ts.preProcessFile(fs.readText(path) ?? '', true, true);
+      const info = ts.preProcessFile(read(path) ?? '', true, true);
       for (const ref of info.importedFiles) {
         if (isBareSpecifier(ref.fileName) && !ref.fileName.includes('?') && !isAliased(ref.fileName)) reach.specifiers.add(ref.fileName);
       }
@@ -94,8 +109,13 @@ export async function typecheckProject(
   const { dependencies } = config;
 
   await acquireExtendedConfigs(fs, store, dependencies, { fetch: options.fetch, sources });
-  const projects = resolveCheckProjects(ts, fs, store, config.jsx.importSource === 'react' ? undefined : config.jsx.importSource);
-  const reach = collectReach(ts, fs, projects, (spec) => resolveAlias(fs, config.aliases, spec) !== undefined);
+  const components = await buildComponentSources(fs, options.components, dependencies);
+  // Each generated component module is checked by every program that checks anything, beside the project's own files.
+  const projects = resolveCheckProjects(ts, fs, store, config.jsx.importSource === 'react' ? undefined : config.jsx.importSource).map((project) =>
+    project.rootNames.length ? { ...project, rootNames: [...project.rootNames, ...componentRoots(components)] } : project,
+  );
+  const read = (path: string) => componentText(components, path) ?? fs.readText(path);
+  const reach = collectReach(ts, read, projects, (spec) => resolveAlias(fs, config.aliases, spec) !== undefined);
   await acquireTypes(
     ts,
     store,
@@ -114,23 +134,29 @@ export async function typecheckProject(
   const shim = ambientShim({ existing: [...projectDeclarations, ...store.files.values()], untyped: untypedPackages });
 
   // Angular constructs the run would reject (or silently drop), reported alongside the type errors.
-  const diagnostics: CheckDiagnostic[] = angularDiagnostics(fs);
+  const diagnostics: CheckDiagnostic[] = [...angularDiagnostics(fs), ...components.problems];
   const checked = new Set<string>();
+  const ours = (fileName: string) => fs.isFile(fileName) || components.components.has(fileName);
   for (const project of projects) {
     for (const error of project.errors) diagnostics.push(toCheckDiagnostic(ts, error));
     if (!project.rootNames.length) continue;
-    const host = createVirtualHost(ts, { fs, store, typesOrigin: sources.typesOrigin, dependencies, aliases: config.aliases, shim });
+    const host = createVirtualHost(ts, { fs, store, typesOrigin: sources.typesOrigin, dependencies, aliases: config.aliases, shim, components });
     const program = ts.createProgram({ rootNames: [...project.rootNames, AMBIENT_SHIM_PATH], options: project.options, host });
     const found = [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
     for (const file of program.getSourceFiles()) {
-      if (!fs.isFile(file.fileName)) continue; // libs, package types, shims
-      checked.add(file.fileName.slice(1));
+      if (!ours(file.fileName)) continue; // libs, package types, shims
+      checked.add((components.components.get(file.fileName)?.path ?? file.fileName).slice(1));
       found.push(...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file));
     }
     for (const diagnostic of found) {
-      if (diagnostic.file && !fs.isFile(diagnostic.file.fileName)) continue;
-      diagnostics.push(toCheckDiagnostic(ts, diagnostic));
+      if (diagnostic.file && !ours(diagnostic.file.fileName)) continue;
+      const moved = relocateDiagnostic(components, diagnostic);
+      if (moved === null) continue;
+      const reported = toCheckDiagnostic(ts, diagnostic);
+      diagnostics.push(moved ? { ...reported, ...moved } : reported);
     }
   }
-  return { diagnostics: sortDiagnostics(diagnostics), untypedPackages, files: [...checked].sort() };
+  const linted = options.lint ? await lintProject(fs, options.lint) : undefined;
+  if (linted) diagnostics.push(...linted.diagnostics);
+  return { diagnostics: sortDiagnostics(diagnostics), untypedPackages, files: [...checked].sort(), ...(linted ? { linted: linted.files } : {}) };
 }

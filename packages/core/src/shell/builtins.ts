@@ -12,6 +12,7 @@ import { bracket, test } from './testCommand.js';
 import { readLine } from './lineReader.js';
 import type { Flow } from './compound.js';
 import { setBuiltin, type ShellSettings } from './options.js';
+import { bg, fg } from './jobControl.js';
 
 /** A command started with `&`. */
 export interface BackgroundJob {
@@ -57,7 +58,7 @@ export const SYSTEM_PROGRAMS = ['node', 'npm', 'npx', 'pnpm', 'yarn', 'bfsh', 's
 const HELP = `bfsh — BuilderForce WebContainers shell
 
   Builtins:  cd, pwd, export, unset, exit, source, history, type, which, help,
-             read, local, shift, return, break, continue, jobs, wait,
+             read, local, shift, return, break, continue, jobs, fg, bg, wait,
              set -o|+o pipefail (on by default), set -- args
   Files:     ls [-la], cat, mkdir [-p], rm [-rf], cp [-r], mv, touch, test / [ … ]
   Text:      echo, printf, head, tail, grep, wc, env, clear, sleep, basename, dirname
@@ -65,11 +66,14 @@ const HELP = `bfsh — BuilderForce WebContainers shell
   Syntax:    'quotes' "\$VARS" a && b || c; a | b > out.txt >> log 2>&1 2> err; FOO=bar cmd; $(cmd); *.js
              if …; then …; elif …; else …; fi   while|until …; do …; done   for x in …; do …; done
              case $x in a|b) …;; *) …;; esac   name() { …; }   { …; }   ( … )   cat <<EOF … EOF
+             \$((1 + 2 * 3))  arithmetic, with variables and ++ -- = += …
 
 `;
 
 export const BUILTINS: Record<string, Builtin> = {
   set: setBuiltin,
+  fg,
+  bg,
   async cd(ctx, shell) {
     const home = shell.env.HOME && ctx.fs.isDirectory(shell.env.HOME) ? shell.env.HOME : '/';
     const target = ctx.args[0] === '-' ? shell.env.OLDPWD ?? shell.cwd : ctx.args[0] ?? home;

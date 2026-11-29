@@ -6,6 +6,7 @@
  * uses it to carry a preview's `new WebSocket('ws://localhost:3000')`.
  */
 import type { ByteChannel, HttpRequestData } from './types.js';
+import { concatBytes, indexOfHeadEnd, parseHead } from './httpHead.js';
 import { FrameDecoder, Opcode, decodeClosePayload, encodeClosePayload, encodeFrame, webSocketAccept, webSocketKey } from './webSocketFrames.js';
 
 export interface WebSocketCloseInfo {
@@ -33,26 +34,6 @@ export interface WebSocketConnectOptions {
   headers?: Record<string, string>;
   /** Give up on a close handshake the server never answers. Default 5000ms. */
   closeTimeoutMs?: number;
-}
-
-const HEAD_END = [13, 10, 13, 10];
-
-function indexOfHeadEnd(bytes: Uint8Array): number {
-  outer: for (let i = 0; i + 3 < bytes.length; i++) {
-    for (let j = 0; j < 4; j++) if (bytes[i + j] !== HEAD_END[j]) continue outer;
-    return i;
-  }
-  return -1;
-}
-
-function parseHead(text: string): { status: number; headers: Record<string, string> } {
-  const [statusLine = '', ...lines] = text.split('\r\n');
-  const headers: Record<string, string> = {};
-  for (const line of lines) {
-    const colon = line.indexOf(':');
-    if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
-  }
-  return { status: Number(/^HTTP\/\d(?:\.\d)?\s+(\d{3})/.exec(statusLine)?.[1] ?? 0), headers };
 }
 
 /** Open a WebSocket through `upgrade` (`kernel.upgrade` / `processHost.upgrade` bound to a port). */
@@ -106,7 +87,7 @@ export function connectWebSocket(upgrade: (request: HttpRequestData) => ByteChan
     }
     fragments.push(payload);
     if (!fin) return;
-    const whole = fragments.length === 1 ? fragments[0]! : joinChunks(fragments);
+    const whole = fragments.length === 1 ? fragments[0]! : concatBytes(fragments);
     fragments = [];
     const data = fragmentOpcode === Opcode.text ? new TextDecoder().decode(whole) : whole;
     for (const listener of messages) listener(data);
@@ -116,7 +97,7 @@ export function connectWebSocket(upgrade: (request: HttpRequestData) => ByteChan
     if (state === 3) return;
     let rest = bytes;
     if (state === 0) {
-      head = joinChunks([head, bytes]);
+      head = concatBytes([head, bytes]);
       const end = indexOfHeadEnd(head);
       if (end < 0) return;
       const reply = parseHead(new TextDecoder().decode(head.subarray(0, end)));
@@ -164,14 +145,4 @@ export function connectWebSocket(upgrade: (request: HttpRequestData) => ByteChan
 function subscribe<T>(set: Set<T>, listener: T): () => void {
   set.add(listener);
   return () => set.delete(listener);
-}
-
-function joinChunks(chunks: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
 }

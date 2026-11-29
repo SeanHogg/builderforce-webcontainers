@@ -10,6 +10,8 @@
 import type * as TS from 'typescript';
 import { TypeStore, typecheckProject } from '@seanhogg/builderforce-webcontainers-core/check';
 import { createCachedFetch } from './cachedFetch.js';
+import { createComponentProviders } from './componentProviders.js';
+import { loadLintOptions } from './lintLoader.js';
 import { CHECK, CHECK_ERROR, CHECK_RESULT, type CheckReply, type CheckRequest } from './protocol.js';
 
 interface WorkerGlobalLike {
@@ -40,7 +42,13 @@ worker.addEventListener('message', (event) => {
   void (async () => {
     try {
       const ts = typescript(request.typescriptUrl);
-      const result = await typecheckProject(ts, request.files, { fetch: fetchTypes, store, sources: request.sources });
+      const result = await typecheckProject(ts, request.files, {
+        fetch: fetchTypes,
+        store,
+        sources: request.sources,
+        components: createComponentProviders({ fetch: fetchTypes, svelte2tsxUrl: request.svelte2tsxUrl }),
+        ...(request.lint ? { lint: await loadLintOptions(request.lint) } : {}),
+      });
       worker.postMessage({ type: CHECK_RESULT, id: request.id, result, durationMs: Date.now() - started });
     } catch (error) {
       worker.postMessage({ type: CHECK_ERROR, id: request.id, message: error instanceof Error ? error.message : String(error) });

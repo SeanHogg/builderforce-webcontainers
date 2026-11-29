@@ -15,6 +15,7 @@ import {
   applyOps,
   basename,
   commandNotFound,
+  createChannelPair,
   createIpcEndpoint,
   defaultPrograms,
   mountSnapshot,
@@ -171,6 +172,14 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
       async connect(port) {
         const local = handlers.get(port);
         return local ? acceptConnection(local.accept) : connections.dial(port);
+      },
+      async upgrade(port, request) {
+        const local = handlers.get(port);
+        if (!local) return connections.dialUpgrade(port, request);
+        if (!local.upgrade) return undefined;
+        const [client, server] = createChannelPair();
+        local.upgrade(request, server);
+        return client;
       },
       serverUrl: (port) => new URL(portPath(message.previewBase, port), message.previewOrigin).href,
       announceServer: (port, url, root) => {

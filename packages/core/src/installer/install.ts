@@ -250,7 +250,7 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   let fetched = 0;
   await pool(missing, options.concurrency ?? 8, async (node) => {
     signal?.throwIfAborted();
-    await unpack(fs, join(base, node.location), await client.tarball(node.manifest), {
+    await unpackTarball(fs, join(base, node.location), await client.tarball(node.manifest), {
       scanner: options.scanner,
       onScanIncomplete: options.onScanIncomplete ?? 'warn',
       signal,
@@ -273,8 +273,8 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   return { added: missing.length, removed, total: tree.size, bins, lockfile, warnings };
 }
 
-/** What `unpack` needs to gate a package on the code scanner. */
-interface UnpackContext {
+/** What `unpackTarball` needs to gate a package on the code scanner. */
+export interface UnpackContext {
   scanner?: CodeScanner;
   onScanIncomplete: ScanIncompletePolicy;
   signal?: AbortSignal;
@@ -297,7 +297,7 @@ async function gate(files: readonly { path: string; content: string | Uint8Array
 }
 
 /** gunzip + untar into `dir`, stripping the archive's top folder (`package/`). With a scanner, nothing is written until it clears the package. */
-async function unpack(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx: UnpackContext): Promise<void> {
+export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx?: UnpackContext): Promise<void> {
   const entries = untar(gunzipSync(tgz));
   const files: { path: string; content: string | Uint8Array }[] = [];
   let manifest: Uint8Array | undefined;
@@ -311,7 +311,7 @@ async function unpack(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx: 
   }
   if (!manifest) throw new Error(`The tarball for ${dir} has no package.json.`);
   const manifestFile = { path: 'package.json', content: decodeIfText('package.json', manifest) };
-  if (ctx.scanner) await gate([...files, manifestFile], ctx);
+  if (ctx?.scanner) await gate([...files, manifestFile], ctx);
   for (const file of files) fs.writeFile(join(dir, file.path), file.content);
   fs.writeFile(join(dir, manifestFile.path), manifestFile.content);
 }

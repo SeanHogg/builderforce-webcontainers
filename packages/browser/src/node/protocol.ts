@@ -223,8 +223,12 @@ export type WorkerToHost =
   | { type: 'request-cancel'; reqId: number }
   /** `root`: a dev-server handoff's working directory (the directory it asks the dev server to serve). */
   | { type: 'listening'; port: number; url: string; root?: string }
-  /** Open a raw TCP connection to whatever listens on `port`, in any process. */
-  | { type: 'dial'; connId: number; port: number }
+  /**
+   * Open a raw TCP connection to whatever listens on `port`, in any process.
+   * With `upgrade`, an upgraded HTTP connection instead (a WebSocket client
+   * dialling a server's `upgrade` handler): the request it opens with.
+   */
+  | { type: 'dial'; connId: number; port: number; upgrade?: HttpRequestData }
   /** A Python process's `pip install` succeeded: record it for the processes started after it. */
   | ({ type: 'python-installed' } & PipInstall)
   /** A PHP process read the running PHP's version and extensions (the page's `php` provider checks services against them). */

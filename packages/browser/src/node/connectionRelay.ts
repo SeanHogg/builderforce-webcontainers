@@ -73,7 +73,7 @@ export class ConnectionRelay {
   }
 
   receive(message: ConnectionMessage): void {
-    if (message.type === 'dial') return this.dial(message.connId, message.port);
+    if (message.type === 'dial') return this.dial(message.connId, message.port, message.upgrade);
     if (this.inbound.owns(message)) return this.inbound.receive(message);
     if (this.outbound.owns(message)) return this.outbound.receive(message);
   }
@@ -85,9 +85,10 @@ export class ConnectionRelay {
   }
 
   /** Decided as the relay's bound process; nothing in the message names the caller. A refusal is `ECONNREFUSED`, like nothing listening. */
-  private dial(connId: number, port: number): void {
+  private dial(connId: number, port: number, upgrade?: HttpRequestData): void {
     const caller = this.identity ? this.identity.identityOf(this.identity.pid) : WORKSPACE_CONTEXT;
-    const client = caller ? this.ports.connect(port, caller) : undefined;
+    // `upgrade`: a WebSocket client dialling a server's upgrade handler; the same shield decision (`admits`) as a raw dial.
+    const client = !caller ? undefined : upgrade ? this.ports.upgrade(port, upgrade, caller) : this.ports.connect(port, caller);
     this.post({ type: 'dial-result', connId, ok: client !== undefined });
     if (client) this.outbound.add(connId, client);
   }

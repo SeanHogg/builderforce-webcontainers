@@ -29,6 +29,10 @@ export { createCdnStyleCompilers, defaultSassUrl, defaultLessUrl } from './style
 export type { CdnStyleCompilerOptions } from './styleCompilers.js';
 export { watchForPreviewUpdates } from './previewUpdates.js';
 export { createCacheStoragePackageCache } from './packageCache.js';
+export { createProxyPackageCdn } from './packageProxy/client.js';
+export type { ProxyPackageCdnOptions } from './packageProxy/client.js';
+export { CDN_MODULE_CACHE_NAME, createCdnModuleCache, isImmutableModuleUrl } from './cdnModuleCache.js';
+export { CDN_RESOLUTION_CACHE_NAME, offlineCdnFactory } from './offlineCdn.js';
 export { ProcessHost, createWorkerProcess, servePortRequest, createPortResponder, openPortResponse, injectBridge } from './node/index.js';
 export type { NodeRuntimeOptions, ProcessHostOptions, ProcessInfo, WorkerLike, PortResponder, PortResponderOptions, OpenedPortResponse } from './node/index.js';
 export { createSwRouter } from './swRouter.js';

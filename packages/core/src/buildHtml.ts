@@ -57,6 +57,29 @@ export function findHtmlEntries(fs: VirtualFileSystem, html: string, htmlPath: s
   return entries;
 }
 
+/** A page's `<script type="module">` with code and no `src`, bundled as a virtual entry beside the page. */
+export interface InlineModule {
+  /** The virtual entry path (`/about.inline-0.js`): resolves relative imports from the page's directory. */
+  path: string;
+  source: string;
+}
+
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+
+function isInlineModule(attrs: string, body: string): boolean {
+  return attribute(`<script${attrs}>`, 'type')?.toLowerCase() === 'module' && !attribute(`<script${attrs}>`, 'src') && body.trim() !== '';
+}
+
+/** The page's inline module scripts, in document order, named after the page (`/a/b.html` → `/a/b.inline-0.js`). */
+export function findInlineModules(html: string, htmlPath: string): InlineModule[] {
+  const stem = htmlPath.replace(/\.[^./]*$/, '');
+  const modules: InlineModule[] = [];
+  for (const match of html.matchAll(INLINE_SCRIPT)) {
+    if (isInlineModule(match[1]!, match[2]!)) modules.push({ path: `${stem}.inline-${modules.length}.js`, source: match[2]! });
+  }
+  return modules;
+}
+
 export interface BuiltHtmlOptions {
   /** Where the site is served from, ending in `/` (`./` for relative). */
   base: string;
@@ -65,6 +88,8 @@ export interface BuiltHtmlOptions {
   outputs: Record<string, { js?: string; css?: string }>;
   /** Entry script to add when the page has none of its own (CRA). */
   inject?: string;
+  /** The page's inline module scripts (see {@link findInlineModules}); each is replaced by a script tag for its bundle. */
+  inlineModules?: InlineModule[];
 }
 
 function insertBefore(html: string, closing: RegExp, markup: string): string {
@@ -91,6 +116,17 @@ export function rewriteBuiltHtml(html: string, options: BuiltHtmlOptions): strin
     );
   });
 
+  if (options.inlineModules?.length) {
+    let next = 0;
+    out = out.replace(INLINE_SCRIPT, (script, attrs: string, body: string) => {
+      if (!isInlineModule(attrs, body)) return script;
+      const module = options.inlineModules![next++];
+      const output = module && outputs[module.path];
+      if (!output?.js) return script;
+      if (output.css) stylesheets.push(output.css);
+      return `<script type="module" src="${base}${output.js}"></script>`;
+    });
+  }
   if (options.inject) {
     const output = outputs[options.inject];
     if (output?.css) stylesheets.push(output.css);

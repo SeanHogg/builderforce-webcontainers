@@ -33,6 +33,8 @@ export interface WorkerConnections {
   accepted(connId: number, server: { accept?: ConnectionHandler } | undefined): void;
   /** Dial `port` anywhere in the runtime: the client end, or undefined when nothing listens. */
   dial(port: number): Promise<ByteChannel | undefined>;
+  /** Open an upgraded connection (a WebSocket) to the server on `port` anywhere in the runtime: the client end, or undefined when nothing there takes upgrades. */
+  dialUpgrade(port: number, request: HttpRequestData): Promise<ByteChannel | undefined>;
   receive(message: ConnectionMessage): void;
 }
 
@@ -64,6 +66,19 @@ export function createWorkerConnections(post: (message: WorkerToHost) => void): 
   const dialling = new Map<number, (ok: boolean) => void>();
   let nextDial = 1;
 
+  const dial = (target: { port: number; upgrade?: HttpRequestData }): Promise<ByteChannel | undefined> => {
+    const connId = nextDial++;
+    post({ type: 'dial', connId, ...target });
+    return new Promise((resolve) => {
+      dialling.set(connId, (ok) => {
+        if (!ok) return resolve(undefined);
+        const [ours, client] = createChannelPair();
+        outbound.add(connId, ours);
+        resolve(client);
+      });
+    });
+  };
+
   return {
     upgraded(connId, request, upgrade) {
       if (!upgrade) return post({ type: 'socket-close', connId });
@@ -75,18 +90,8 @@ export function createWorkerConnections(post: (message: WorkerToHost) => void): 
       if (!server) return post({ type: 'socket-close', connId });
       inbound.add(connId, acceptConnection(server.accept));
     },
-    dial(port) {
-      const connId = nextDial++;
-      post({ type: 'dial', connId, port });
-      return new Promise((resolve) => {
-        dialling.set(connId, (ok) => {
-          if (!ok) return resolve(undefined);
-          const [ours, client] = createChannelPair();
-          outbound.add(connId, ours);
-          resolve(client);
-        });
-      });
-    },
+    dial: (port) => dial({ port }),
+    dialUpgrade: (port, request) => dial({ port, upgrade: request }),
     receive(message) {
       if (message.type === 'dial-result') {
         const settle = dialling.get(message.connId);

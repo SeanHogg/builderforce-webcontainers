@@ -4,6 +4,7 @@ import { componentKindFor } from './components.js';
 import { componentResources } from './componentResources.js';
 import { injectStyleStatement, rewriteCssUrls } from './styleModules.js';
 import { preprocessStyleBlock } from './styles/compile.js';
+import { typeStripper } from './typeStripper.js';
 
 /**
  * A component source (`.vue`, `.svelte`, an Angular project's `.ts`) → one ES
@@ -25,7 +26,8 @@ export async function compileComponent(ctx: CompileContext, path: string): Promi
     // Inlined CSS lands in a <style> tag, so its relative url()s are re-rooted for the page.
     rewriteCss: (file, css) => rewriteCssUrls(ctx.fs, file, css, ctx.base),
   });
-  const compiled = await compiler.compile(ctx.fs.readText(path) ?? '', { path, dev: true, preprocessStyle, ...resources });
+  const stripTypes = typeStripper(ctx.transformer, ctx.config, path);
+  const compiled = await compiler.compile(ctx.fs.readText(path) ?? '', { path, dev: true, preprocessStyle, stripTypes, ...resources });
   const js = await compileModule(ctx, path, compiled.code, compiled.loader, compiled.typescript);
   if (!compiled.css) return js;
   const css = rewriteCssUrls(ctx.fs, path, compiled.css, ctx.base);

@@ -112,6 +112,14 @@ export interface CommonRuntimeOptions {
   transformer?: Transformer;
   /** Package CDN factory, for previews (`dev: true`) and builds (`dev: false`). Defaults to esm.sh. Its `origins` join every preview's egress (see `previewEgress`). */
   cdn?: PackageCdnFactory;
+  /**
+   * Previews load packages at exact versions, resolved once and remembered in Cache
+   * Storage, and the preview service worker keeps those immutable modules in Cache
+   * Storage too, so a reload makes no network requests (`bfwc-cdn-resolutions-v1`,
+   * `bfwc-cdn-modules-v1`). `false` opts out of the version pinning (the service
+   * worker still never caches a range or `latest` URL). Default: on.
+   */
+  cdnCache?: false;
   /** `.vue` / `.svelte` compilers. Default: the official ones, fetched from a CDN on first use. */
   components?: ComponentCompilers;
   /** Sass / Less compilers. Default: the official pure-JS builds, fetched from a CDN on first use. */

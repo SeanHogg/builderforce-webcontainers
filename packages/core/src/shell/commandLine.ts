@@ -129,6 +129,7 @@ export function shellCommandWords(line: string): string[][] {
     for (const segment of word) {
       if (segment.kind === 'cmd') commands.push(...shellCommandWords(segment.source));
       else if (segment.kind === 'var' && segment.arg) substitutions(segment.arg);
+      else if (segment.kind === 'arith') substitutions(segment.expression);
     }
   };
   let current: string[] = [];

@@ -1,35 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { kernelWith, readAll, runNode } from './helpers.js';
+import { runNode, serve, until } from './helpers.js';
 import { connectWebSocket, type WebSocketCloseInfo } from '../../src/system/webSocketClient.js';
-import type { Kernel } from '../../src/system/kernel.js';
 
 const decoder = new TextDecoder();
-
-/** Resolve once `condition` holds (polled). */
-function until(condition: () => boolean, timeoutMs = 5000): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (condition()) {
-        clearInterval(timer);
-        resolve();
-      } else if (Date.now() - started > timeoutMs) {
-        clearInterval(timer);
-        reject(new Error('timed out waiting for a condition'));
-      }
-    }, 5);
-  });
-}
-
-/** Start `server.js` and wait for its port to open. */
-async function serve(files: Record<string, string>): Promise<{ kernel: Kernel; output: Promise<string>; kill(): void }> {
-  const kernel = kernelWith(files);
-  const ready = new Promise<void>((resolve) => kernel.servers.onListening(() => resolve()));
-  const proc = kernel.run('node', ['server.js']);
-  const output = readAll(proc.combinedOutput);
-  await ready;
-  return { kernel, output, kill: () => proc.kill() };
-}
 
 async function chunksOf(body: ReadableStream<Uint8Array>): Promise<string[]> {
   const chunks: string[] = [];

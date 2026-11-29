@@ -9,14 +9,19 @@
  *   export default expr             →  const __bfwc_default = expr
  *   export { a as b } / export * from 'y' / import('z') / import.meta
  *
- * Exports are LIVE (getters over the local bindings). Imported bindings are
- * snapshots taken when the import statement runs: a cycle that reads a binding
- * before the other module finished initialising sees `undefined` rather than
- * the later value. Function declarations are hoisted and exported before any
- * import runs, which covers the common cyclic case.
+ * Bindings are LIVE both ways. Exports are getters over the local bindings; each
+ * READ of an imported name is rewritten to a lookup on the exporter's namespace
+ * (`x` → `__bfwc_get(__bfwc_m0, "x")`, esmReferences.ts), so a cycle that
+ * reads a binding before the other module finished initialising sees the value
+ * once it is set, and an `export let` updated later is observed by its importer.
+ * The `const x = …` snapshot is still declared first: a name the scan cannot
+ * prove is only read (it is also a parameter, a class field, assigned…) keeps
+ * using it, exactly as before. Function declarations are hoisted and exported
+ * before any import runs, which covers the common cyclic case.
  */
 import { init, parse } from 'es-module-lexer';
 import { exportNames, importSpecifier } from '../importSpecifier.js';
+import { scanReferences } from './esmReferences.js';
 
 /** Resolve before the first transform (the lexer is WebAssembly). */
 export const esmReady: Promise<void> = init;
@@ -132,6 +137,9 @@ export function esmToCjs(source: string): string {
   const reexportStarts = new Set<number>();
   let counter = 0;
   const call = (spec: string) => `__bfwc_import(${JSON.stringify(spec)})`;
+  /** Imported local name → the expression that reads it from its exporter now. */
+  const liveReads = new Map<string, string>();
+  const liveRead = (ns: string, key: string) => `__bfwc_get(${ns}, ${JSON.stringify(key)})`;
 
   for (const imp of imports) {
     if (imp.t === 2) {
@@ -169,10 +177,16 @@ export function esmToCjs(source: string): string {
     for (const item of outside) {
       const star = /^\*\s*as\s+(\S+)$/.exec(item);
       if (star) parts.push(`const ${star[1]} = ${ns};`);
-      else parts.push(`const ${item} = __bfwc_get(${ns}, "default");`);
+      else {
+        parts.push(`const ${item} = __bfwc_get(${ns}, "default");`);
+        liveReads.set(item, liveRead(ns, 'default'));
+      }
     }
     if (braces) {
-      for (const [imported, local] of parseList(braces[1]!)) parts.push(`const ${local} = __bfwc_get(${ns}, ${JSON.stringify(imported)});`);
+      for (const [imported, local] of parseList(braces[1]!)) {
+        parts.push(`const ${local} = __bfwc_get(${ns}, ${JSON.stringify(imported)});`);
+        liveReads.set(local, liveRead(ns, imported));
+      }
     }
     edits.push({ start: imp.ss, end: imp.se, text: parts.join(' ') });
   }
@@ -213,6 +227,16 @@ export function esmToCjs(source: string): string {
     }
     getters.set(exp.n, exp.ln ?? exp.n);
   }
+
+  // Every read of an imported name goes to the exporter's namespace, outside the spans rewritten above.
+  const { references, unsafe } = scanReferences(source, new Set(liveReads.keys()), edits.map((e) => [e.start, e.end] as const));
+  for (const ref of references) {
+    if (unsafe.has(ref.name)) continue;
+    const read = liveReads.get(ref.name)!;
+    edits.push({ start: ref.start, end: ref.end, text: ref.shorthand ? `${ref.name}: ${read}` : ref.afterNew ? `(${read})` : read });
+  }
+  // `import { a } from 'm'; export { a }`: the export reads through, too.
+  for (const [name, expr] of getters) if (liveReads.has(expr)) getters.set(name, liveReads.get(expr)!);
 
   edits.sort((a, b) => b.start - a.start);
   let code = source;

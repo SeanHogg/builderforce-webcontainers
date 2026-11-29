@@ -83,6 +83,11 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
       if (channel && finished) channel.close();
       return channel && !finished ? track(channel) : undefined;
     },
+    async upgrade(port, request) {
+      const channel = await system.upgrade(port, request);
+      if (channel && finished) channel.close();
+      return channel && !finished ? track(channel) : undefined;
+    },
     listen(port, handler, upgrade, connection) {
       const registration = system.listen(port, handler, upgrade, connection && ((socket) => connection(track(socket))));
       const tracked = {
@@ -176,6 +181,7 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
     clearInterval: loop.clearInterval,
     clearImmediate: loop.clearImmediate,
     fetch: builtins.fetch,
+    WebSocket: builtins.WebSocket,
   };
   const scope = installGlobalObject(globals, !!options.installGlobals);
 

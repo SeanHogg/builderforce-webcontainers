@@ -32,6 +32,8 @@ export const ESM_SH_ORIGIN = 'https://esm.sh';
 
 /** The package.json fields that say which other packages a package imports. */
 export interface PackageDependencyFields {
+  /** The exact version the manifest was resolved to (esm.sh and the package proxy serve it). */
+  version?: string;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;

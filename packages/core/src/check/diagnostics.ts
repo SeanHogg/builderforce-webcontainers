@@ -16,15 +16,29 @@ export interface CheckDiagnostic {
   /** TypeScript's code (2322 for TS2322); for `source: 'angular'`, this runtime's own (1 for BFWC-NG001). */
   code: number;
   category: DiagnosticCategory;
-  /** Who reported it. Absent means TypeScript; `'angular'` is the Angular pre-run scan (check/angular.ts). */
+  /**
+   * Who reported it. Absent means TypeScript; `'angular'` is the Angular pre-run scan (check/angular.ts),
+   * `'eslint'` the lint pass (check/lint) and `'component'` a `.vue`/`.svelte` script that could not be extracted.
+   */
   source?: DiagnosticSource;
+  /** ESLint's rule id (`no-unused-vars`); absent for a parse error. Only with `source: 'eslint'`, whose `code` is 0. */
+  rule?: string;
 }
 
-export type DiagnosticSource = 'typescript' | 'angular';
+export type DiagnosticSource = 'typescript' | 'angular' | 'eslint' | 'component';
 
-/** `TS2322`, or `BFWC-NG001` for the Angular scan. */
+/** `TS2322`, `BFWC-NG001` for the Angular scan, `BFWC-CMP001` for a component, `eslint/no-undef` for a lint rule. */
 export function diagnosticCode(diagnostic: CheckDiagnostic): string {
-  return diagnostic.source === 'angular' ? `BFWC-NG${String(diagnostic.code).padStart(3, '0')}` : `TS${diagnostic.code}`;
+  switch (diagnostic.source) {
+    case 'angular':
+      return `BFWC-NG${String(diagnostic.code).padStart(3, '0')}`;
+    case 'component':
+      return `BFWC-CMP${String(diagnostic.code).padStart(3, '0')}`;
+    case 'eslint':
+      return `eslint/${diagnostic.rule ?? 'parse-error'}`;
+    default:
+      return `TS${diagnostic.code}`;
+  }
 }
 
 const CATEGORIES: Record<number, DiagnosticCategory> = { 0: 'warning', 1: 'error', 2: 'suggestion', 3: 'message' };

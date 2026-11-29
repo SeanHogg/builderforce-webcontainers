@@ -8,7 +8,7 @@
  * adapter below is the only esbuild-specific code, and a fork could put Rollup
  * behind the same port without re-implementing resolution.
  */
-import type { EsbuildLike, EsbuildTypeScriptOptions, Loader, TypeScriptOptions } from './transformer.js';
+import type { EsbuildLike, EsbuildTypeScriptOptions, Loader, Transformer, TypeScriptOptions } from './transformer.js';
 import { createEsbuildTransformer, esbuildTypeScriptOptions, targetAtLeast, TARGET_FLOOR } from './transformer.js';
 
 export type BundleLoader = Loader | 'css' | 'local-css' | 'json' | 'text';
@@ -60,6 +60,8 @@ export interface BundleOutput {
 }
 
 export interface Bundler {
+  /** The per-module TS transform the bundler already owns, when it has one (a build host reuses it to strip types ahead of a compiler). */
+  readonly transformer?: Transformer;
   bundle(request: BundleRequest): Promise<BundleOutput>;
 }
 
@@ -147,6 +149,7 @@ function relativeOutput(path: string): string {
 export function createEsbuildBundler(esbuild: EsbuildBuildLike): Bundler {
   const transformer = esbuild.transform ? createEsbuildTransformer({ transform: esbuild.transform.bind(esbuild) }) : undefined;
   return {
+    transformer,
     async bundle(request) {
       const { host } = request;
       const target = targetAtLeast(request.typescript?.target, TARGET_FLOOR.bundle);

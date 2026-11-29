@@ -1,12 +1,13 @@
 /**
  * Word expansion, in sh order: tilde, parameters (`$X`, `${X:-d}`, `$?`, `$1`),
- * command substitution, field splitting of UNQUOTED results, then pathname
+ * arithmetic (`$(( ))`), command substitution, field splitting of UNQUOTED results, then pathname
  * globbing (`*`, `?`, `[…]`) of unquoted patterns. A glob with no match stays
  * literal, as in bash without `nullglob`.
  */
 import type { VirtualFileSystem } from '../vfs.js';
 import { join, normalizePath } from '../paths.js';
 import type { Segment, Word } from './ast.js';
+import { evaluateArithmetic } from './arithmetic.js';
 
 export interface ExpandContext {
   fs: VirtualFileSystem;
@@ -45,6 +46,12 @@ async function paramValue(seg: Extract<Segment, { kind: 'var' }>, ctx: ExpandCon
       return fallback;
     }
   }
+}
+
+/** `$(( … ))`: expand the expression's own `$x` and `$(…)`, then evaluate it (an {@link ArithmeticError} stops the command: exec.ts reports it). */
+async function arithmeticValue(seg: Extract<Segment, { kind: 'arith' }>, ctx: ExpandContext): Promise<string> {
+  const expression = (await expandWord(seg.expression, ctx, { split: false, glob: false })).join('');
+  return evaluateArithmetic(expression, { get: ctx.get, set: ctx.set });
 }
 
 const GLOB_CHARS = /[*?[]/;
@@ -114,7 +121,7 @@ export async function expandWord(word: Word, ctx: ExpandContext, options: { spli
       if (!seg.quoted && GLOB_CHARS.test(seg.value)) globbable = true;
       continue;
     }
-    const value = seg.kind === 'var' ? await paramValue(seg, ctx) : (await ctx.substitute(seg.source)).replace(/\n+$/, '');
+    const value = seg.kind === 'var' ? await paramValue(seg, ctx) : seg.kind === 'arith' ? await arithmeticValue(seg, ctx) : (await ctx.substitute(seg.source)).replace(/\n+$/, '');
     if (seg.quoted || !split) {
       append(value);
       started = true;

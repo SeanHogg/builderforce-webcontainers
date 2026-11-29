@@ -10,8 +10,9 @@ import { Buffer } from '../buffer.js';
 import type { EventLoop } from '../loop.js';
 import type { HttpRequestData, System } from '../../system/types.js';
 import { FakeSocket, IncomingMessage, OutgoingHeaders } from './messages.js';
+import { isLocalHost } from './localHost.js';
+import { dialUpgrade, isUpgradeRequest } from './upgradeRequest.js';
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 /** Headers a browser refuses to let script set; dropping them beats a TypeError. */
 const FORBIDDEN = new Set(['host', 'connection', 'content-length', 'keep-alive', 'transfer-encoding', 'upgrade', 'expect', 'te', 'trailer', 'proxy-connection']);
 
@@ -52,9 +53,7 @@ function toOptions(input: unknown, extra: unknown, defaultProtocol: string): Req
   return options;
 }
 
-export function isLocalHost(hostname: string): boolean {
-  return LOCAL_HOSTS.has(hostname.toLowerCase());
-}
+export { isLocalHost };
 
 function headersToRecord(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
@@ -162,6 +161,18 @@ export class ClientRequest extends OutgoingHeaders {
     this.deps.loop._run(() => res._complete());
   }
 
+  /** `Upgrade:` request: `'upgrade'` with the socket on a `101`, otherwise `'response'` (what Node does; `ws` reports it as `unexpected-response`). */
+  private async upgrade(url: URL, request: HttpRequestData): Promise<void> {
+    const outcome = await dialUpgrade(this.deps, url, request);
+    this.deps.loop._run(() => {
+      if (this.aborted) return outcome.upgraded ? outcome.socket.destroy() : outcome.res.destroy();
+      if (!outcome.upgraded) return void (this.emit('response', outcome.res) || outcome.res.resume());
+      // Node destroys the socket when nothing listens for 'upgrade'.
+      if (!this.listenerCount('upgrade')) return void outcome.socket.destroy();
+      this.emit('upgrade', outcome.res, outcome.socket, outcome.head);
+    });
+  }
+
   private async perform(): Promise<void> {
     const release = this.deps.loop.hold();
     try {
@@ -171,6 +182,7 @@ export class ClientRequest extends OutgoingHeaders {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(this.getHeaders())) headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
       const body = this.chunks.length ? Buffer.concat(this.chunks) : null;
+      if (isUpgradeRequest(headers)) return await this.upgrade(url, { method: this.method, url: this.path, headers, body });
       const response = await sendRequest(this.deps.system, url, { method: this.method, url: this.path, headers, body }, this.controller.signal);
       const res = new IncomingMessage(this.socket);
       res.statusCode = response.status;

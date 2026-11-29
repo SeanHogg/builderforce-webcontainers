@@ -8,7 +8,8 @@ import { readProjectConfig } from './projectConfig.js';
 import { buildDefine } from './compileScript.js';
 import { createBuildHost } from './buildHost.js';
 import { listStaticFiles } from './staticDirs.js';
-import { findHtmlEntries, rewriteBuiltHtml } from './buildHtml.js';
+import { rewriteBuiltHtml } from './buildHtml.js';
+import { discoverPages, inlineModuleSources, pageBase, pageEntryPoints } from './buildPages.js';
 import { noStyleCompilers, type StyleCompilers } from './styles/compilers.js';
 import { createStyleImportHost, type StyleImportHostOptions } from './styles/imports.js';
 
@@ -79,11 +80,8 @@ export async function buildProject(options: BuildOptions): Promise<BuildResult> 
 
   const config = readProjectConfig(fs, 'production');
   const cdn = await (options.cdn ?? esmShCdnFactory)(config.dependencies, { dev: false });
-  const html = fs.readText(profile.htmlPath) ?? '';
-  const entries = findHtmlEntries(fs, html, profile.htmlPath);
-  // CRA pages carry no module script; the dev server injects the entry, so does the build.
-  const inject = profile.entry && !entries.some((entry) => entry.tag === 'script') ? profile.entry : undefined;
-  const entryPoints = [...new Set([...entries.map((entry) => entry.path), ...(inject ? [inject] : [])])];
+  const pages = discoverPages(fs, profile);
+  const entryPoints = pageEntryPoints(pages);
 
   const styles = {
     fs,
@@ -91,7 +89,7 @@ export async function buildProject(options: BuildOptions): Promise<BuildResult> 
     styles: options.styles ?? noStyleCompilers,
     imports: createStyleImportHost({ fs, dependencies: config.dependencies, ...options.styleImports }),
   };
-  const host = createBuildHost({ fs, config, cdn, components: options.components ?? noComponentCompilers, styles, profile, base });
+  const host = createBuildHost({ fs, config, cdn, components: options.components ?? noComponentCompilers, styles, profile, base, transformer: options.bundler.transformer, virtualModules: inlineModuleSources(pages) });
   const bundled: BundleOutput = entryPoints.length
     ? await options.bundler.bundle({
       entryPoints,
@@ -106,13 +104,22 @@ export async function buildProject(options: BuildOptions): Promise<BuildResult> 
 
   const out = new Map<string, Uint8Array>();
   // Static files (public/, Angular assets) first, so a generated file of the same name wins.
+  const pagePaths = new Set(pages.map((page) => page.htmlPath));
   for (const [output, path] of listStaticFiles(fs, profile.staticDirs)) {
-    if (path !== profile.htmlPath) out.set(output, toBytes(fs.readFile(path) ?? ''));
+    if (!pagePaths.has(path)) out.set(output, toBytes(fs.readFile(path) ?? ''));
   }
   for (const [path, data] of host.assets) out.set(path, data);
   for (const file of bundled.files) out.set(file.path, file.contents);
-  const page = rewriteBuiltHtml(html, { base, entries, outputs: bundled.entries, inject });
-  out.set('index.html', encoder.encode(page));
+  for (const page of pages) {
+    const html = rewriteBuiltHtml(page.html, {
+      base: pageBase(base, page.outputPath),
+      entries: page.entries,
+      outputs: bundled.entries,
+      inject: page.inject,
+      inlineModules: page.inlineModules,
+    });
+    out.set(page.outputPath, encoder.encode(html));
+  }
 
   const files = [...out].map(([path, data]) => ({ path, data })).sort((a, b) => a.path.localeCompare(b.path));
   return { files, profile };

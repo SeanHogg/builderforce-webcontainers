@@ -1,7 +1,9 @@
 /**
  * The preview service worker (bundled to dist/sw.js). It answers only requests
- * under the preview prefix; everything else falls through to the network
- * untouched, so registering it never changes how the host app itself loads.
+ * under the preview prefix, plus immutable (exact-version) package-CDN modules,
+ * which it keeps in Cache Storage (`cdnModuleCache`); everything else falls
+ * through to the network untouched, so registering it never changes how the host
+ * app itself loads.
  *
  * The routing rules (who may attach a port, which client may reach which
  * preview, the request-body limit) live in `swRouter`/`swBindings`; this file
@@ -14,6 +16,7 @@ import { attachModeOf, createSwRouter, type AttachClient, type BodySource, type 
 import { ATTACH, REATTACH, attachProofOf, isPortPath, type AttachMessage } from './protocol.js';
 import { previewDocumentPolicy, stampPreviewResponse, type PreviewStamp } from './previewCsp.js';
 import { relayConfigOf } from './relayConfig.js';
+import { createCdnModuleCache } from './cdnModuleCache.js';
 
 /** A `Client` (window or worker) as `event.source`, `clients.get` and `clients.matchAll` hand it over. */
 interface ClientLike {
@@ -144,12 +147,19 @@ async function serve(event: FetchEventLike, target: PreviewTarget): Promise<Resp
   return new Response(NULL_BODY.has(r.status) ? null : r.body, { status: r.status, headers: stampPreviewResponse(r.headers, stamp) });
 }
 
+/** Immutable package-CDN modules (exact-version URLs on the CDN origins the egress names) are served from Cache Storage on a reload. */
+const cdnModules = createCdnModuleCache({ origins: config.egress });
+
 worker.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   const target = router.matchForClient(url, event.clientId, scope.origin);
   if (target) {
     if (routable(target, request)) event.respondWith(serve(event, target));
+    return;
+  }
+  if (cdnModules.handles(request)) {
+    event.respondWith(cdnModules.respond(request));
     return;
   }
   // Possibly a virtual-server page this worker forgot (restart): judge its client first.

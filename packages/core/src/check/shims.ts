@@ -4,8 +4,8 @@
  *   • Vite's `vite/client` (`import.meta.env`, CSS/asset/`?raw` imports) and CRA's
  *     `react-scripts` types. Shimmed rather than fetched: they are what every
  *     generated app references, and a small local copy never fails to load;
- *   • `.vue` / `.svelte` imports. Component internals are not type-checked yet;
- *     importing one must not be an error;
+ *   • `.vue` / `.svelte` imports the checker could not type (no component compiler
+ *     passed, or a JavaScript script — see components/): `any`, never an error;
  *   • packages whose types could not be found, declared as `any` — a CDN miss is
  *     not the user's type error.
  *

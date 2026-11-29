@@ -43,6 +43,10 @@ function readDollar(input: string, i: number, quoted: boolean): [Segment, number
   const next = input[i + 1];
   if (next === '(') {
     const end = matchParen(input, i + 2);
+    // `$(( … ))`: the inner parenthesis spans the whole body (`$( (a); (b) )` is a command).
+    if (input[i + 2] === '(' && matchParen(input, i + 3) === end - 1) {
+      return [{ kind: 'arith', expression: tokenizeWord(input.slice(i + 3, end - 1), quoted), quoted }, end + 1];
+    }
     return [{ kind: 'cmd', source: input.slice(i + 2, end), quoted }, end + 1];
   }
   if (next === '{') {

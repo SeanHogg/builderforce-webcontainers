@@ -18,6 +18,7 @@ import { relayChild } from './childRelay.js';
 import type { Command as CommandNode, FunctionDefinition, Pipeline, Redirect, Script, SimpleCommand, Word } from './ast.js';
 import { parse, ShellSyntaxError } from './parse.js';
 import { expandWord, expandWords, type ExpandContext } from './expand.js';
+import { ArithmeticError } from './arithmetic.js';
 import { BUILTINS, COREUTILS, type BackgroundJob, type ShellState } from './builtins.js';
 import { HIDDEN_BUILTINS } from './hiddenCommands.js';
 import { resolvePath, type CommandContext } from './context.js';
@@ -214,6 +215,17 @@ export class Shell implements ShellState, ScriptRunner {
   }
 
   private async runCommand(node: CommandNode, io: ShellIO, input: JobInput, signal: AbortSignal, alone: boolean): Promise<number> {
+    try {
+      return await this.runNode(node, io, input, signal, alone);
+    } catch (error) {
+      // A bad `$(( ))` fails the command that held it (status 1), as in bash; the script goes on.
+      if (!(error instanceof ArithmeticError)) throw error;
+      io.stderr(`bfsh: ${error.message}\n`);
+      return 1;
+    }
+  }
+
+  private async runNode(node: CommandNode, io: ShellIO, input: JobInput, signal: AbortSignal, alone: boolean): Promise<number> {
     if (node.type === 'function') {
       this.functions.set(node.name, node);
       return 0;

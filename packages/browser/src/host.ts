@@ -37,6 +37,7 @@ import { createCdnComponentCompilers } from './componentCompilers.js';
 import { createCdnStyleCompilers } from './styleCompilers.js';
 import { watchForPreviewUpdates } from './previewUpdates.js';
 import { cdnOriginsOf, createPreviewEgress } from './previewEgress.js';
+import { offlineCdnFactory } from './offlineCdn.js';
 import { createDiagnostics, observeHostRequests } from './diagnostics.js';
 import type { PreviewRuntime, PreviewRuntimeOptions, SameOriginOptions } from './runtimeOptions.js';
 
@@ -99,7 +100,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
   let server: DevServer;
   try {
     const transformer = options.transformer ?? (await diagnostics.time('compiler.load', createEsbuildWasmTransformer()));
-    server = new DevServer({ fs, transformer, base, cdn: options.cdn, components, styles, attribution: attributionFromMarker(files, options.attribution), previewScripts, previewNonce: nonce, hot: options.hot, page: options.page });
+    server = new DevServer({ fs, transformer, base, cdn: offlineCdnFactory(options.cdn, options.cdnCache), components, styles, attribution: attributionFromMarker(files, options.attribution), previewScripts, previewNonce: nonce, hot: options.hot, page: options.page });
   } catch (error) {
     stopHostRequests();
     transport.dispose();

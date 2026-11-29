@@ -22,6 +22,7 @@ import { createWasiModule } from './wasi/index.js';
 import { createAssertModule } from './assert.js';
 import { createZlibModule } from './zlib.js';
 import { createHttpModule, createFetch } from './http/index.js';
+import { createWebSocketClass } from './http/webSocketGlobal.js';
 import { createNetModule } from './net/index.js';
 import { createChildProcessModule } from './childProcess.js';
 import { createWorkerThreadsModule } from './workerThreads.js';
@@ -129,6 +130,7 @@ export function createBuiltins(deps: BuiltinDeps) {
     isBuiltin: (name: string) => name === 'module' || name in factories,
     get,
     fetch: createFetch(clientDeps),
+    WebSocket: createWebSocketClass(clientDeps),
   };
 }
 

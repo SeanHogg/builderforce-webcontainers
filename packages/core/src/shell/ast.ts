@@ -8,6 +8,8 @@ export type Segment =
   | { kind: 'text'; value: string; quoted: boolean }
   | { kind: 'var'; name: string; quoted: boolean; op?: ':-' | '-' | ':=' | ':+'; arg?: Word }
   | { kind: 'cmd'; source: string; quoted: boolean }
+  /** `$(( expression ))`: the expression's own `$x` / `$(…)` expand first, then it is evaluated (arithmetic.ts). */
+  | { kind: 'arith'; expression: Word; quoted: boolean }
   | { kind: 'tilde' };
 export type Word = Segment[];
 

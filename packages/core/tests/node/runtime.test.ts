@@ -61,7 +61,7 @@ describe('node runtime: modules', () => {
       },
       'main.mjs',
     );
-    expect(output).toBe("[Function: named] A B A N N b.txt\n0 1\nA file:///main.mjs string\n");
+    expect(output).toBe("[Function: named] A B A N N b.txt\n1 1\nA file:///main.mjs string\n");
     expect(code).toBe(0);
   });
 

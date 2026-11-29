@@ -1,4 +1,5 @@
 import type { ComponentCompiler, ComponentRequest } from './components.js';
+import { isSvelteModule } from './components.js';
 
 /**
  * Svelte components through `svelte/compiler`. CSS is always compiled as
@@ -15,6 +16,8 @@ export interface SvelteCompilerLike {
     source: string,
     options: { filename: string; generate: 'client'; css: 'external'; dev: boolean },
   ): { js: { code: string }; css?: { code: string } | null };
+  /** Svelte 5 only: compiles a `.svelte.js` module (runes) to plain JS. */
+  compileModule?(source: string, options: { filename: string; generate: 'client'; dev: boolean }): { js: { code: string } };
 }
 
 const STYLE_BLOCK = /<style(\s[^>]*?)?\slang\s*=\s*["']?([\w-]+)["']?([^>]*)>([\s\S]*?)<\/style>/gi;
@@ -40,7 +43,16 @@ export function createSvelteCompiler(svelte: SvelteCompilerLike): ComponentCompi
   // Typed as Svelte 5's value; Svelte 4 receives its own spelling at runtime.
   const generate = (major >= 5 ? 'client' : 'dom') as 'client';
   return {
-    async compile(source, { path, dev, preprocessStyle }) {
+    async compile(source, { path, dev, preprocessStyle, stripTypes }) {
+      if (isSvelteModule(path)) {
+        if (!svelte.compileModule) throw new Error(`${path}: Svelte ${svelte.VERSION} cannot compile rune modules; .svelte.js/.svelte.ts need Svelte 5.`);
+        let script = source;
+        if (path.endsWith('.ts')) {
+          if (!stripTypes) throw new Error(`${path}: a TypeScript rune module needs a TypeScript transform, and none is configured.`);
+          script = await stripTypes(source);
+        }
+        return { code: svelte.compileModule(script, { filename: path, generate, dev }).js.code, loader: 'js', css: '' };
+      }
       const result = svelte.compile(await preprocessStyles(source, path, preprocessStyle), { filename: path, generate, css: 'external', dev });
       return { code: result.js.code, loader: 'js', css: result.css?.code ?? '' };
     },

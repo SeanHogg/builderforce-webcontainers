@@ -39,8 +39,18 @@ export function componentExtension(ext: string): ComponentExtension | undefined 
   return (COMPONENT_EXTENSIONS as readonly string[]).includes(ext) ? (ext as ComponentExtension) : undefined;
 }
 
+/**
+ * A Svelte 5 rune module (`counter.svelte.ts`, `store.svelte.js`): a script, not a
+ * component, but compiled by the same Svelte compiler (`compileModule`). The one
+ * place that knows the naming rule.
+ */
+export function isSvelteModule(path: string): boolean {
+  return /\.svelte\.[jt]s$/.test(path) && !/\/node_modules\//.test(path);
+}
+
 /** The compiler a file needs, or undefined for a file served as plain TS/JS (or not a script at all). */
 export function componentKindFor(path: string, dependencies: Readonly<Record<string, string>>): ComponentKind | undefined {
+  if (isSvelteModule(path)) return '.svelte';
   const ext = extname(path);
   return COMPONENT_KINDS.find((row) =>
     row.extensions.includes(ext) &&
@@ -71,6 +81,11 @@ export interface ComponentRequest {
    * stylesheet compilers.
    */
   compileStylesheet?: (relativeOrAbsolutePath: string) => Promise<string>;
+  /**
+   * Strips TypeScript syntax from a source, leaving everything else as written.
+   * Needed by modules a compiler cannot read as TS itself (Svelte's `.svelte.ts`).
+   */
+  stripTypes?: (source: string) => Promise<string>;
 }
 
 export interface CompiledComponent {

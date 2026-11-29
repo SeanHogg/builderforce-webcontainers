@@ -8,7 +8,8 @@ import { componentKindFor } from './components.js';
 import { componentResources } from './componentResources.js';
 import { withPreludes } from './preludes.js';
 import { resolveStaticFile } from './staticDirs.js';
-import { loaderFor } from './transformer.js';
+import { loaderFor, type Transformer } from './transformer.js';
+import { typeStripper } from './typeStripper.js';
 import { basename, dirname, extname } from './paths.js';
 import { isBareSpecifier, resolveAlias, resolveLocal, resolvePackage } from './resolve.js';
 import { contentHash } from './hash.js';
@@ -40,6 +41,10 @@ export interface BuildHostOptions {
   profile: Pick<ProjectProfile, 'staticDirs' | 'entry' | 'preludes'>;
   /** The URL the site is served under: `./` (relative) or absolute, ending in `/`. */
   base: string;
+  /** The TS transform used to strip types ahead of a component compiler (`.svelte.ts`); the bundler's own. */
+  transformer?: Transformer;
+  /** Entries that are not files: a page's inline module scripts, virtual path → source. */
+  virtualModules?: ReadonlyMap<string, string>;
 }
 
 export interface BuildHost extends BundleHost {
@@ -131,6 +136,7 @@ export function createBuildHost(options: BuildHostOptions): BuildHost {
       const unhashed = (css && specifier.startsWith('~') ? specifier.slice(1) : specifier).split('#');
       const fragment = unhashed.length > 1 ? `#${unhashed.slice(1).join('#')}` : ''; // `icons.svg#close`
       const { path, query } = splitAnyQuery(unhashed[0]!);
+      if (options.virtualModules?.has(path)) return { path };
       const fromDir = importer ? dirname(importer) : '/';
 
       let file: string | undefined;
@@ -152,6 +158,8 @@ export function createBuildHost(options: BuildHostOptions): BuildHost {
     },
 
     async load(path, query): Promise<BundleLoad> {
+      const virtual = options.virtualModules?.get(path);
+      if (virtual !== undefined) return { contents: virtual, loader: 'js' };
       if (query === 'raw') return { contents: fs.readText(path) ?? '', loader: 'text' };
       if (query === COMPONENT_CSS) return { contents: componentCss.get(path) ?? '', loader: 'css' };
       if (query === PACKAGE_STYLE_DIR) return loadPackageStyle(packageStyleSpecifier(path)!);
@@ -165,7 +173,8 @@ export function createBuildHost(options: BuildHostOptions): BuildHost {
         const preprocessStyle = (lang: string, source: string) => preprocessStyleBlock(options.styles, lang, source, path);
         // Inlined CSS lands in a <style> tag in the page, so its url()s become the emitted assets' page URLs.
         const resources = componentResources({ fs, path, styles: options.styles, rewriteCss: (file, css) => mapCssUrls(fs, file, css, pageAssetUrl) });
-        const compiled = await compiler.compile(fs.readText(path) ?? '', { path, dev: false, preprocessStyle, ...resources });
+        const stripTypes = options.transformer && typeStripper(options.transformer, config, path);
+        const compiled = await compiler.compile(fs.readText(path) ?? '', { path, dev: false, preprocessStyle, stripTypes, ...resources });
         const code = withPreludes(compiled.code, path, profile);
         const typescript = compiled.typescript ? { typescript: { ...config.typescript, ...compiled.typescript } } : {};
         if (!compiled.css) return { contents: code, loader: compiled.loader, ...typescript };

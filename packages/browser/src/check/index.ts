@@ -8,7 +8,11 @@
  */
 import { VirtualFileSystem, type FlatFiles } from '@seanhogg/builderforce-webcontainers-core';
 import type { TypeSources, TypecheckResult } from '@seanhogg/builderforce-webcontainers-core/check';
-import { CHECK, CHECK_RESULT, isCheckInput, isCheckReply, type CheckReply } from './protocol.js';
+import { CHECK, CHECK_RESULT, isCheckInput, isCheckReply, isComponentInput, type CheckReply } from './protocol.js';
+import { type LintSettings } from './lintLoader.js';
+
+export { DEFAULT_LINTER_URL, ESLINT_LINTER_VERSION, type LintSettings } from './lintLoader.js';
+export { DEFAULT_SVELTE2TSX_URL, SVELTE2TSX_VERSION } from './componentProviders.js';
 
 export type { CheckDiagnostic, DiagnosticCategory, DiagnosticSource, TypecheckResult } from '@seanhogg/builderforce-webcontainers-core/check';
 export { formatDiagnostic } from '@seanhogg/builderforce-webcontainers-core/check';
@@ -34,6 +38,14 @@ export interface CheckerOptions {
   typescriptUrl?: string;
   /** Where types, libs and tsconfig packages come from. Libs default to the loaded TypeScript's version. */
   sources?: Partial<TypeSources>;
+  /**
+   * Lint with ESLint (the project's flat config) after the type-check, reported in the same
+   * `diagnostics` with `source: 'eslint'`. Off by default; `true` loads `eslint-linter-browserify`
+   * from jsDelivr. See the README's "Linting" section for what a config may use.
+   */
+  lint?: boolean | LintSettings;
+  /** `svelte2tsx` as an ES module, for type-checking `.svelte` scripts. Default: esm.sh, {@link SVELTE2TSX_VERSION}. */
+  svelte2tsxUrl?: string;
 }
 
 export interface CheckResult extends TypecheckResult {
@@ -56,7 +68,7 @@ export function checkInputs(files: VirtualFileSystem | FlatFiles): Record<string
     fs.writeTree(files);
   }
   const out: Record<string, string> = {};
-  for (const path of fs.list()) if (isCheckInput(path)) out[path.slice(1)] = fs.readText(path) ?? '';
+  for (const path of fs.list()) if (isCheckInput(path) || isComponentInput(path)) out[path.slice(1)] = fs.readText(path) ?? '';
   return out;
 }
 
@@ -90,6 +102,8 @@ export function createChecker(options: CheckerOptions = {}): Checker {
           files: checkInputs(files),
           typescriptUrl: options.typescriptUrl ?? DEFAULT_TYPESCRIPT_URL,
           sources: options.sources,
+          ...(options.lint ? { lint: options.lint === true ? {} : options.lint } : {}),
+          ...(options.svelte2tsxUrl ? { svelte2tsxUrl: options.svelte2tsxUrl } : {}),
         });
       });
     },

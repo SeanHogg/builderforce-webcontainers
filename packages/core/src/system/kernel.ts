@@ -58,6 +58,7 @@ export class Kernel {
       spawn: (command, args, spawnOptions) => this.spawnChild(command, args, spawnOptions),
       listen: (port, handler, upgrade, connection) => this.ports.listen(port, handler, upgrade, connection),
       connect: async (port) => this.ports.connect(port),
+      upgrade: async (port, request) => this.ports.upgrade(port, request),
       loopback: (port, request) => this.ports.request(port, request),
       serverUrl,
       announceServer: (port, url, root) => this.servers.announce(root === undefined ? { port, url } : { port, url, root }),

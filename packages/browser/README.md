@@ -241,6 +241,89 @@ bounded (past 64 origins the rest are counted under `*`).
 For an application, `app.diagnostics()` adds each service's state, restarts,
 last exit code and last log lines (see [Applications](#applications-the-app-subpath)).
 
+## Offline package cache
+
+Previews load packages at **exact versions** and keep what they load, so a reload
+makes no network requests:
+
+- `startPreviewRuntime` resolves each dependency range once (`react@^18` to
+  `react@18.3.1`, from the CDN's `/<name>@<range>/package.json`) and remembers it for
+  an hour in Cache Storage (`bfwc-cdn-resolutions-v1`). Offline, a stale resolution is
+  still used.
+- The preview service worker keeps every **immutable** module response (a URL whose
+  path names an exact version, on a CDN origin in the preview egress, and whose
+  `deps=` pins are exact too) in Cache Storage (`bfwc-cdn-modules-v1`), keyed by the
+  full URL. A range, `latest` or an unversioned URL is never cached.
+- The installer's tarballs stay in `bfwc-packages` (unchanged).
+
+Opt out of the version pinning with `cdnCache: false`. The service worker caches
+exact-version URLs either way (a URL that names its version cannot go stale).
+Where Cache Storage is unavailable (insecure context, private mode) everything
+falls back to the network.
+
+## Self-hosted package proxy
+
+`createProxyPackageCdn({ baseUrl })` is the package CDN port served from your own
+infrastructure, and `./package-proxy/server` (`bfwc-package-proxy`) is the reference
+server. The proxy fetches from the npm registry, unpacks the tarball, turns it into
+one ES module with the runtime's own bundler adapter (CommonJS files are wrapped as
+modules, `exports` conditions are resolved for a browser) and caches it on disk.
+
+```ts
+import { startPreviewRuntime, createProxyPackageCdn } from '@seanhogg/builderforce-webcontainers';
+await startPreviewRuntime({ /* … */, cdn: createProxyPackageCdn({ baseUrl: 'https://packages.example.com' }) });
+```
+
+```sh
+npm install esbuild   # the transform; not a dependency of the package
+npx bfwc-package-proxy --port 8787 --cache-dir /var/cache/bfwc-packages
+```
+
+Or in code: `createPackageProxyServer({ cache: createDiskPackageCache(dir), bundler: await createNodeBundler() })`
+(`registry`, `npmrc`, `fetch` and `basePath` are options; `createPackageProxy` is the
+same service without HTTP, for your own framework).
+
+### The HTTP contract
+
+The URL scheme is esm.sh's, so `createProxyPackageCdn` only points it at `baseUrl`.
+`<name>` may be scoped (`@scope/name`); `<spec>` is a version, a range or a dist-tag
+(default `latest`). Every response carries `Access-Control-Allow-Origin: *`.
+
+| Request | Response |
+|---|---|
+| `GET /<name>@<spec>/package.json` | `200` JSON `{ name, version, dependencies?, peerDependencies?, optionalDependencies? }` of the **resolved** version |
+| `GET /<name>@<exact><subpath>[?dev][&deps=<n>@<exact>,…]` | `200` `text/javascript` ES module, `Cache-Control: public, max-age=31536000, immutable` |
+| `GET /<name>@<range-or-tag><subpath>[?…]` | `302` to the same URL with the exact version, `Cache-Control: public, max-age=300` |
+| `GET /healthz` | `200 ok` |
+| `OPTIONS *` | `204` (CORS) |
+| unknown package/version, or an unresolvable subpath | `404` plain text |
+| malformed path, spec, subpath or `deps` | `400` |
+| a package the transform cannot serve as one module (it `import()`s its own files, or imports a non-JS file) | `501` |
+| the registry failed | `502` |
+
+`subpath` is `''` or `/client` (a bare import of `name + subpath`, resolved through
+the package's `exports`). `?dev` selects development builds
+(`process.env.NODE_ENV = "development"`, unminified). `deps` pins other packages the
+module imports to exact versions, so every package shares one copy (ONE React); the
+module's own imports of other packages are URLs of this same proxy at exact versions
+and carry the same query. Other `<name>@<spec>` imports of an undeclared package
+resolve to `latest`. CommonJS packages export `default` (`module.exports`) plus the
+names a static scan of their entry finds (`exports.a =`, `module.exports = { a }`,
+`module.exports = require('./x')`).
+
+### Deployment
+
+- It binds `127.0.0.1` by default. Put your own TLS and access control in front of
+  anything else (a reverse proxy; `basePath` when it does not strip its prefix). The
+  browser requires https except for localhost.
+- List the proxy's origin in the preview egress: `createProxyPackageCdn` declares it
+  as its `origins`, so the runtime adds it by itself. A gate that signs the preview
+  worker's egress must grant it.
+- `--cache-dir` holds the registry's packuments (10 minutes), tarballs (integrity
+  checked) and the transformed modules (forever, keyed by version, query and
+  `TRANSFORM_VERSION`). It is safe to delete and to share read-only between replicas.
+- Private registries: pass `registry` and `npmrc` (scoped registries, tokens).
+
 ## Local launcher (`./launcher/server`, `bfwc-launch`)
 
 Run a project's `builderforce.json` application in an ordinary browser, from Node

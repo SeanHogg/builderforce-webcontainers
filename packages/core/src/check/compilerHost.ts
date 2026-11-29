@@ -4,6 +4,7 @@ import type { PathAlias } from '../projectConfig.js';
 import { dirname, extname, join, normalizePath, resolveFrom } from '../paths.js';
 import { isBareSpecifier } from '../resolve.js';
 import { AMBIENT_SHIM_PATH, EMPTY_TYPES_PATH, SHIMMED_TYPE_REFERENCES, SHIM_DIR } from './shims.js';
+import { componentText, NO_COMPONENTS, type ComponentSources } from './components/index.js';
 import { dtsCandidates, LIB_DIR, packageRequestUrl, TYPES_DIR, type TypeStore } from './typeStore.js';
 
 /**
@@ -21,6 +22,8 @@ export interface VirtualHostOptions {
   aliases: readonly PathAlias[];
   /** The ambient shim's text (see shims.ts). */
   shim: string;
+  /** Modules generated from `.vue` / `.svelte` files: an import of the component resolves to its `.ts`. */
+  components?: ComponentSources;
 }
 
 const TS_PROBE = ['.ts', '.tsx', '.d.ts', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'];
@@ -37,25 +40,28 @@ function extensionOf(ts: typeof TS, path: string): TS.Extension {
 }
 
 /** TypeScript's probing for a project-relative path: extensions, `.js` → `.ts`, `index`. */
-function probeProject(fs: VirtualFileSystem, base: string): string | undefined {
+function probeProject(isFile: (path: string) => boolean, base: string): string | undefined {
   const ext = extname(base);
-  if (fs.isFile(base) && TS_PROBE.includes(ext)) return base;
-  for (const candidate of TS_PROBE) if (fs.isFile(base + candidate)) return base + candidate;
+  if (isFile(base) && TS_PROBE.includes(ext)) return base;
+  for (const candidate of TS_PROBE) if (isFile(base + candidate)) return base + candidate;
   if (ext === '.js' || ext === '.jsx' || ext === '.mjs' || ext === '.cjs') {
     const stem = base.slice(0, -ext.length);
-    for (const alt of ['.ts', '.tsx', '.d.ts', '.mts', '.cts']) if (fs.isFile(stem + alt)) return stem + alt;
+    for (const alt of ['.ts', '.tsx', '.d.ts', '.mts', '.cts']) if (isFile(stem + alt)) return stem + alt;
   }
-  for (const candidate of TS_PROBE) if (fs.isFile(join(base, `index${candidate}`))) return join(base, `index${candidate}`);
+  for (const candidate of TS_PROBE) if (isFile(join(base, `index${candidate}`))) return join(base, `index${candidate}`);
   return undefined;
 }
 
 export function createVirtualHost(ts: typeof TS, options: VirtualHostOptions): TS.CompilerHost {
   const { fs, store } = options;
+  const components = options.components ?? NO_COMPONENTS;
+  /** A project file, or a module generated from a component: neither is shared across checks. */
+  const isFile = (path: string) => fs.isFile(path) || componentText(components, path) !== undefined;
 
   const readFile = (path: string): string | undefined => {
     if (path === AMBIENT_SHIM_PATH) return options.shim;
     if (path === EMPTY_TYPES_PATH) return 'export {};\n';
-    return fs.readText(path) ?? store.read(path);
+    return componentText(components, path) ?? fs.readText(path) ?? store.read(path);
   };
 
   function typesFor(url: string | undefined | null): string | undefined {
@@ -75,14 +81,14 @@ export function createVirtualHost(ts: typeof TS, options: VirtualHostOptions): T
     if (specifier.includes('?')) return undefined; // `?raw`/`?url`: the ambient shim declares them
     if (!isBareSpecifier(specifier)) {
       const base = resolveFrom(dirname(containingFile), specifier);
-      return probeProject(fs, base);
+      return probeProject(isFile, base);
     }
     for (const alias of options.aliases) {
       const matches = alias.wildcard ? specifier.startsWith(alias.prefix) : specifier === alias.prefix;
       if (!matches) continue;
       const rest = alias.wildcard ? specifier.slice(alias.prefix.length) : '';
       for (const target of alias.targets) {
-        const hit = probeProject(fs, normalizePath(target + rest));
+        const hit = probeProject(isFile, normalizePath(target + rest));
         if (hit) return hit;
       }
     }
@@ -104,7 +110,7 @@ export function createVirtualHost(ts: typeof TS, options: VirtualHostOptions): T
 
   return {
     getSourceFile(fileName, languageVersion) {
-      const shared = !fs.isFile(fileName);
+      const shared = !isFile(fileName);
       const cached = shared ? store.sourceFiles.get(fileName) : undefined;
       if (cached) return cached;
       const text = readFile(fileName);

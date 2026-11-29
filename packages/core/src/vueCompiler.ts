@@ -9,9 +9,11 @@ import { contentHash } from './hash.js';
  * each `<style>` compiled with the component's scope id.
  */
 
-interface VueBlock {
+export interface VueBlock {
   content: string;
   lang?: string;
+  /** Where the block's content sits in the file (offsets into the source); the type-check's script extraction reads it. */
+  loc?: { start: { offset: number }; end: { offset: number } };
 }
 
 interface VueStyleBlock extends VueBlock {
