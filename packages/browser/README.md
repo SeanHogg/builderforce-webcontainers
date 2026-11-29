@@ -394,18 +394,19 @@ iframe.src = runtime.url;
 
 ## The `./ml` subpath
 
-The in-browser model cache, memory residency and prefetch live on their own
-subpath so the root stays the dev runtime only. Inference itself (the engines,
+In-browser memory residency and prefetch live on their own subpath so the root
+stays the dev runtime only. The model-weight store is
+`@seanhogg/builderforce-local-inference`'s. Inference itself (the engines,
 the KV prefix cache, the adaptive CPU/GPU controller and the online learner) is
 `@seanhogg/builderforce-brain-embedded`'s, not this package's. Knowledge memory
 (`createKnowledgeMemory`, chunking, vector indexes) lives in
 `@seanhogg/builderforce-memory/knowledge-memory`.
 
 ```ts
-import { createModelCache } from '@seanhogg/builderforce-webcontainers/ml';
+import { createIdbModelStore } from '@seanhogg/builderforce-local-inference';
 
 // Adopt an existing weights database instead of `bfwc-inference-models`.
-const cache = createModelCache({ dbName: 'my-weights', storeName: 'weights', dbVersion: 1 });
+const cache = createIdbModelStore({ dbName: 'my-weights', storeName: 'weights', dbVersion: 1 });
 ```
 
 ## Applications (the `./app` subpath)

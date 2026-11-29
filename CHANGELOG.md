@@ -7,6 +7,25 @@ Upgrade steps that change your code are in the README's
 
 ## Unreleased
 
+**Breaking: `./ml` no longer owns inference, memory or model-store code.** Each capability has one owner; import it
+from there. `@seanhogg/builderforce-local-inference` is now a dependency of `packages/browser`.
+
+| Removed from `./ml` | New owner import |
+|---|---|
+| Knowledge-memory API | `@seanhogg/builderforce-memory/knowledge-memory` |
+| `estimateTokens` | `@seanhogg/builderforce-memory/tokens` |
+| `probeRuntimeCapabilities`, `probeRamBytes`, `probeStorageQuotaBytes` | `@seanhogg/builderforce-brain-embedded` (runtime capability probes) |
+| `createInferenceClient`, the inference backends, `MOCK_VOCAB`, the worker hosts | `@seanhogg/builderforce-brain-embedded` (`pageEngines/`) |
+| KV prefix cache, adaptive CPU/GPU controller and online learner exports (`kv`, `adaptive`, `learning`) | `@seanhogg/builderforce-brain-embedded` (`execution/`) |
+| The `./ml/worker.js` export | `@seanhogg/builderforce-brain-embedded` page-engine workers |
+| `createModelCache`, `createMemoryModelCache`, `ModelCache`, `ModelCacheEntry`, `ModelCacheOptions`, `ModelCacheValueFormat` | `createIdbModelStore`, `createMemoryModelStore`, `ModelStore`, `ModelStoreEntry`, `IdbModelStoreOptions`, `ModelStoreValueFormat` from `@seanhogg/builderforce-local-inference` |
+
+- **The residency spill sink and the weight-footprint helpers use the owner.** `createModelCacheSink({ cache })` takes
+  any `ModelStore`. `bytesPerParam` and `estimateWeightBytes` are still exported from `./ml`, now re-exported from
+  `@seanhogg/builderforce-local-inference` (identical values, including the q4 default). Existing browser storage is
+  unchanged: the IndexedDB adapter defaults to the same database (`bfwc-inference-models`), object store (`models`),
+  version (1) and `bfwc-resident:<id>` keys, so weights cached by earlier versions are still found.
+
 ## What's new in 2026.11.29
 
 2026.11.28 was published before these changes were committed; 2026.11.29 is the same code, committed and tagged, plus

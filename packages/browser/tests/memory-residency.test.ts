@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { createMemoryModelCache, createModelCache } from '../src/inference/modelCache.js';
+import { createIdbModelStore as createModelCache, createMemoryModelStore as createMemoryModelCache } from '@seanhogg/builderforce-local-inference';
 import {
   arcStrategy,
   costAwareStrategy,
@@ -8,7 +8,8 @@ import {
   lruStrategy,
   retentionValue,
 } from '../src/residency/eviction.js';
-import { estimateReloadCostMs, estimateReuseProbability, estimateWeightBytes } from '../src/residency/estimates.js';
+import { estimateWeightBytes } from '@seanhogg/builderforce-local-inference';
+import { estimateReloadCostMs, estimateReuseProbability } from '../src/residency/estimates.js';
 import { createMemoryManager } from '../src/residency/manager.js';
 import { detectPressure, planWorkspace } from '../src/residency/pressure.js';
 import { createMemorySink, createModelCacheSink } from '../src/residency/storageSink.js';

@@ -20,6 +20,9 @@ importers:
 
   packages/browser:
     dependencies:
+      '@seanhogg/builderforce-local-inference':
+        specifier: ^2026.11.1
+        version: 2026.11.1
       '@seanhogg/builderforce-memory':
         specifier: ^2026.10.93
         version: 2026.10.93(@seanhogg/builderforce-memory-engine@2026.10.67)
@@ -820,6 +823,9 @@ packages:
     resolution: {integrity: sha512-nl+CTWIgOGszQmUz/kanfgrfFZ4qiwxKIfT/ryl3N3Ewk5tqizmYtNXiqb7Bu/fDtNgu1kyxdFiAUJNur3iysg==}
     cpu: [x64]
     os: [win32]
+
+  '@seanhogg/builderforce-local-inference@2026.11.1':
+    resolution: {integrity: sha512-H288gnl4pTTCSfCkSXJaKTwx420fhpsGLzYrCnDTl+W1Rw9sZMz8aF2t6QKhqRRVBfjHX3rJEQkMniw2e00ghQ==}
 
   '@seanhogg/builderforce-memory-engine@2026.10.67':
     resolution: {integrity: sha512-ITrY5vSsrpyrKDoSpXNmFhA+VpwsM323cSX4JP/3ipLMZ+oy9wn5LpmtvEWIQNYrvx6MYjEenjtzvk2YfJgvVg==}
@@ -2346,6 +2352,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.64.0':
     optional: true
+
+  '@seanhogg/builderforce-local-inference@2026.11.1': {}
 
   '@seanhogg/builderforce-memory-engine@2026.10.67': {}
 

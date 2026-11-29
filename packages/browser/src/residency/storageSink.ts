@@ -3,18 +3,18 @@
  *
  * CPU-only environments have no VRAM. Cold weights spill to browser storage
  * and reload from there. This sink is the residency view over the Phase 1
- * IndexedDB `ModelCache` (`src/inference/modelCache.ts`): it does not open a
+ * `ModelStore` port of `@seanhogg/builderforce-local-inference` (its IndexedDB adapter): it does not open a
  * second database and does not reimplement persistence. Tests inject
- * `createMemoryModelCache()`; the browser injects `createModelCache()`.
+ * `createMemoryModelStore()`; the browser injects `createIdbModelStore()`.
  *
  * Spilled bytes are NOT charged against the RAM byte budget. A reload copies
  * them back into a resident entry the caller admits.
  */
 
-import type { ModelCache, ModelCacheEntry } from '../inference/modelCache.js';
+import type { ModelStore, ModelStoreEntry } from '@seanhogg/builderforce-local-inference';
 import type { ResidentEntry } from './types.js';
 
-/** A spill record. Payload bytes live in the Phase 1 model cache. */
+/** A spill record. Payload bytes live in the Phase 1 model store. */
 export interface SpilledRecord {
   id: string;
   group: string;
@@ -39,8 +39,8 @@ export interface StorageSink {
 }
 
 export interface StorageSinkOptions {
-  /** Phase 1 model cache. Required — this module does not open IndexedDB itself. */
-  cache: ModelCache;
+  /** Phase 1 model store. Required — this module does not open IndexedDB itself. */
+  cache: ModelStore;
   /**
    * Encode an opaque payload to bytes for the model cache.
    * Default: binary payloads (ArrayBuffer, SharedArrayBuffer, any TypedArray,
@@ -64,7 +64,7 @@ function exactBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
- * Adapt a Phase 1 `ModelCache` into a residency spill sink.
+ * Adapt a Phase 1 `ModelStore` into a residency spill sink.
  * One cache key per resident id. Metadata rides in the cache entry's
  * quantization/params fields plus a JSON header stored ahead of the payload,
  * so a reload reconstructs the resident without a second store.
@@ -125,7 +125,7 @@ export function createModelCacheSink(options: StorageSinkOptions): StorageSink {
 }
 
 /**
- * In-memory sink for tests that do not want IndexedDB. Still ModelCache-shaped.
+ * In-memory sink for tests that do not want IndexedDB. Still ModelStore-shaped.
  * The payload is kept by reference, so binary payloads (ArrayBuffer,
  * TypedArray) reload as the very same object — nothing is serialized.
  */
@@ -285,5 +285,5 @@ function defaultDecode(bytes: ArrayBuffer): unknown {
   }
 }
 
-/** Re-export the Phase 1 entry type so callers need not import inference for a spill. */
-export type { ModelCacheEntry };
+/** Re-export the store entry type so callers need not import the owner for a spill. */
+export type { ModelStoreEntry };
