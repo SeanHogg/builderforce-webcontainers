@@ -369,8 +369,14 @@ and closing, for a host that lists running servers.
 * **npm.** `npm install|i|ci|uninstall|run|start|test|ls|init` and `npx`, against
   registry.npmjs.org (`node: { registry }` changes it): semver resolution,
   npm-style hoisting, `.bin` links, `package-lock.json` v3 written and reused,
-  tarballs cached in Cache Storage. **Install scripts are skipped**: they nearly
-  always build native addons, which cannot run in a browser. `.npmrc` (the
+  tarballs cached in Cache Storage. **Install scripts are skipped by default**: they
+  nearly always build native addons, which cannot run in a browser. Opt in with
+  `npm install --no-ignore-scripts` (or `--ignore-scripts=false`,
+  `npm_config_ignore_scripts=false`; core: `installPackages({ scripts: 'run' })`,
+  optionally limited to named packages). A package that only ships a native
+  binary (`sharp`, `better-sqlite3`, …) is named in the warning, with its
+  WebAssembly alternative, and requiring its `.node` file throws a
+  `NativeAddonError` (`ERR_DLOPEN_FAILED`) saying the same. `.npmrc` (the
   project's, then `~/.npmrc`) sets the registry, per-scope registries
   (`@acme:registry=…`) and auth tokens (`//npm.acme.dev/:_authToken=${NPM_TOKEN}`);
   a private registry must allow CORS requests with an `Authorization` header.
@@ -427,9 +433,13 @@ Files the child writes reach the calling process after the call returns, not
 during it (the blocked Worker cannot receive them), and the Worker must be able to
 share memory with the page (not behind a cross-origin relay).
 
-Not supported yet (see the [ROADMAP](ROADMAP.md)): native addons (unless the
-package has a WebAssembly fallback), WebSocket clients inside Node programs (the `ws` client,
-Node's global `WebSocket`), and the Nuxt 3 dev server. Outside the browser
+Node programs can dial WebSocket servers running in the runtime (the `ws` client,
+Node's global `WebSocket`, `http.request` with `Upgrade`), and ES module imports
+are live bindings, so import cycles behave as in Node.
+
+Not supported (see the [ROADMAP](ROADMAP.md)): native addons (unless the
+package has a WebAssembly fallback), and Nuxt, whose every release needs threaded
+WebAssembly and so SharedArrayBuffer. Outside the browser
 (tests, a CLI), the core's `Kernel` runs the same programs in-process:
 `new Kernel({ programs: defaultPrograms() }).run('npm', ['install'])`, with
 `kernel.requestStream()` for a streamed response and
@@ -585,6 +595,88 @@ service) and the handoff serves neither the whole project nor a directory holdin
 another application. While one application's handoff is live, another
 application's is refused and reported (`ingress.handoff_conflict`): the first
 keeps the shared preview until it ends.
+
+## Launcher manifest
+
+`bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path] [--host address] [--lan]`
+(or `LocalLauncher` from `@seanhogg/builderforce-webcontainers-browser`) runs a project
+from its `builderforce.json`. These optional top-level fields are the ones the launcher
+acts on. Each is additive to manifest v1, and a launcher option of the same name
+(`ingress`, `setup`, `startPage`, `egress`, `cdnPins`) replaces the manifest's field.
+
+| Field | Type | What it does |
+|---|---|---|
+| `ingress.proxies` | `{ path, target }[]` | A same-origin proxy: the application's `fetch('/api/…')` is forwarded to a service running on the host. `path` starts with `/`, is not `/`, has no `?`, `#`, `\` or `..`, is unique, and may not be `/__bf` or `/__bfwc`. `target` is an http(s) URL with no credentials, query or fragment. The longest matching prefix wins. |
+| `setup` | `string[]` | Command lines run once, in order, before the services start, through the runtime's own spawn path. The first line that cannot be read or started, or exits non-zero, stops the launch. Each step's last 500 output lines are reported. |
+| `startPage` | `string` | A top-level HTML file such as `/mockup.html`, shown at `/` instead of `index.html`. The launcher option `page` wins over it. |
+| `egress` | `string[]` | Extra origins previews may reach, such as `https://api.example.com`, `wss://…` or `https://*.example.com`. Origins only, no path. At most 64 are used (the rest are a warning). |
+| `cdnPins` | `string[]` | Package versions to pin on the CDN as `name@range`, such as `react@^18.3.0`. They win over the project's own ranges. |
+| `paths.diagnostics` | `string` | Project-relative folder for diagnostics. Default `.builderforce/diagnostics`. |
+
+With no manifest, the project is served as a static site on its own `<key>.localhost`
+origin: `index.html` (or the start page) at `/`, `GET`/`HEAD` only (disable with
+`staticFallback: false`). Dotfiles, dot-directories and excluded directories are never
+served.
+
+```json
+{
+  "version": 1,
+  "name": "shop",
+  "services": {
+    "web": { "runtime": "node", "command": "npm run dev" }
+  },
+  "setup": ["npm install"],
+  "startPage": "/index.html",
+  "ingress": { "proxies": [{ "path": "/api", "target": "http://127.0.0.1:4000" }] },
+  "egress": ["https://api.example.com", "https://*.cdn.example.com"],
+  "cdnPins": ["react@^18.3.0"],
+  "paths": { "diagnostics": ".builderforce/diagnostics" }
+}
+```
+
+**Host-only options** (never settable from a manifest): `frameAncestors` (extra origins
+that may frame a preview, beside the launcher page; exact `https://host[:port]` or
+`vscode-webview://<id>`), `ignoredDirs` (single directory names left out of the file API
+and live sync, beside `node_modules`, `.git`, `dist`, `.next`, `bin`, `obj`, `vendor`,
+`__pycache__`, `.venv`), `ingressAllowedHosts`, `host`/`lan`, and the callbacks
+`onReport(report)`, `onLog(line)` and `onError(error)`.
+
+**Reports.** The launcher page reports setup output, application log lines and failures to
+`POST /__bf/report` (kinds `setup`, `log`, `error`, `diagnostics`; body capped by
+`MAX_REPORT_BYTES`, text scrubbed of credentials and bounded). Each report is appended as
+a JSON line to `launcher-<kind>.jsonl` in the diagnostics folder (a file stops growing at
+5 MiB, and `onError` is told once), then handed to `onReport`; log lines also go to `onLog`
+and an `error` report to `onError`. A throwing callback never breaks the launcher: it is
+reported to `onError`.
+
+### Security
+
+* **Loopback by default.** The launcher binds `127.0.0.1`. Its `/__bf/*` API, including
+  `/__bf/report`, needs the random per-launch token in the `x-bfwc-launch-token` header;
+  the URL it prints carries it. (`reportToken` is a different thing: it lets a preview
+  page `POST /__bfwc/report` with `x-bfwc-report-token`.)
+* **LAN is opt-in.** `--host <address>` or `--lan` (`0.0.0.0`) binds beyond loopback, and
+  a warning is printed. Then every request on every origin needs the launch token: the
+  header, or the `bfwc-launch` cookie (HttpOnly, SameSite=Strict) set by a first visit to
+  `/?token=<token>`; anything else gets 403. A remote browser reaches the host page by IP
+  address; `*.localhost` application origins resolve only on the launcher's own machine.
+* **What is refused, and why.**
+  * A proxy `target` that is not loopback (`localhost`, `127.x`, `::1`), unless the host
+    lists it in `ingressAllowedHosts`, and a target on the launcher's own port: the proxy
+    is an SSRF surface and must not loop.
+  * A proxy call that is not same-origin (`Sec-Fetch-Site: same-origin`, and an equal
+    `Origin` when sent): only the application itself may use its proxy. The launch token
+    and hop-by-hop headers are never forwarded, and the launcher's own CSP and frame
+    headers win over the service's.
+  * `egress` entries that are not an https or wss origin, that carry a path, or whose
+    wildcard names a whole suffix (`https://*.com`).
+  * A `startPage` that is not an existing `.html`/`.htm` file directly inside the project
+    (no subdirectory, no link out of it).
+  * `frameAncestors` that are `http`, a wildcard or have a path (the launch fails), and an
+    `ignoredDirs` entry that is not a single directory name.
+  * A `host` that is not an address or host name.
+  * A refused manifest field is shown as an issue on the launcher page, next to the
+    manifest's own; it is never widened.
 
 ## Assets fetched at runtime
 

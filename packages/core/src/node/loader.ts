@@ -9,6 +9,7 @@
  * `Buffer`, timers, `console`…) as parameters, so several runtimes can share
  * one JS realm (tests, the in-process kernel) without touching `globalThis`.
  */
+import { nativeAddonErrorFor } from '../installer/nativeAddons.js';
 import type { VirtualFileSystem } from '../vfs.js';
 import { dirname, extname } from '../paths.js';
 import { esmToCjs, ESM_MARK, hasModuleSyntax, mayBeEsm, rewriteDynamicImports } from './esm.js';
@@ -102,7 +103,7 @@ export function createModuleSystem(options: LoaderOptions) {
         }
       },
       '.node'(_module, filename) {
-        throw Object.assign(new Error(`Native addons cannot run in the browser: ${filename}`), { code: 'ERR_DLOPEN_FAILED' });
+        throw nativeAddonErrorFor(filename);
       },
     };
 

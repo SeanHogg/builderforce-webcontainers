@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VirtualFileSystem } from '../src/vfs.js';
-import { declinedFrameworkReason, detectProject, ownServerReason } from '../src/detectProject.js';
+import { NUXT_DECLINED_REASON, declinedFrameworkReason, detectProject, ownServerReason } from '../src/detectProject.js';
 
 function project(files: Record<string, string>): VirtualFileSystem {
   const fs = new VirtualFileSystem();
@@ -27,6 +27,13 @@ describe('Nuxt versions', () => {
     expect(declinedFrameworkReason(fs)).toBeUndefined();
     expect(ownServerReason(fs)).toBe('Nuxt needs its Node server.');
     expect(detectProject(fs).reason).toBe('Nuxt needs its Node server.');
+  });
+
+  it('regression: the Nuxt decline reason names SharedArrayBuffer and is the one shared constant', () => {
+    expect(NUXT_DECLINED_REASON).toMatch(/SharedArrayBuffer/);
+    expect(NUXT_DECLINED_REASON).toMatch(/threaded WebAssembly/);
+    const fs = project({ 'package.json': '{"dependencies":{"nuxt":"^3.15.0"}}' });
+    expect(declinedFrameworkReason(fs)).toContain(NUXT_DECLINED_REASON);
   });
 
   it('an unknown range (latest, *) is not declined', () => {

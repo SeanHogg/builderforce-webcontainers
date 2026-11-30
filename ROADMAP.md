@@ -124,23 +124,6 @@ ships on its own.
   `||` `;` `&`, pipes, redirects; coreutils; `npm install|ci|run|start|test`,
   `npx`; `vite`/`react-scripts start` hand off to the in-browser dev server.
 
-## Next
-
-1. **Lint.** ESLint in the check worker. Not shipped with type-checking because
-   ESLint 9 has no official browser build: it needs a bundled `Linter` (or
-   `eslint-linter-browserify`) plus `typescript-eslint`'s parser and the project's
-   flat config evaluated without Node — each needs proving in a real browser
-   before it can be relied on.
-2. **Type-check inside components.** `.vue` / `.svelte` imports are typed `any`
-   today; checking their scripts needs `vue-tsc`/`svelte2tsx`-style transforms.
-7. **Multi-page builds.** Only the main `index.html` is built; Vite's extra HTML
-   entries and inline module scripts are left as written.
-8. **Svelte rune modules.** `.svelte.js` / `.svelte.ts` files (`compileModule`).
-9. **Offline package cache.** Cache CDN responses in Cache Storage, keyed by
-   resolved version, so a reload makes no network requests.
-10. **Self-hosted package proxy.** A reference `PackageCdn` that serves npm
-   tarballs, transformed to ESM, from your own infrastructure.
-
 ## Full-stack applications (shipped)
 
 Builderforce PRD 31 §W9 runs a frontend, an API and a Postgres database as one
@@ -191,20 +174,6 @@ The old items 31 (a real engine), 32 (KV cache in front of real decode) and 33
 
 Known limits of what shipped, roughly in the order they are worth closing:
 
-11. **WebSocket clients in Node programs.** Servers take WebSockets (and the
-   preview connects to them); a Node program dialling one (`ws`'s client,
-   Node's global `WebSocket`, `http.request` with `Upgrade`) has no loopback
-   upgrade path yet.
-12. **ES module live bindings.** ESM is rewritten to the CommonJS wrapper;
-   imported bindings are snapshots, so a cycle that reads a `const` before the
-   other module finished initialising sees `undefined`. Dual packages load their
-   CommonJS build to avoid the transform.
-13. **Synchronous child processes** (`execSync`, `spawnSync`) throw: blocking a
-   worker on another needs `Atomics.wait`, i.e. SharedArrayBuffer and cross-origin
-   isolation, which this runtime refuses to require.
-14. **Install scripts and native addons.** `postinstall` is skipped; `.node`
-   addons cannot load. Packages with a WASM fallback (esbuild-wasm, @swc/wasm)
-   work; ones that only ship native binaries (sharp, better-sqlite3) do not.
 15. **Framework dev servers: Nuxt.** Next.js and SvelteKit run (2026.10.9).
    SvelteKit's phantom start-up restarts are fixed in 2026.10.11: projects live
    at `/home/project` (`root`), not `/`, where chokidar recorded `basename('/')`
@@ -212,58 +181,25 @@ Known limits of what shipped, roughly in the order they are worth closing:
    Nuxt 3 does not run: it pins `oxc-parser ^0.143`, whose only WebAssembly build
    is the threaded `wasm32-wasi` one (single-threaded `-wasm32-wasip1` bindings
    start at 0.152), and that needs SharedArrayBuffer, so cross-origin isolation,
-   which this runtime refuses to require. Nuxt 4 (4.6.2) installs but stalls
-   silently after "Starting Nuxt..." (with `--no-fork`, no port, no error). Leads:
-   the runtime reports Node 20.18 while Nuxt 4 wants ^22.21, and `oxc-parser`
-   (a peer of `oxc-walker`) was not installed at the top level. In the
-   in-process kernel (`packages/core/scripts/frameworks-diag.ts`) `nuxt dev` does not
-   wait, it spins: the thread is CPU-bound and never yields (no output, timers
-   never fire), so the next step is a CPU profile of that loop.
+   which this runtime refuses to require. Nuxt 4 does not run either, for the same
+   reason, and it is declined (`nodeProvider.ts`) until that changes. Profiled
+   2026-11-29 (`frameworks-diag.ts nuxt-spin`): Nuxt 4.6.2 installs, then `nuxt dev`
+   spins 100% of 10 s inside one 12 MB WebAssembly module whose stack bottoms in
+   `$wasi_thread_start` under emnapi's worker `onmessage`/`handleAfterLoad`, i.e.
+   the threaded `@rolldown/binding-wasm32-wasi` (shared memory, wasi-threads) that
+   Vite 8 loads (Nuxt >= 4.5 depends on `vite ^8`, which is rolldown-based). The
+   thread pool waits on a futex that nothing wakes. rolldown publishes no
+   single-threaded `wasm32-wasip1` binding (`@rolldown/binding-wasm32-wasip1` is
+   404), so there is nothing to fall back to. Nuxt 4.0 to 4.3 (`vite ^7`, rollup and
+   esbuild wasm) was tried too: it installs only the threaded `oxc-parser`
+   `-wasm32-wasi` (no `-wasip1` before 0.152, which those releases do not reach), so it
+   needs SharedArrayBuffer as well. The earlier leads are not the cause: the Node
+   version (20.18 vs 22) and the top-level `oxc-parser` peer do not touch the spin.
+   Open until rolldown (or the oxc-parser Nuxt pins) ships a single-threaded WASI
+   build, or this runtime accepts a SharedArrayBuffer requirement.
    Framework start-up was measured at about 20–35 s to Next's first page before
    the flat-cost spawn work (W9 phase 1, see [DONE.md](DONE.md)); the figure after
-   it is not measured yet (item 18).
-17. **Shell gaps.** No `fg`/`bg` (a background job cannot be brought back to
-   the terminal), no arithmetic `$(( ))`; `npx` installs only what has a `bin`.
-18. **Process start-up: what is left.** Spawns are flat in project size since W9
-   phase 1 (snapshot pack + change journal + copy-on-read mount + warm spare
-   Worker; see [DONE.md](DONE.md)). Written on 2026-11-28 but not yet run or
-   reviewed:
-   - **Pack release.** `vfs/packReader.ts` releases the pack once every lazy
-     file has been read, replaced or removed. This also fixes a leak where a
-     process's start closure held the pack for its whole lifetime.
-   - **Fully lazy cold mount.** `vfs/layeredMount.ts` and `vfs/mountedBase.ts`
-     use a base pack plus an overlay. Paths are looked up in the pack on demand.
-   - **4 GiB guard test.** The limit is injectable, and `packLimit.test.ts`
-     covers it.
-   - **Benchmark scripts.** `scripts/http-bench.ts`, `ws-bench.ts` and
-     `concurrency-bench.ts` cover virtual HTTP, WebSocket latency and concurrent
-     Node processes.
-
-   Still open: run those scripts, and measure Next.js first-page time with the
-   warm spare on and off (item 30). That measurement is the last PRD 31 §W9
-   phase 1 exit condition.
-
-## Integrator feedback (2026-11-21)
-
-Reported by the Universal Code VS Code extension, which runs generated apps in a
-webview through `/preview`, after its upgrade to 2026.11.5. Each item below was
-checked against the source. Items 19–27 shipped in 2026.11.9 and item 28 in 2026.11.11 (see "Shipped").
-
-29. **`createLocalLauncher` gaps for hosts that wrap it as `/preview`.** Checked
-   against `packages/browser/src/launcher/server/` on 2026-11-21; `assetsDir`
-   (earlier), `frameAncestors` and `ignoredDirs` (2026.11.27) are done:
-   - No API ingress or same-origin `/api` proxy to a host-side service.
-   - Manifest `setup[]` steps, `startPage`, and a static fallback when there is
-     no manifest are not supported. *Needs a Builderforce make.md manifest-shape revision first.*
-   - No token-protected `POST /__bf/report`, and no `onReport`/`onLog`/`onError`
-     callbacks. Reports are written to the manifest's diagnostics folder (`paths.diagnostics`, shipped in 2026.11.11).
-   - Manifest `egress[]` is not validated by the launcher. *Needs a Builderforce make.md manifest-shape revision first.*
-   - CDN pins cannot be passed through.
-   - LAN access needs a decision (the launcher is 127.0.0.1-only today, which is
-     the safe default).
-   Not applicable here: the reported unauthenticated `/__dotnet/*` route is in the
-   integrator's own wrapper. This launcher serves only the public .NET bundle under
-   `/dotnet/`, contained to the bundle directory.
+   it is not measured yet (item 30).
 
 ## Principles
 

@@ -79,7 +79,7 @@ async function nuxt(): Promise<void> {
     },
   });
   kernel.fs.writeTree({
-    'package.json': JSON.stringify({ name: 'nuxt-app', type: 'module', private: true, scripts: { dev: 'nuxt dev --no-fork' }, dependencies: { nuxt: '^4.0.0', vue: '^3.5.0' } }),
+    'package.json': JSON.stringify({ name: 'nuxt-app', type: 'module', private: true, scripts: { dev: 'nuxt dev --no-fork' }, dependencies: { nuxt: process.env.NUXT_RANGE ?? '^4.0.0', vue: '^3.5.0' } }),
     'app/app.vue': '<template><h1>Hello from nuxt</h1></template>\n',
     'nuxt.config.ts': 'export default defineNuxtConfig({ devtools: { enabled: false }, telemetry: false });\n',
   }, root);

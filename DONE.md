@@ -9,6 +9,41 @@ closed; nothing was estimated.
 
 ---
 
+## ✅ RESOLVED 2026-11-29: ROADMAP items 1, 2, 7–14, 17, 18 and 29
+
+The code is written and unit-tested in source. It has not yet been reviewed or released. Items 1 and 2 are not proven in a real browser yet.
+
+- **1 Lint.** ESLint runs in the check worker with `createChecker({ lint: true })`. It is opt-in, and `check/lintLoader.ts` loads it.
+- **2 Type-checking inside components.** `.vue` and `.svelte` scripts are checked, with Svelte through `svelte2tsx` (`check/componentProviders.ts`). Errors map back to the component's own line and column. Vue templates are not type-checked. `svelte2tsx@0.7.63` is now in `pnpm-lock.yaml`.
+- **7 Multi-page builds.** Every page in Vite's `build.rollupOptions.input` is built, along with inline module scripts (`tests/multiPageBuild.test.ts`).
+- **8 Svelte rune modules.** `.svelte.js` and `.svelte.ts` files compile with `compileModule`.
+- **9 Offline package cache.** CDN responses are cached in Cache Storage by resolved version (`cdnModuleCache.ts`), so a reload makes no network requests.
+- **10 Self-hosted package proxy.** `packageProxy/server` and the `bfwc-package-proxy` CLI serve npm packages, transformed to ESM, from your own infrastructure.
+- **11 WebSocket clients in Node programs.** The `ws` client, the global `WebSocket` and `http.request` with `Upgrade` can all dial servers inside the runtime. The relay is `node/connectionRelay.ts`.
+- **12 ES module live bindings.** Import cycles behave as in Node (`tests/node/esmLiveBindings.test.ts`).
+- **13 Synchronous child processes.** `execSync`, `execFileSync` and `spawnSync` work when the host page is already cross-origin isolated (`node/childRelay.ts`). Isolation is never required, and without it they throw as before.
+- **14 Install scripts and native addons.**
+  - Install scripts are opt-in: `npm install --no-ignore-scripts`, or `installPackages({ scripts: 'run' })` with an optional package allowlist.
+  - Native-only packages are named, with a WebAssembly alternative (`installer/nativeAddons.ts`).
+  - Requiring a `.node` file throws `nativeAddonErrorFor(filename)` (`ERR_DLOPEN_FAILED`), covered by a regression test in `tests/node/nativeAddonLoad.test.ts`.
+- **17 Shell.** `fg`/`bg` (`shell/jobControl.ts`) and `$(( ))` arithmetic (`shell/arithmetic.ts`).
+- **18 Process start-up: the remaining work.**
+  - Pack release, the fully lazy cold mount and the 4 GiB guard test are written.
+  - The benchmarks ran on 2026-11-29 on an AMD Ryzen 7 7735HS (62.8 GB RAM, Windows 11, Node 26.13). Values are the median of 7 runs, with the warm spare on / off:
+    - Repeat spawn at 100, 1,000 and 10,000 files: 0.66 / 0.39 / 0.43 ms warm, against 3.05 / 19.32 / 198.85 ms with no warm spare. The first spawn takes 7.4 / 23.4 / 263.8 ms.
+    - `http-bench`, page→server: a 2 B GET takes 0.84 / 0.19 ms, a 1 MB GET 2.60 / 2.57 ms, and the first chunk of a stream 0.32 / 0.36 ms. Process→process at 1 MB takes 6.37 / 4.69 ms.
+    - `ws-bench`: connect 0.88 / 0.93 ms, a 16 B text round trip 0.18 / 0.23 ms, and a 64 KB binary round trip 5.67 / 3.19 ms.
+    - `concurrency-bench`, 1 / 4 / 16 processes: 3.82 / 7.95 / 21.90 ms on, against 4.93 / 6.53 / 25.42 ms off.
+  - The Next.js first-page measurement moved to item 30. It is the last W9 phase 1 exit condition.
+- **29 `createLocalLauncher` for `/preview` hosts.**
+  - It now handles the ingress proxy (a same-origin `/api` to a host service), manifest `setup[]`, `startPage`, the static fallback with no manifest, `egress[]` validation, CDN pins, and `POST /__bf/report` gated by the launch token, with `onReport`, `onLog` and `onError` callbacks.
+  - The LAN option (`--lan` / `lan: true`) is off by default, and every request then needs the per-launch token.
+  - These are documented in the README's "Launcher manifest" section.
+
+Still open: item 15 (Nuxt, which needs SharedArrayBuffer because rolldown and oxc-parser ship only threaded WASI builds), item 30 (perf in a real browser) and item 34 (blocked on the first npm publish of `local-inference`'s `/model-store`).
+
+---
+
 ## ✅ RESOLVED 2026-11-16: Adaptive Local AI Inference and Intelligent Memory Runtime, phases 0–8
 
 Every module lives in `packages/browser/src/<module>/` and is exported additively

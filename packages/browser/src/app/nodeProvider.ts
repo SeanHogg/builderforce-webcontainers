@@ -7,7 +7,7 @@
  */
 import { readinessOf, shellCommandWords, type Acceptance, type ReadinessKind, type RuntimeProvider, type ServiceHandle, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import { portHeld, untilHttpHealthy, type NodeServiceHost } from './nodeReadiness.js';
-import type { RuntimeProcess, ServerAddress } from '@seanhogg/builderforce-webcontainers-core';
+import { NUXT_DECLINED_REASON, type RuntimeProcess, type ServerAddress } from '@seanhogg/builderforce-webcontainers-core';
 
 /** Commands the browser runtime cannot host, by name, with the reason it gives. */
 export const NODE_DECLINED_COMMANDS: Readonly<Record<string, string>> = {
@@ -15,8 +15,8 @@ export const NODE_DECLINED_COMMANDS: Readonly<Record<string, string>> = {
   'docker-compose': 'Docker cannot run in the browser runtime.',
   wrangler: '`wrangler dev` needs workerd (Miniflare), which cannot run in the browser runtime.',
   miniflare: 'Miniflare needs workerd, which cannot run in the browser runtime.',
-  nuxt: "Nuxt's dev server does not run in the browser runtime yet.",
-  nuxi: "Nuxt's dev server does not run in the browser runtime yet.",
+  nuxt: NUXT_DECLINED_REASON,
+  nuxi: NUXT_DECLINED_REASON,
 };
 
 /** Which readiness kinds a Node service can be held to. `query` belongs to database providers. */

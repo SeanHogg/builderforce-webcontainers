@@ -117,7 +117,10 @@ export async function profileSpinningChild(args: string[], options: SpinProfileO
     for (let i = 0; i < (options.stacks ?? 5); i++) {
       const paused = cdp.once<{ callFrames: CallFrame[] }>('Debugger.paused');
       await cdp.send('Debugger.pause');
-      console.log(`--- stack snapshot ${i + 1}:\n${(await paused).callFrames.slice(0, 12).map((f) => `  ${where(f)}`).join('\n')}`);
+      // A WebAssembly module's frames can run to hundreds and bury the JavaScript that called it: they are counted, and the JavaScript frames listed.
+      const frames = (await paused).callFrames;
+      const script = frames.filter((f) => !/^\$?func\d+$/.test(f.functionName) && !f.url.startsWith('wasm://'));
+      console.log(`--- stack snapshot ${i + 1} (${frames.length - script.length} native/wasm frames):\n${script.slice(0, 25).map((f) => `  ${where(f)}`).join('\n')}`);
       await cdp.send('Debugger.resume');
       await sleep(500);
     }

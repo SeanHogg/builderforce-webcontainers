@@ -67,6 +67,10 @@ function findEntry(fs: VirtualFileSystem): string | undefined {
   return undefined;
 }
 
+/** Why Nuxt cannot run here, whichever of its lines or commands is asked for. ONE source (the browser provider imports it). */
+export const NUXT_DECLINED_REASON =
+  'Nuxt needs threaded WebAssembly (its rolldown/oxc-parser builds), which requires SharedArrayBuffer and cross-origin isolation; this runtime does not require isolation.';
+
 /**
  * Framework majors this runtime declines outright (with the reason), rather than
  * start and stall: a decline is data, one more row. `majors` are the versions
@@ -77,7 +81,7 @@ const DECLINED: ReadonlyArray<{ dependency: string; majors: readonly number[]; r
     dependency: 'nuxt',
     majors: [3],
     reason:
-      'Nuxt 3 is not supported: it pins an oxc-parser whose only WebAssembly build is threaded and needs SharedArrayBuffer, i.e. cross-origin isolation, which this runtime does not require. Use Nuxt 4.',
+      `Nuxt 3 is not supported: ${NUXT_DECLINED_REASON} Use Nuxt 4.`,
   },
 ];
 
