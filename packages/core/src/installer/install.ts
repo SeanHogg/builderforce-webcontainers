@@ -3,11 +3,13 @@
  * tree (lockfile first, registry second), prune what is no longer wanted, unpack
  * what is missing, link `.bin`, write package-lock.json.
  *
- * Install scripts (`preinstall`/`install`/`postinstall`) are NOT run. Nearly all
- * of them compile native addons (node-gyp) or download platform binaries, neither
- * of which can work in a browser; running the rest would mean executing arbitrary
- * package code at install time for little gain. Packages that declare them are
- * reported in `warnings`.
+ * Install scripts (`preinstall`/`install`/`postinstall`) are NOT run by default:
+ * nearly all of them compile native addons (node-gyp) or download platform
+ * binaries, neither of which can work in a browser, and running the rest means
+ * executing arbitrary package code at install time. Packages that declare them
+ * are reported in `warnings`. `scripts: 'run'` (with a `scriptRunner` and an
+ * optional allowlist) opts in (installScripts.ts). A package that needs a native
+ * addon is mapped to its WebAssembly twin (nativeAddons.ts) or reported.
  */
 import { gunzipSync } from 'fflate';
 import type { VirtualFileSystem } from '../vfs.js';
@@ -21,9 +23,11 @@ import { maxSatisfying, satisfies, validRange, valid } from './semver.js';
 import { untar } from './tar.js';
 import { linkBins } from './bins.js';
 import { refuses, type CodeScanner, type ScanIncompletePolicy } from '../system/codeScanner.js';
+import { handleNativeNeed, nativeNeedOf, type NativeMode, type NativeReason } from './nativeAddons.js';
+import { runInstallScripts, type ScriptMode, type ScriptRunner } from './installScripts.js';
 
 export interface InstallProgress {
-  phase: 'resolve' | 'fetch' | 'done';
+  phase: 'resolve' | 'fetch' | 'script' | 'done';
   /** `name@version` being worked on. */
   package?: string;
   done: number;
@@ -55,6 +59,19 @@ export interface InstallOptions {
   scanner?: CodeScanner;
   /** A scan that could not finish: `warn` (default) installs and warns, `refuse` throws {@link InstallBlockedError}. */
   onScanIncomplete?: ScanIncompletePolicy;
+  /**
+   * Install scripts (`preinstall`/`install`/`postinstall`): `skip` (default) leaves them unrun and
+   * warns; `run` runs them through `scriptRunner`, in the packages unpacked this run.
+   */
+  scripts?: ScriptMode;
+  /** With `scripts: 'run'`: only these package names run scripts. Default: every package that has them. */
+  scriptAllowlist?: string[];
+  /** How one script runs (the npm program supplies the runtime's spawn). Required for `scripts: 'run'`. */
+  scriptRunner?: ScriptRunner;
+  /** What a script prints, as it prints it (the install's log channel). */
+  onScriptOutput?(id: string, stream: 'stdout' | 'stderr', data: string): void;
+  /** A package that needs a native addon and has no WebAssembly twin: `warn` (default) or throw `NativeAddonError`. */
+  nativeAddons?: NativeMode;
 }
 
 /** A package the code scanner refused (or, under `onScanIncomplete: 'refuse'`, could not finish scanning). Nothing of it was written. */
@@ -248,9 +265,10 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
 
   const missing = [...tree.values()].filter((node) => !fs.isFile(join(base, node.location, 'package.json')));
   let fetched = 0;
+  const shipped = new Map<string, string[]>();
   await pool(missing, options.concurrency ?? 8, async (node) => {
     signal?.throwIfAborted();
-    await unpackTarball(fs, join(base, node.location), await client.tarball(node.manifest), {
+    const paths = await unpackTarball(fs, join(base, node.location), await client.tarball(node.manifest), {
       scanner: options.scanner,
       onScanIncomplete: options.onScanIncomplete ?? 'warn',
       signal,
@@ -258,15 +276,35 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
       version: node.manifest.version,
       warn: (message) => warnings.push(message),
     });
+    shipped.set(node.location, paths);
     progress({ phase: 'fetch', package: `${node.name}@${node.manifest.version}`, done: ++fetched, total: missing.length });
   });
 
+  const runScripts = options.scripts === 'run' && !!options.scriptRunner;
+  if (options.scripts === 'run' && !options.scriptRunner) warnings.push(`scripts: 'run' needs a scriptRunner; install scripts were skipped`);
   for (const node of tree.values()) {
-    if (node.manifest.hasInstallScript) warnings.push(`skipped install scripts of ${node.name}@${node.manifest.version} (they cannot run in the browser)`);
-    if (node.manifest.deprecated) warnings.push(`deprecated ${node.name}@${node.manifest.version}: ${node.manifest.deprecated}`);
+    const id = `${node.name}@${node.manifest.version}`;
+    if (node.manifest.hasInstallScript && !runScripts) warnings.push(`skipped install scripts of ${id} (they cannot run in the browser)`);
+    if (node.manifest.deprecated) warnings.push(`deprecated ${id}: ${node.manifest.deprecated}`);
+    const reason: NativeReason | undefined = nativeNeedOf(node.name, shipped.get(node.location) ?? []);
+    if (reason) handleNativeNeed({ name: node.name, version: node.manifest.version, optional: node.optional }, reason, options.nativeAddons ?? 'warn', (message) => warnings.push(message));
   }
 
   const bins = relinkBins(fs, base, tree);
+  if (runScripts) {
+    let started = 0;
+    await runInstallScripts({
+      fs,
+      base,
+      nodes: missing.filter((node) => node.manifest.hasInstallScript),
+      allow: options.scriptAllowlist,
+      run: options.scriptRunner!,
+      signal,
+      warn: (message) => warnings.push(message),
+      onStart: (id) => progress({ phase: 'script', package: id, done: ++started, total: started }),
+      onOutput: options.onScriptOutput,
+    });
+  }
   const lockfile = buildLockfile(pkg, tree);
   writeJson(fs, lockPath, lockfile);
   progress({ phase: 'done', done: tree.size, total: tree.size });
@@ -297,7 +335,7 @@ async function gate(files: readonly { path: string; content: string | Uint8Array
 }
 
 /** gunzip + untar into `dir`, stripping the archive's top folder (`package/`). With a scanner, nothing is written until it clears the package. */
-export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx?: UnpackContext): Promise<void> {
+export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx?: UnpackContext): Promise<string[]> {
   const entries = untar(gunzipSync(tgz));
   const files: { path: string; content: string | Uint8Array }[] = [];
   let manifest: Uint8Array | undefined;
@@ -314,6 +352,7 @@ export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uin
   if (ctx?.scanner) await gate([...files, manifestFile], ctx);
   for (const file of files) fs.writeFile(join(dir, file.path), file.content);
   fs.writeFile(join(dir, manifestFile.path), manifestFile.content);
+  return [...files.map((file) => file.path), manifestFile.path]; // what the package ships (native-addon detection)
 }
 
 /** Rebuild every `.bin` directory from the tree; returns the top-level bins. */

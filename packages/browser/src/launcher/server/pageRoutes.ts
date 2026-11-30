@@ -11,6 +11,7 @@ import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
 import { PAGE_FILES, type LauncherAssets } from './launcherAssets.js';
+import { serveReport, type ReportSink } from './reportRoute.js';
 import { apiHeaders, pageHeaders, workerScriptHeaders } from './previewHeaders.js';
 import { previewPageAllowed, previewPageHtml, previewPageTarget } from './previewPage.js';
 import type { ProjectWatch } from './projectWatch.js';
@@ -30,6 +31,8 @@ export interface PageRouteContext {
   previewSecret: Uint8Array;
   /** The host's model relay; absent, `/__bf/ai` is a 404. */
   forwardAi?: LauncherForwardAi;
+  /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
+  report?: ReportSink;
 }
 
 /** How often an idle change stream sends a comment, so proxies and the page see it is alive. */
@@ -63,6 +66,9 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
   }
   if (url.pathname === LAUNCH_PATHS.ai) {
     return context.forwardAi ? serveAiRelay(req, res, context.forwardAi) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
+  }
+  if (url.pathname === LAUNCH_PATHS.report) {
+    return context.report ? serveReport(req, res, context.report) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendText(req, res, 405, { ...apiHeaders('text/plain; charset=utf-8'), Allow: 'GET, HEAD' }, 'Method not allowed.');

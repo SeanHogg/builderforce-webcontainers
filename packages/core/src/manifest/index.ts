@@ -6,7 +6,8 @@
  * environment to an `ApplicationSpec`. Pure: no browser or Node APIs.
  */
 export { APP_MANIFEST_SCHEMA_URL, DEFAULT_ENVIRONMENTS, ENVIRONMENT_TIERS, HTTP_METHODS, MANIFEST_TARGETS } from './types.js';
-export { PATH_ISSUE_DETAIL, usableWorkspacePaths, validateWorkspacePath, WORKSPACE_PATH_KEYS } from './paths.js';
+export { PATH_ISSUE_DETAIL, usableWorkspacePaths, validateWorkspacePath, workspacePathOf, WORKSPACE_PATH_DEFAULTS, WORKSPACE_PATH_KEYS } from './paths.js';
+export { cdnPinsOf, ingressProxiesOf, ingressTargetUrl, isIngressProxyPath, parseCdnPin, RESERVED_INGRESS_PREFIXES, setupCommandOf } from './hostSettings.js';
 export type { ManifestPaths, PathIssue, PathIssueCode, WorkspacePathKey } from './paths.js';
 export type {
   AgentBudget,
@@ -23,6 +24,7 @@ export type {
   GraphEngine,
   GraphResource,
   HttpMethod,
+  IngressProxy,
   IngressRoute,
   IngressSpec,
   JobConcurrency,

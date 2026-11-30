@@ -9,6 +9,7 @@ import type { PackageCache } from '../installer/registry.js';
 import type { IpcEndpoint } from './ipc.js';
 import type { SecurityContext } from './securityContext.js';
 import type { CodeScanner, ScanIncompletePolicy } from './codeScanner.js';
+import type { SyncSpawnOptions, SyncSpawnOutcome } from './syncSpawn.js';
 
 export interface TerminalPort {
   cols: number;
@@ -156,6 +157,13 @@ export interface System {
   /** Outbound network (registry, `http.request`, `fetch`). */
   fetch(input: string, init?: RequestInit): Promise<Response>;
   spawn(command: string, args: string[], options?: ProcessOptions): ChildHandle;
+  /**
+   * Run a child to completion while the caller blocks (`execSync`, `spawnSync`).
+   * Present only where the host can block safely, i.e. is cross-origin isolated
+   * (system/syncSpawn.ts); absent otherwise, and the sync calls then throw
+   * `SyncChildUnavailableError` (node/syncChild.ts). Throws `ENOENT` for a missing command.
+   */
+  spawnSync?(command: string, args: string[], options: SyncSpawnOptions): SyncSpawnOutcome;
   /**
    * Register a virtual server; throws `EADDRINUSE`. Port 0 picks a free one.
    * `upgrade` takes over connections that ask to upgrade (WebSockets);

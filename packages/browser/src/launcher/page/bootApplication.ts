@@ -9,7 +9,7 @@
  * page), so this file holds only the wiring and is tested with them mocked.
  */
 import type { RuntimeProvider } from '@seanhogg/builderforce-webcontainers-core/app';
-import type { FileTree } from '@seanhogg/builderforce-webcontainers-core';
+import type { FileTree, PackageCdnFactory } from '@seanhogg/builderforce-webcontainers-core';
 import type { ApplicationRuntime, ApplicationRuntimeOptions, PhpHostOptions } from '../../app.js';
 import type { HostRelay } from '../../app/hostRelay.js';
 import type { PreviewOriginOption } from '../../previewOrigin.js';
@@ -27,6 +27,8 @@ export interface BootDeps {
   phpOptions: PhpHostOptions;
   /** The host's model relay (`LaunchClient.hostRelay`); used only when the launch says the host supplies one. */
   hostRelay?: HostRelay;
+  /** The package CDN with `pins` (`name -> range`) laid over the project's ranges (`withPinnedDependencies`); absent: pins are not applied. */
+  pinnedCdn?(pins: Record<string, string>): PackageCdnFactory;
 }
 
 export interface BootedApplication {
@@ -58,8 +60,12 @@ export function snapshotTree(snapshot: ProjectSnapshot): FileTree {
 }
 
 /** The runtime's options for this launch. */
-export function runtimeOptionsFor(info: LaunchInfo, deps: Pick<BootDeps, 'previewOriginTemplate' | 'phpOptions'>): PreviewRuntimeOptions {
+export function runtimeOptionsFor(info: LaunchInfo, deps: Pick<BootDeps, 'previewOriginTemplate' | 'phpOptions' | 'pinnedCdn'>): PreviewRuntimeOptions {
+  const pins = info.cdnPins ?? {};
   return {
+    // The launcher validated these (`manifestEgress.ts`) and allows exactly them in `sw.js`'s egress; the CDN's origins are added by the runtime.
+    ...(info.egress && info.egress.length > 0 ? { previewEgress: info.egress } : {}),
+    ...(deps.pinnedCdn && Object.keys(pins).length > 0 ? { cdn: deps.pinnedCdn(pins) } : {}),
     relayUrl: info.relayUrl,
     previewOrigin: deps.previewOriginTemplate(info.previewOriginTemplate),
     id: info.projectId,

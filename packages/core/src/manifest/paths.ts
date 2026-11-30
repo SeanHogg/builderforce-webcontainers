@@ -15,6 +15,13 @@ export const PATH_ISSUE_DETAIL: Readonly<Record<PathIssueCode, string>> = {
   'path-empty': 'It is empty.',
 };
 
+/** Where each workspace folder is when the manifest does not (or invalidly) override it, relative to the project root. */
+export const WORKSPACE_PATH_DEFAULTS: Readonly<Record<WorkspacePathKey, string>> = {
+  methodology: '.builderforce/methodology',
+  logs: '.builderforce/logs',
+  diagnostics: '.builderforce/diagnostics',
+};
+
 export interface ManifestPaths {
   logs?: string;
   diagnostics?: string;
@@ -45,6 +52,11 @@ export function validateWorkspacePath(value: string): PathIssueCode | null {
   if (path.startsWith('/') || path.startsWith('\\') || DRIVE_PREFIX.test(path)) return 'path-absolute';
   if (path.split(/[/\\]/).some((segment) => segment === '..')) return 'path-parent';
   return null;
+}
+
+/** The project-relative folder for `key`: the manifest's usable override, else {@link WORKSPACE_PATH_DEFAULTS}. */
+export function workspacePathOf(paths: unknown, key: WorkspacePathKey): string {
+  return usableWorkspacePaths(paths)[key] ?? WORKSPACE_PATH_DEFAULTS[key];
 }
 
 /**

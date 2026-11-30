@@ -67,6 +67,44 @@ function findEntry(fs: VirtualFileSystem): string | undefined {
   return undefined;
 }
 
+/**
+ * Framework majors this runtime declines outright (with the reason), rather than
+ * start and stall: a decline is data, one more row. `majors` are the versions
+ * affected; the installed version decides, else the declared range's first number.
+ */
+const DECLINED: ReadonlyArray<{ dependency: string; majors: readonly number[]; reason: string }> = [
+  {
+    dependency: 'nuxt',
+    majors: [3],
+    reason:
+      'Nuxt 3 is not supported: it pins an oxc-parser whose only WebAssembly build is threaded and needs SharedArrayBuffer, i.e. cross-origin isolation, which this runtime does not require. Use Nuxt 4.',
+  },
+];
+
+/** The major version of `dependency`: the installed one, else the first number in the declared range (undefined for `latest`, `*`…). */
+function majorOf(fs: VirtualFileSystem, dependency: string, range: string): number | undefined {
+  let version: string | undefined;
+  try {
+    version = (JSON.parse(fs.readText(`/node_modules/${dependency}/package.json`) ?? 'null') as { version?: string } | null)?.version;
+  } catch {
+    // an unreadable manifest: fall back to the declared range
+  }
+  const major = /\d+/.exec(version ?? range)?.[0];
+  return major === undefined ? undefined : Number(major);
+}
+
+/** Why the project's framework version is declined (see {@link DECLINED}), or undefined. */
+export function declinedFrameworkReason(fs: VirtualFileSystem): string | undefined {
+  const deps = readDependencies(fs);
+  for (const row of DECLINED) {
+    const range = deps[row.dependency];
+    if (range === undefined) continue;
+    const major = majorOf(fs, row.dependency, range);
+    if (major !== undefined && row.majors.includes(major)) return row.reason;
+  }
+  return undefined;
+}
+
 /** Why the project's framework runs its own dev server (Next.js, Nuxt, SvelteKit…), or undefined. */
 export function ownServerReason(fs: VirtualFileSystem): string | undefined {
   const deps = readDependencyNames(fs);
@@ -88,6 +126,8 @@ export function detectProject(fs: VirtualFileSystem, options: DetectProjectOptio
       ? { supported: true, kind: 'static', htmlPath: options.page, staticDirs: PUBLIC_DIR }
       : { supported: false, staticDirs: PUBLIC_DIR, reason: `The page ${options.page} is not in the project: it is missing, or the launcher left it out (over its size limits).` };
   }
+  const declined = declinedFrameworkReason(fs);
+  if (declined) return { supported: false, staticDirs: PUBLIC_DIR, reason: declined };
   const blocker = ownServerReason(fs);
   if (blocker) return { supported: false, staticDirs: PUBLIC_DIR, reason: blocker };
   const deps = readDependencyNames(fs);

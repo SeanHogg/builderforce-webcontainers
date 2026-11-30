@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path]`: start the
+ * `bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path] [--host address] [--lan]`: start the
  * local launcher for a project directory (default: the current one) and print the
  * https URL to open. Runs until interrupted.
  *
@@ -15,7 +15,7 @@ import { createInterface } from 'node:readline/promises';
 import { createLocalLauncher, defaultCaStoreDir } from './launcher.js';
 import { caTrustCommand, type TrustCommand } from './tls/trust.js';
 
-const USAGE = 'Usage: bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path]';
+const USAGE = 'Usage: bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path] [--host address] [--lan]';
 
 interface CliArgs {
   dir: string;
@@ -23,21 +23,26 @@ interface CliArgs {
   port?: number;
   trust: boolean;
   caDir?: string;
+  host?: string;
+  lan: boolean;
 }
 
 function parseCliArgs(argv: readonly string[]): CliArgs | string {
-  const args: CliArgs = { dir: '.', trust: false };
+  const args: CliArgs = { dir: '.', trust: false, lan: false };
   let dirSeen = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--help' || arg === '-h') return USAGE;
     if (arg === '--trust') {
       args.trust = true;
-    } else if (arg === '--env' || arg === '--port' || arg === '--ca-dir') {
+    } else if (arg === '--lan') {
+      args.lan = true;
+    } else if (arg === '--env' || arg === '--port' || arg === '--ca-dir' || arg === '--host') {
       const value = argv[++i];
       if (value === undefined) return `${arg} needs a value.\n${USAGE}`;
       if (arg === '--env') args.environment = value;
       else if (arg === '--ca-dir') args.caDir = value;
+      else if (arg === '--host') args.host = value;
       else {
         const port = Number(value);
         if (!Number.isInteger(port) || port < 0 || port > 65_535) return `--port must be 0–65535.\n${USAGE}`;
@@ -105,10 +110,15 @@ async function main(): Promise<void> {
     projectDir: resolve(args.dir),
     environment: args.environment,
     port: args.port,
+    host: args.host,
+    lan: args.lan,
     tls: { storeDir: args.caDir ? resolve(args.caDir) : defaultCaStoreDir() },
+    onError: (error) => console.error(`bfwc-launch: ${error instanceof Error ? error.message : String(error)}`),
   });
   if (launcher.ca) await offerTrust(launcher.ca, args.trust);
+  for (const warning of launcher.warnings) console.warn(`bfwc-launch: WARNING ${warning}`);
   console.log(launcher.url);
+  if (launcher.lanUrl) console.log(`On the network: ${launcher.lanUrl}`);
   const stop = () => void launcher.close().then(() => process.exit(0));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);

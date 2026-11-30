@@ -6,7 +6,7 @@
  */
 import type { HostRelay } from '../../app/hostRelay.js';
 import { launcherHostRelay } from './aiRelay.js';
-import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
 /** The token in a launch URL's fragment (`#token=…`), or null. */
 export function readLaunchToken(hash: string): string | null {
@@ -14,7 +14,7 @@ export function readLaunchToken(hash: string): string | null {
   return token && /^[A-Za-z0-9_-]{16,128}$/.test(token) ? token : null;
 }
 
-export type FetchLike = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+export type FetchLike = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal; method?: string; body?: string }) => Promise<Response>;
 
 /** One server-sent event: its `event` name (default `message`) and its `data`. */
 export interface ServerEvent {
@@ -60,6 +60,8 @@ export interface LaunchClient {
   followChanges(handlers: ChangeHandlers, signal: AbortSignal): Promise<void>;
   /** The model relay through this launch's `/__bf/ai` (the token stays inside the client). */
   hostRelay(): HostRelay;
+  /** Tell the launcher (`POST /__bf/report`): it writes the diagnostics folder and calls the host's callbacks. */
+  report(report: LauncherReport): Promise<void>;
 }
 
 export function createLaunchClient(token: string, fetchImpl: FetchLike = (input, init) => fetch(input, init)): LaunchClient {
@@ -73,6 +75,10 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
     launch: () => getJson<LaunchInfo>(LAUNCH_PATHS.launch),
     files: () => getJson<ProjectSnapshot>(LAUNCH_PATHS.files),
     hostRelay: () => launcherHostRelay(token),
+    async report(report) {
+      const response = await fetchImpl(LAUNCH_PATHS.report, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
+      if (!response.ok) throw new Error(`${LAUNCH_PATHS.report} answered ${response.status}`);
+    },
     async followChanges(handlers, signal) {
       try {
         const response = await fetchImpl(LAUNCH_PATHS.changes, { headers, signal });

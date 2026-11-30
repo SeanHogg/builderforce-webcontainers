@@ -17,6 +17,7 @@ import { devServerHandoff } from './devHandoff.js';
 import { hostNow } from '../node/hostClock.js';
 import { isBrokenPipe } from '../system/signals.js';
 import { binToRun, installedName } from './npxBin.js';
+import { installScriptOptions } from './npmInstallScripts.js';
 
 export const NPM_VERSION = '10.8.2';
 
@@ -124,7 +125,7 @@ function listScripts(ctx: CommandContext): number {
 
 export async function npmCommand(ctx: CommandContext, shell: Shell, input: JobInput): Promise<number> {
   const [sub = 'help', ...rest] = ctx.args;
-  const { flags, operands } = parseFlags(rest, ['registry']);
+  const { flags, values, operands } = parseFlags(rest, ['registry']);
   const dev = flags.has('D') || flags.has('save-dev');
   const production = flags.has('production') || rest.includes('--omit=dev');
   switch (sub) {
@@ -137,10 +138,10 @@ export async function npmCommand(ctx: CommandContext, shell: Shell, input: JobIn
     case 'i':
     case 'add':
     case 'isntall':
-      return install(ctx, { add: operands, saveDev: dev, production });
+      return install(ctx, { add: operands, saveDev: dev, production, ...installScriptOptions(ctx, shell, input, { flags, values }) });
     case 'ci':
     case 'clean-install':
-      return install(ctx, { ci: true, production });
+      return install(ctx, { ci: true, production, ...installScriptOptions(ctx, shell, input, { flags, values }) });
     case 'uninstall':
     case 'remove':
     case 'rm':

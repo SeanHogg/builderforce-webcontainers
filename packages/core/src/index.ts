@@ -15,7 +15,7 @@ export { detectProject } from './detectProject.js';
 export type { DetectProjectOptions, ProjectKind, ProjectFramework, ProjectProfile } from './detectProject.js';
 export { readProjectConfig, parseLooseJson, parseDotenv, envFiles } from './projectConfig.js';
 export type { ProjectConfig, PathAlias, BuildMode } from './projectConfig.js';
-export { ESM_SH_ORIGIN, createEsmShCdn, createEsmShCdnFactory, esmShCdnFactory, isRegistryRange, loadPackageManifests } from './packageCdn.js';
+export { ESM_SH_ORIGIN, createEsmShCdn, createEsmShCdnFactory, esmShCdnFactory, isRegistryRange, loadPackageManifests, withPinnedDependencies } from './packageCdn.js';
 export { packageToEsm, PackageEsmError } from './packageEsm.js';
 export type { PackageEsmRequest } from './packageEsm.js';
 export { commonJsExportNames, requireSpecifiers, wrapCommonJs } from './cjsInterop.js';

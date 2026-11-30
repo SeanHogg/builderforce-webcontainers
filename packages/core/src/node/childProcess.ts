@@ -2,9 +2,12 @@
  * `child_process` over the system's `spawn`: every "process" is another program
  * of this runtime (node, npm, the shell and its commands). There are no native
  * executables, so spawning one fails with ENOENT exactly as a missing binary
- * would. Synchronous variants cannot block a browser thread on another one, so
- * they throw a clear error instead of hanging.
+ * would. Synchronous variants (syncChild.ts) work on a cross-origin isolated
+ * host, which can block a Worker on another; elsewhere they throw a typed error
+ * instead of hanging.
  */
+import { childEnv, invocationOf, quote } from './childInvocation.js';
+import { createSyncChild } from './syncChild.js';
 import { EventEmitterBase } from './events.js';
 import { Readable } from './stream/readable.js';
 import { Writable } from './stream/writable.js';
@@ -39,8 +42,6 @@ export interface ChildProcessDeps {
   stdout(chunk: StdioChunk): void;
   stderr(chunk: StdioChunk): void;
 }
-
-const quote = (arg: string) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
 
 class ChildProcess extends EventEmitterBase {
   pid?: number;
@@ -82,9 +83,8 @@ class ChildProcess extends EventEmitterBase {
     const inherits = (fd: 1 | 2) => options.stdio === 'inherit' || (Array.isArray(options.stdio) && options.stdio[fd] === 'inherit');
     const [inheritOut, inheritErr] = [inherits(1), inherits(2)];
 
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(options.env ?? deps.env())) if (v !== undefined) env[k] = String(v);
-    const [file, argv] = options.shell ? ['bfsh', ['-c', [command, ...args].join(' ')]] : [command, args];
+    const env = childEnv(options, deps.env);
+    const [file, argv] = invocationOf(command, args, options);
     this.hold = () => deps.loop.hold();
     this.release = this.hold();
     try {
@@ -181,10 +181,6 @@ function collect(child: ChildProcess, command: string, callback?: ExecCallback):
   return child;
 }
 
-const noSync = (name: string) => () => {
-  throw Object.assign(new Error(`child_process.${name} is not supported in the browser runtime (a synchronous child would block the thread it needs). Use the async form.`), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' });
-};
-
 export function createChildProcessModule(deps: ChildProcessDeps): Record<string, unknown> {
   const spawn = (command: string, args?: string[] | SpawnOptions, options?: SpawnOptions) => {
     if (!Array.isArray(args)) [options, args] = [args, []];
@@ -209,9 +205,7 @@ export function createChildProcessModule(deps: ChildProcessDeps): Record<string,
       const stdio = opts.stdio ?? (opts.silent ? 'pipe' : 'inherit');
       return new ChildProcess(deps, 'node', [...(opts.execArgv ?? []), modulePath, ...args.map(String)], { ...opts, stdio, ipc: true });
     },
-    execSync: noSync('execSync'),
-    execFileSync: noSync('execFileSync'),
-    spawnSync: noSync('spawnSync'),
+    ...createSyncChild(deps),
     ChildProcess,
   };
 }

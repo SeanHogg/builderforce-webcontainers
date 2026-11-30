@@ -8,10 +8,12 @@
  */
 import type { ApplicationRuntime, ServiceLogEntry } from '../../app/types.js';
 import { DEFAULT_LAUNCHER_LABELS, formatLabel, resolveLabels, type LauncherLabels } from '../labels.js';
-import type { LaunchInfo } from '../protocol.js';
+import type { LauncherReport, LaunchInfo } from '../protocol.js';
 import { bootApplication } from './bootApplication.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
 import { planLaunch } from './launchPlan.js';
+import { createLogReporter, type LogReporter } from './logReporter.js';
+import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
 import { startLiveSync } from './liveSync.js';
 import { runtimeDeps } from './runtimeDeps.js';
@@ -20,12 +22,16 @@ import type { LogPanel } from './view/logPanel.js';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel): Promise<void> {
+async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel, reporter: LogReporter): Promise<void> {
   const reader = stream.getReader();
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return;
+    if (done) {
+      reporter.flush();
+      return;
+    }
     logs.append(value);
+    reporter.push(value);
   }
 }
 
@@ -33,6 +39,12 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   const plan = planLaunch(info, labels);
   view.header.setHeader(plan.header);
   view.problems.add(...plan.messages);
+  if (plan.kind === 'blocked' && plan.reason === 'no-manifest' && info.staticSite) {
+    // No manifest: the launcher serves the project as a static site on its own origin; nothing boots.
+    view.preview.show(info.staticSite.url);
+    view.header.setStatus(labels.staticSiteShown, 'ok');
+    return;
+  }
   if (plan.kind === 'blocked') {
     view.problems.setSummary(plan.summary);
     view.header.setStatus(plan.summary, 'error');
@@ -59,7 +71,10 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   application.onStateChange(refresh);
   application.onError(refresh);
   refresh();
-  void pumpLogs(application.logs(), view.logs).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
+  // The launcher writes these to the diagnostics folder and hands them to the host's onLog.
+  const report = (entry: LauncherReport) => void client.report(entry).catch(() => undefined);
+  const reporter = createLogReporter(client.report);
+  void pumpLogs(application.logs(), view.logs, reporter).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
   const stopSync = startLiveSync(client, runtime.fs, {
     skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
@@ -69,6 +84,17 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
     stopSync();
     void application.dispose().finally(() => runtime.dispose());
   });
+
+  // The manifest's `setup` steps, in order, before any service: the first failure stops the launch (setupSteps.ts).
+  if (info.setup && info.setup.length > 0) {
+    const setup = await runSetupSteps(info.setup, runtime, report, {
+      starting: (index, total) => view.header.setStatus(formatLabel(labels.runningSetup, { step: String(index + 1), total: String(total) })),
+    });
+    if (!setup.ok) {
+      view.header.setError(formatLabel(labels.setupFailed, { command: setup.failure.command, reason: setup.failure.reason }));
+      return;
+    }
+  }
 
   view.header.setStatus(labels.startingServices);
   try {

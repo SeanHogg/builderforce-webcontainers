@@ -9,6 +9,12 @@ export interface LauncherLabels {
   loadingFiles: string;
   bootingRuntime: string;
   startingServices: string;
+  /** `{step}` and `{total}`: the setup step that is running. */
+  runningSetup: string;
+  /** `{command}`, `{reason}`: a setup step stopped the launch. */
+  setupFailed: string;
+  /** No manifest: the project is shown as a static site. */
+  staticSiteShown: string;
   running: string;
   notStarted: string;
   startFailed: string;
@@ -90,6 +96,9 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   loadingFiles: 'Reading the project files…',
   bootingRuntime: 'Starting the in-browser runtime…',
   startingServices: 'Starting services…',
+  runningSetup: 'Running setup step {step} of {total}…',
+  setupFailed: 'Setup stopped the launch: "{command}" failed. {reason}',
+  staticSiteShown: 'No builderforce.json: showing the project as a static site.',
   running: 'Running',
   notStarted: 'Not started',
   startFailed: 'Could not start: {message}',

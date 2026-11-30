@@ -49,6 +49,10 @@ export const APP_MANIFEST_SCHEMA_V1 = {
     // Open: a third-party capability brings its own config; every built-in one is described from the registry.
     capabilities: { type: 'object', properties: Object.fromEntries(BUILTIN_CAPABILITIES.ids().map((id) => [id, BUILTIN_CAPABILITIES.get(id)!.configSchema])) },
     agents: keyedBy('agent'),
+    setup: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Command lines run once, in order, before the services start; the first non-zero exit stops the launch.' },
+    startPage: { type: 'string', pattern: '^/[^/\\\\]+\\.html?$', description: 'An HTML file directly in the project, shown at "/" instead of index.html.' },
+    egress: { type: 'array', items: { type: 'string', pattern: '^(https|wss)://' }, description: 'Origins previews may reach beyond their own and the package CDN. https/wss origins, no path; a wildcard needs two labels after "*.".' },
+    cdnPins: { type: 'array', items: { type: 'string', pattern: '^.+@.+$' }, description: 'Package versions pinned on the CDN, "name@range".' },
   },
   required: ['version'],
   additionalProperties: false,
@@ -162,8 +166,21 @@ export const APP_MANIFEST_SCHEMA_V1 = {
             additionalProperties: false,
           },
         },
+        proxies: {
+          type: 'array',
+          description: 'Same-origin proxies to a host-side service (the local launcher). Loopback targets only.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', pattern: '^/[^?#\\\\]+$', description: 'Starts with "/", not "/__bf" or "/__bfwc".' },
+              target: { type: 'string', pattern: '^https?://', description: 'An http(s) URL without credentials, query or fragment.' },
+            },
+            required: ['path', 'target'],
+            additionalProperties: false,
+          },
+        },
       },
-      required: ['routes'],
+      anyOf: [{ required: ['routes'] }, { required: ['proxies'] }],
       additionalProperties: false,
     },
     overrides: {

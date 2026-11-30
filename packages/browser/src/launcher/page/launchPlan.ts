@@ -71,7 +71,8 @@ function locationNotices(info: LaunchInfo, labels: LauncherLabels): PlanMessage[
 
 export function planLaunch(info: LaunchInfo, labels: LauncherLabels): LaunchPlan {
   const plan = planFromManifest(info, labels);
-  const notices = locationNotices(info, labels);
+  // The launcher's own findings (egress, ingress targets, start page) sit beside the manifest's.
+  const notices = [...locationNotices(info, labels), ...(info.hostIssues ?? []).map(issueMessage)];
   return notices.length ? { ...plan, messages: [...notices, ...plan.messages] } : plan;
 }
 

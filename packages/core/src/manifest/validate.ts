@@ -10,6 +10,7 @@ import type { CapabilityRegistry } from '../capabilities/registry.js';
 import { validateAgents, validateCapabilities } from './agents.js';
 import { isResourceType } from './capabilities.js';
 import { checkDuration, checkEnum, checkIds, checkSchedule, checkTimeZone, checkType, isNonEmptyString, required, section, stringArray, type Issues } from './checks.js';
+import { validateHostSettings } from './hostSettings.js';
 import { manifestIssue, type ManifestIssue } from './issues.js';
 import { environmentsOf, hasOwnKey, isRecord, overrideIssues } from './overrides.js';
 import { PATH_ISSUE_DETAIL, validateWorkspacePath, WORKSPACE_PATH_KEYS } from './paths.js';
@@ -183,6 +184,8 @@ function validateJobs(jobs: Record<string, unknown>, services: Record<string, un
 function validateIngress(ingress: unknown, services: Record<string, unknown>, issues: Issues): void {
   if (ingress === undefined) return;
   const routes = isRecord(ingress) ? ingress.routes : undefined;
+  // `{ "proxies": [...] }` alone is an ingress (host-side proxies); proxies are checked by `validateHostSettings`.
+  if (routes === undefined && isRecord(ingress) && ingress.proxies !== undefined) return;
   if (!Array.isArray(routes)) {
     issues.push(manifestIssue('invalid-value', 'ingress', { detail: 'Expected { "routes": [...] }.' }));
     return;
@@ -255,6 +258,7 @@ export function validateManifest(manifest: AppManifest, options: ValidateManifes
   validateServices(services, resources, issues);
   validateJobs(jobs, services, issues);
   validateIngress(raw.ingress, services, issues);
+  validateHostSettings(raw, issues);
   validateEnvironments(manifest, issues);
   validatePaths(raw.paths, issues);
   validateCapabilities(manifest, options.capabilities ?? BUILTIN_CAPABILITIES, issues);

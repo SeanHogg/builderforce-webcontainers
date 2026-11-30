@@ -22,7 +22,7 @@
  * process and the page (its parent's side), and `child-ipc` /
  * `child-ipc-disconnect` between a parent process and the page (its child's side).
  */
-import type { CodeScanOrigin, CodeScanSubject, CodeScanVerdict, HttpRequestData, HttpResponseHead, ScanIncompletePolicy, StdioChunk, ThreadInfo, VfsDelta, VfsOp, VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
+import type { CodeScanOrigin, CodeScanSubject, CodeScanVerdict, HttpRequestData, HttpResponseHead, ScanIncompletePolicy, StdioChunk, SyncSpawnRequest, ThreadInfo, VfsDelta, VfsOp, VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
 import type { TrainingPageMessage, TrainingStartOptions, TrainingWorkerMessage } from '../runtimes/python/trainingProtocol.js';
 
 /** One file-system change, either way (the core journal's op). */
@@ -211,6 +211,8 @@ export type WorkerToHost =
   | { type: 'primed' }
   | { type: 'fs'; ops: FsOp[] }
   | { type: 'spawn'; childId: number; command: string; args: string[]; cwd?: string; env?: Record<string, string>; terminal?: { cols: number; rows: number }; ipc?: boolean; thread?: ThreadInfo; detached?: boolean }
+  /** A blocking child (`execSync`): run it, then complete `slot` (core system/syncSpawn.ts). Only sent by an isolated Worker. */
+  | { type: 'spawn-sync'; slot: SharedArrayBuffer; request: SyncSpawnRequest }
   | { type: 'child-stdin'; childId: number; data: StdioChunk | null }
   | { type: 'child-kill'; childId: number; signal: string }
   /** Ask the page's code scanner about files (an install about to write a package). Answered by `scan-result`. */

@@ -179,6 +179,16 @@ function isParameterList(tokens: Token[], open: number, close: number): boolean 
   return before.kind === 'punct' && before.text === ']';
 }
 
+const VALUE_KEYWORDS = new Set(['return', 'typeof', 'void', 'delete', 'await', 'yield', 'in', 'of', 'case', 'throw', 'default', 'instanceof']);
+const VALUE_PUNCT = new Set(['(', '[', ',', ':', '=', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>', '...', '${']);
+
+/** Is the `{` at `open` provably an object literal (it follows something that expects a value)? A block, class body or unknown position is not. */
+function opensObjectLiteral(tokens: Token[], open: number): boolean {
+  const before = tokens[open - 1];
+  if (!before) return false;
+  return before.kind === 'ident' ? VALUE_KEYWORDS.has(before.text) : before.kind === 'punct' && VALUE_PUNCT.has(before.text);
+}
+
 const isPunct = (token: Token | undefined, text: string) => token?.kind === 'punct' && token.text === text;
 
 /**
@@ -242,6 +252,11 @@ export function scanReferences(source: string, names: ReadonlySet<string>, skip:
     const top = enclosing[enclosing.length - 1];
     const inBraces = top !== undefined && tokens[top]!.text === '{';
     const shorthand = inBraces && (isPunct(prev, '{') || isPunct(prev, ',')) && (isPunct(following, ',') || isPunct(following, '}'));
+    // `{ a, x }` is only `{ a, x: read }` when the brace is an object literal; as a block statement that would be invalid code.
+    if (shorthand && !opensObjectLiteral(tokens, top!)) {
+      unsafe.add(name);
+      continue;
+    }
     references.push({ name, start: token.start, end: token.end, shorthand, afterNew: prev?.kind === 'ident' && prev.text === 'new' });
   }
   return { references, unsafe };

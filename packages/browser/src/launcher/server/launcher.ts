@@ -11,7 +11,10 @@
  * host gets its own leaf certificate from the user's local CA (`tls/`), issued on
  * first use. It binds 127.0.0.1 only, refuses every other server name and `Host`
  * (DNS rebinding), and its `/__bf/*` API needs the random per-launch token the URL
- * carries (in its fragment).
+ * carries (in its fragment). `host` / `lan` (opt-in, `lanAccess.ts`) bind beyond loopback; then
+ * every request must carry the token. The host's `ingress` proxies, `setup`, `startPage`, `egress`
+ * and `cdnPins` come from the manifest (`hostSettings.ts`), a project with no manifest is served
+ * as a static site (`staticSite.ts`), and the page's reports reach `onReport`/`onLog`/`onError`.
  *
  * The browser warns until the CA is trusted: `caTrustCommand(launcher.ca)` is the
  * step, run by the caller after the user approves it (`bfwc-launch --trust`, the VSIX).
@@ -23,8 +26,14 @@ import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo, Server } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { WORKSPACE_PATH_DEFAULTS, type IngressProxy } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { resolveLabels, type LauncherLabels } from '../labels.js';
-import { LAUNCH_TOKEN_PARAM } from '../protocol.js';
+import { LAUNCH_TOKEN_PARAM, type LauncherReport } from '../protocol.js';
+import { createDiagnosticsWriter } from './diagnosticsWriter.js';
+import type { HostSettings } from './hostSettings.js';
+import { enforceLanToken, lanWarning, LAN_TOKEN_QUERY, resolveBind } from './lanAccess.js';
+import { createReportSink } from './reportRoute.js';
+import { createStaticSite, type StaticSite } from './staticSite.js';
 import { resolveDotnetBundle } from './dotnetBundle.js';
 import { classifyHostname, launcherHosts, type LauncherHosts } from './hosts.js';
 import { requestUrl, sendText } from './httpResponses.js';
@@ -83,6 +92,33 @@ export interface LocalLauncherOptions {
   frameAncestors?: readonly string[];
   /** Directory names to leave out of the file API and live sync, beside the built-in ones (`node_modules`, `.git`, …): single names, no path separators. */
   ignoredDirs?: readonly string[];
+  /**
+   * LAN access, opt-in. `host` (`192.168.1.20`, a host name) binds that address; `lan: true` binds every
+   * interface. Default: `127.0.0.1` only. Beyond loopback EVERY request needs the launch token
+   * (`lanAccess.ts`) and `LocalLauncher.warnings` says so.
+   */
+  host?: string;
+  lan?: boolean;
+  /** Same-origin proxies to host-side services (replaces the manifest's `ingress.proxies`). Loopback targets only unless `ingressAllowedHosts` names the host. */
+  ingress?: readonly IngressProxy[];
+  /** Hosts besides loopback an ingress proxy may target. Only the host can open one; a manifest cannot. */
+  ingressAllowedHosts?: readonly string[];
+  /** Command lines run before the services start (replaces the manifest's `setup`). */
+  setup?: readonly string[];
+  /** A project-relative HTML file shown at `/` (replaces the manifest's `startPage`; `page` still wins). */
+  startPage?: string;
+  /** Egress origins previews may reach (replaces the manifest's `egress`); validated by `manifestEgress.ts`. */
+  egress?: readonly string[];
+  /** CDN pins `name@range` (replaces the manifest's `cdnPins`). */
+  cdnPins?: readonly string[];
+  /** Serve a project with no manifest as a static site (default true). */
+  staticFallback?: boolean;
+  /** A page's report (`POST /__bf/report`), after it was scrubbed and written to the diagnostics folder. */
+  onReport?(report: LauncherReport): void;
+  /** Each log or setup-output line a page reported. */
+  onLog?(line: string): void;
+  /** A failure: a page's error report, a request the launcher failed to answer, a diagnostics file that cannot be written. */
+  onError?(error: unknown): void;
   /** Override the tree caps (tests). */
   limits?: ProjectLimits;
   /** The change stream's debounce (default 120ms). */
@@ -105,14 +141,18 @@ export interface LocalLauncher {
   readonly caCertPath: string | null;
   /** The local CA (its PEM/DER paths, for `caTrustCommand`); null with `tls: false`. */
   readonly ca: LocalCa | null;
+  /** The URL for another device on the network (the token in the query, which sets a cookie); null unless `host`/`lan` bound beyond loopback and an address is known. */
+  readonly lanUrl: string | null;
+  /** Things to tell the person who started the launcher (the LAN warning). */
+  readonly warnings: readonly string[];
   /** Stop serving: ends every change stream, stops the watch, frees the port. */
   close(): Promise<void>;
 }
 
-function listen(server: Server, port: number): Promise<number> {
+function listen(server: Server, port: number, host: string): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, host, () => {
       server.off('error', reject);
       resolve((server.address() as AddressInfo).port);
     });
@@ -136,14 +176,32 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const excluded = resolveExcludedDirectories(options.ignoredDirs);
   const watch = createProjectWatch(root, { debounceMs: options.watchDebounceMs, limits: options.limits, excluded });
   const streams = new Set<ServerResponse>();
+  const bind = resolveBind({ host: options.host, lan: options.lan });
+  const warnings: string[] = [];
   let hosts: LauncherHosts | undefined;
   let frameAncestors: string[] | undefined;
+  /** What the launcher acts on beside the manifest, as of the last `launch.json` (hostSettings.ts). */
+  let settings: HostSettings | undefined;
+  let staticSite: StaticSite | undefined;
+  const writer = createDiagnosticsWriter(root, () => settings?.diagnosticsDir ?? WORKSPACE_PATH_DEFAULTS.diagnostics);
+  const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
+  const buildInfo = () =>
+    buildLaunchInfo({
+      root, projectId, hosts: hosts!, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels,
+      host: {
+        overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
+        onSettings: (read) => void (settings = read),
+        ...(staticSite ? { staticSiteUrl: `${hosts!.scheme}://${staticSite.key}.localhost:${hosts!.port}/` } : {}),
+      },
+    });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = hosts!.classify(req.headers.host);
     if (!origin) return sendText(req, res, 403, {}, 'Unknown host.');
     const url = requestUrl(req, origin.kind === 'page' ? hosts!.pageOrigin : `${scheme}://${req.headers.host}`);
     if (!url) return sendText(req, res, 400, {}, 'Bad request.');
+    // Beyond loopback every request, every origin, proves the launch token first (lanAccess.ts).
+    if (bind.lan && !enforceLanToken(req, res, url, token, scheme === 'https')) return;
     if (origin.kind === 'page') {
       return servePageOrigin(req, res, url, {
         hosts: hosts!,
@@ -154,17 +212,23 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         labels,
         previewSecret,
         forwardAi: options.forwardAi,
-        launchInfo: () => buildLaunchInfo({ root, projectId, hosts: hosts!, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels }),
+        report: sink,
+        launchInfo: buildInfo,
         files: () => readProjectTree(root, options.limits, excluded),
       });
     }
-    return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), { hosts: hosts!, frameAncestors: frameAncestors!, assets, dotnetDir: dotnet.dir, reportToken: options.reportToken, labels, previewSecret });
+    return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), {
+      hosts: hosts!, frameAncestors: frameAncestors!, assets, dotnetDir: dotnet.dir, reportToken: options.reportToken, labels, previewSecret,
+      egress: () => settings?.egress ?? [],
+      appRoutes: { proxies: () => settings?.proxies ?? [], ...(staticSite ? { staticSite } : {}) },
+    });
   }
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     handle(req, res).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[bfwc-launch] ${req.method} ${req.url}: ${message}`);
+      void sink.fail(error);
       if (!res.headersSent) sendText(req, res, 500, {}, 'The launcher failed to answer.');
       else res.destroy();
     });
@@ -179,13 +243,20 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   } else {
     server = createHttpServer(handler);
   }
-  const port = await listen(server, options.port ?? 0);
-  hosts = launcherHosts(port, scheme);
+  const port = await listen(server, options.port ?? 0, bind.host);
+  hosts = launcherHosts(port, scheme, bind.lan ? { name: bind.publicHost && !/^[\d.]+$/.test(bind.publicHost) ? bind.publicHost : undefined } : undefined);
   frameAncestors = resolveFrameAncestors(hosts.pageOrigin, extraFrameAncestors);
+  if (bind.lan) warnings.push(lanWarning(bind, port));
+  if (options.staticFallback !== false) staticSite = createStaticSite(root, projectId, excluded, () => settings?.startPage);
+  // Read the manifest's host settings once now, so ingress and egress are in force before the first request; a failure is reported, not fatal.
+  await buildInfo().catch((error: unknown) => sink.fail(error));
+  for (const warning of warnings) options.onLog?.(warning);
 
   let closing: Promise<void> | undefined;
   return {
     url: `${hosts.pageOrigin}/#${LAUNCH_TOKEN_PARAM}=${token}`,
+    lanUrl: bind.lan && bind.publicHost ? `${scheme}://${bind.publicHost.includes(':') ? `[${bind.publicHost}]` : bind.publicHost}:${port}/?${LAN_TOKEN_QUERY}=${token}#${LAUNCH_TOKEN_PARAM}=${token}` : null,
+    warnings,
     port,
     projectId,
     caCertPath: ca?.certPath ?? null,

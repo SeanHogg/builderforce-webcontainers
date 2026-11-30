@@ -30,6 +30,15 @@ describe('scanReferences', () => {
     expect(scan('const r = x / 2 / 3; const s = (1) / x / 2; i++ / x / 2;').count).toBe(3);
   });
 
+  it('regression: `{ a, x }` is live only as an object literal; as a block statement the name falls back to its snapshot', () => {
+    expect(scan('({ a, x });')).toMatchObject({ count: 1, shorthand: [true], unsafe: [] });
+    expect(scan('const o = { a, x };')).toMatchObject({ count: 1, shorthand: [true], unsafe: [] });
+    expect(scan('f({ k: { a, x } });')).toMatchObject({ count: 1, unsafe: [] });
+    for (const source of ['if (c) { a, x }', 'function f() { a, x }', '{ a, x }', 'const g = () => { a, x };']) {
+      expect(scan(source), source).toMatchObject({ count: 0, unsafe: ['x'] });
+    }
+  });
+
   it('marks shorthand properties and `new x`', () => {
     expect(scan('const o = { x, y }; const p = { a, x };')).toMatchObject({ count: 2, shorthand: [true, true] });
     expect(scan('new x();')).toMatchObject({ count: 1, afterNew: [true] });

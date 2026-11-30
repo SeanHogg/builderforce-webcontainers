@@ -11,6 +11,7 @@ import type { LauncherLabels } from '../labels.js';
 import { DOTNET_BUNDLE_PREFIX, PREVIEW_SCRIPT_PREFIX, type LaunchInfo } from '../protocol.js';
 import type { DotnetBundleSource } from './dotnetBundle.js';
 import type { LauncherHosts } from './hosts.js';
+import { readHostSettings, type HostSettings, type HostSettingsOverrides } from './hostSettings.js';
 
 export { MANIFEST_FILE };
 
@@ -36,17 +37,35 @@ export interface LaunchInfoInput {
   /** Whether the host supplied a model relay (`LocalLauncherOptions.forwardAi`). */
   aiRelay: boolean;
   labels?: Partial<LauncherLabels>;
+  /** What the launcher acts on beside the manifest (hostSettings.ts); absent: launch.json carries none of it. */
+  host?: {
+    overrides?: HostSettingsOverrides;
+    /** Told the settings read for this answer, so the routes (proxies, egress, diagnostics folder) follow the manifest's edits. */
+    onSettings(settings: HostSettings): void;
+    /** The static site's URL, served when the project has no manifest; absent: none is served. */
+    staticSiteUrl?: string;
+  };
 }
 
 export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInfo> {
   const located = input.manifestText === undefined ? await locateManifest(input.root) : null;
   const { hosts } = input;
+  const manifestText = input.manifestText ?? located?.text ?? null;
+  const settings = input.host ? await readHostSettings(input.root, manifestText, input.host.overrides, hosts.port) : null;
+  if (settings) input.host!.onSettings(settings);
+  const page = input.page ?? settings?.startPage;
+  const noProject = manifestText === null && !located?.outside && located?.unreadable === undefined;
   return {
     projectId: input.projectId,
     projectDir: input.root,
     environment: input.environment ?? null,
-    ...(input.page !== undefined ? { page: input.page } : {}),
-    manifestText: input.manifestText ?? located?.text ?? null,
+    ...(page !== undefined ? { page } : {}),
+    ...(settings && settings.setup.length > 0 ? { setup: settings.setup } : {}),
+    ...(settings && settings.egress.length > 0 ? { egress: settings.egress } : {}),
+    ...(settings && Object.keys(settings.cdnPins).length > 0 ? { cdnPins: settings.cdnPins } : {}),
+    ...(settings && settings.issues.length > 0 ? { hostIssues: settings.issues } : {}),
+    ...(settings && noProject && input.host?.staticSiteUrl ? { staticSite: { url: input.host.staticSiteUrl } } : {}),
+    manifestText,
     manifestPath: located?.path ?? manifestWritePath(input.root),
     manifestSource: input.manifestText !== undefined ? 'override' : located?.source ?? 'missing',
     ...(located?.deprecation ? { deprecation: located.deprecation } : {}),

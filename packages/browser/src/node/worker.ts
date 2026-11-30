@@ -10,6 +10,7 @@
  * Worker globals are typed locally rather than through `lib.webworker`, which
  * cannot share a compilation with the DOM lib the rest of the package needs.
  */
+import { syncSpawnAvailable } from '@seanhogg/builderforce-webcontainers-core';
 import { createWorkerProcess } from './workerProcess.js';
 import { createCacheStoragePackageCache } from '../packageCache.js';
 import type { HostToWorker } from './protocol.js';
@@ -49,6 +50,8 @@ const startProcess = () =>
     fetch: (input, init) => nativeFetch(input, init),
     packageCache: () => (cache ??= createCacheStoragePackageCache()),
     ownsRealm: true,
+    // Only an already cross-origin isolated Worker can block on a child; never required, never forced.
+    syncSpawn: syncSpawnAvailable() ? { createBuffer: (bytes) => new SharedArrayBuffer(bytes), atomics: Atomics } : undefined,
     trapUncaught(handler) {
       uncaught.add(handler);
       return () => uncaught.delete(handler);

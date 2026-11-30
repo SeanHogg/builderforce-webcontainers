@@ -43,13 +43,26 @@ export interface LauncherHosts {
   classifyOrigin(origin: string | undefined): LauncherOrigin | null;
 }
 
-export function launcherHosts(port: number, scheme: 'https' | 'http' = 'https'): LauncherHosts {
+/** What a LAN launcher (lanAccess.ts) answers beside the loopback names: the host page, by IP literal or the one name it was given. */
+export interface LanHosts {
+  /** The name a LAN client uses (`--host`), when it is not an IP literal. */
+  name?: string;
+}
+
+const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const IPV6_LITERAL = /^\[[0-9a-f:.]+\]$/;
+
+export function launcherHosts(port: number, scheme: 'https' | 'http' = 'https', lan?: LanHosts): LauncherHosts {
   const suffix = `:${port}`;
+  const lanName = lan?.name?.toLowerCase();
   const classify = (host: string | undefined): LauncherOrigin | null => {
     if (typeof host !== 'string') return null;
     const value = host.toLowerCase();
     if (!value.endsWith(suffix)) return null;
-    return classifyHostname(value.slice(0, -suffix.length));
+    const name = value.slice(0, -suffix.length);
+    // An IP literal (or the one given name) cannot be a rebound attacker's name: only a LAN launcher answers it, as the host page.
+    if (lan && (IPV4_LITERAL.test(name) || IPV6_LITERAL.test(name) || name === lanName)) return name === '127.0.0.1' ? { kind: 'relay' } : { kind: 'page' };
+    return classifyHostname(name);
   };
   return {
     port,

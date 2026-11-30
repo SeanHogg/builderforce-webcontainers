@@ -21,6 +21,8 @@ export type {
   ListenRegistration,
 } from './types.js';
 export { addressInUseError } from './types.js';
+export { requestSyncSpawn, runSyncSpawn, completeSlot, awaitSlot, syncSpawnAvailable, syncCapacity, MAX_SYNC_CAPACITY, SYNC_GRACE_MS } from './syncSpawn.js';
+export type { SyncSpawnRequest, SyncSpawnOutcome, SyncSpawnOptions, SyncSpawnSupport, SyncSpawnHost, SyncFailureCode, AtomicsLike } from './syncSpawn.js';
 export { createIpcEndpoint, createIpcPair } from './ipc.js';
 export type { IpcEndpoint } from './ipc.js';
 export { PortRegistry, parsePortPath } from './ports.js';

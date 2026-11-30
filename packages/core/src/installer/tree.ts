@@ -105,11 +105,10 @@ function dependenciesOf(m: PackageJson | PackageManifest, isRoot: boolean, produ
     const listed = out.get(sibling.name);
     out.set(sibling.name, listed ? { ...listed, fallbackFor: sibling.fallbackFor } : { name: sibling.name, range: sibling.range, type: 'optional', implied: true, fallbackFor: sibling.fallbackFor });
   }
-  if (!isRoot) {
-    const meta = (m as PackageManifest).peerDependenciesMeta ?? {};
-    for (const [name, range] of Object.entries(m.peerDependencies ?? {})) {
-      if (!out.has(name) && !meta[name]?.optional) out.set(name, { name, range, type: 'peer' });
-    }
+  // npm 7+ installs a peer dependency unless it is optional or already wanted by the same package: the root's own too (looked up from the root, since it has no parent).
+  const meta = (m as Pick<PackageManifest, 'peerDependenciesMeta'>).peerDependenciesMeta ?? {};
+  for (const [name, range] of Object.entries(m.peerDependencies ?? {})) {
+    if (!out.has(name) && !meta[name]?.optional) out.set(name, { name, range, type: 'peer' });
   }
   const bundled = bundledNames(m as PackageManifest);
   // A fallback resolves after the flavor it stands in for, so it can see whether that one landed.

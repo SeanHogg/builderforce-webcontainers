@@ -270,8 +270,34 @@ tsconfig, following `references` and `extends` (`@vue/tsconfig`, `@tsconfig/svel
 are fetched). With no tsconfig it uses Vite's strict defaults with `jsx: react-jsx`.
 Dependency types come from esm.sh's `X-TypeScript-Types` and are cached in Cache
 Storage. `vite/client`, asset imports and `.vue` / `.svelte` imports are typed by
-built-in declarations; component internals are not checked yet. A package with no
-types is treated as `any` and listed in `untypedPackages` rather than reported.
+built-in declarations. A package with no types is treated as `any` and listed in
+`untypedPackages` rather than reported.
+
+**Components.** A `.vue` file with `<script setup lang="ts">` (or `<script lang="ts">`)
+and a `.svelte` file with `<script lang="ts">` are checked: the script becomes a
+virtual `App.vue.ts`, an import of the component is typed by it (a `defineProps<T>()`
+type becomes the constructor's props; Svelte uses `svelte2tsx`'s class), and each
+diagnostic is reported at the line and column in the component. `@vue/compiler-sfc`
+and `svelte2tsx` load from the CDN only when the project has such a file
+(`createChecker({ svelte2tsxUrl })` overrides the latter). Limits: templates are not
+type-checked for Vue, so "declared but never used" (TS6133 and kin) is suppressed inside
+`.vue` files; JavaScript scripts stay `any`; Svelte output needs the `svelte` types
+resolvable from the CDN. Not yet proven in a real browser: the esm.sh build of
+`svelte2tsx` (it imports `typescript`), see the skipped e2e test.
+
+**Linting.** `createChecker({ lint: true })` (or `{ linterUrl, moduleUrls }`) runs ESLint
+after the type-check and returns its messages in the same `diagnostics`, with
+`source: 'eslint'`, `code: 0` and the `rule` id (`formatDiagnostic` prints
+`eslint/no-unused-vars`). Off by default. The worker loads `eslint-linter-browserify`
+(ESLint 9's `Linter`) from jsDelivr and evaluates the project's flat config
+(`eslint.config.js` / `.mjs` / `.cjs`) through the runtime's in-VFS module system, so
+relative imports and plugins installed under the project's `node_modules` resolve.
+Plugins that are not installed are passed by URL in `moduleUrls` (`{ 'typescript-eslint':
+'https://esm.sh/typescript-eslint' }`), imported by the worker. Limits: no Node builtins
+(`node:path`, `node:url`) in a config, `eslint.config.ts` needs a `transformConfig`
+(Node-side `typecheckProject` only), and a legacy `.eslintrc` is ignored. Whether
+`typescript-eslint`'s parser runs in a worker (it needs the `typescript` package) is not
+proven without a real browser.
 Bundlers pick up the worker (`new URL('./worker.js', import.meta.url)`); otherwise
 serve `dist/check/worker.js` and pass `workerUrl`. In Node, use
 `typecheckProject(ts, files, { fetch })` from `@seanhogg/builderforce-webcontainers-core/check`.
@@ -387,9 +413,23 @@ and closing, for a host that lists running servers.
   child's stdio can be inherited per stream, `fs.read(0, …)` reads stdin, and
   children die with their parent unless `detached`.
 
-Not supported yet (see the [ROADMAP](ROADMAP.md)): native addons,
-`execSync`/`spawnSync`, WebSocket clients inside Node programs (the `ws` client,
-Node's global `WebSocket`), and the Nuxt dev server. Outside the browser
+#### Synchronous child processes
+
+`execSync`, `execFileSync` and `spawnSync` work when the host page is already
+cross-origin isolated (`crossOriginIsolated === true`): the calling process
+Worker blocks with `Atomics.wait` on a SharedArrayBuffer while the page runs
+the child through the ordinary asynchronous spawn. Return shapes, `timeout`,
+`input`, `maxBuffer` and the thrown error (`status`, `stderr`) follow Node. The
+runtime never requires isolation and never sets COOP/COEP headers: on a host that
+is not isolated these calls throw `SyncChildUnavailableError`
+(`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`, `requires: 'cross-origin-isolation'`).
+Files the child writes reach the calling process after the call returns, not
+during it (the blocked Worker cannot receive them), and the Worker must be able to
+share memory with the page (not behind a cross-origin relay).
+
+Not supported yet (see the [ROADMAP](ROADMAP.md)): native addons (unless the
+package has a WebAssembly fallback), WebSocket clients inside Node programs (the `ws` client,
+Node's global `WebSocket`), and the Nuxt 3 dev server. Outside the browser
 (tests, a CLI), the core's `Kernel` runs the same programs in-process:
 `new Kernel({ programs: defaultPrograms() }).run('npm', ['install'])`, with
 `kernel.requestStream()` for a streamed response and

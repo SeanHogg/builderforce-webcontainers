@@ -27,6 +27,17 @@ export type PackageCdnFactory = ((
   readonly origins?: readonly string[];
 };
 
+/**
+ * `factory` with `pins` (`{ react: '^18.3.0' }`) laid over the project's dependency ranges: a pin wins
+ * over the project's own range for that package and adds one the project never declared. The factory's
+ * `origins` carry over, so previews still may load from it. No pins: the factory itself.
+ */
+export function withPinnedDependencies(factory: PackageCdnFactory, pins: Readonly<Record<string, string>>): PackageCdnFactory {
+  if (Object.keys(pins).length === 0) return factory;
+  const pinned = (dependencies: Record<string, string>, options: { dev: boolean }) => factory({ ...dependencies, ...pins }, options);
+  return Object.assign(pinned, factory.origins === undefined ? {} : { origins: factory.origins });
+}
+
 /** esm.sh's public origin: the default CDN, its manifests and its types. */
 export const ESM_SH_ORIGIN = 'https://esm.sh';
 

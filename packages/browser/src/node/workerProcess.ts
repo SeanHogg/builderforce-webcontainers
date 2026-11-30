@@ -19,8 +19,10 @@ import {
   createIpcEndpoint,
   defaultPrograms,
   mountSnapshot,
+  requestSyncSpawn,
   resolveCommand,
   runProgram,
+  type SyncSpawnSupport,
   type ChildHandle,
   type ConnectionHandler,
   type HttpHandler,
@@ -46,6 +48,8 @@ export interface WorkerProcessDeps {
   trapUncaught?(handler: (error: unknown) => void): () => void;
   /** This process has the realm to itself (true in a real Worker). */
   ownsRealm?: boolean;
+  /** Present only where this Worker may block on shared memory (cross-origin isolated): `execSync`/`spawnSync` work. Never required. */
+  syncSpawn?: SyncSpawnSupport;
 }
 
 const EPHEMERAL = 49152;
@@ -125,19 +129,30 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
     for (const port of message.ports) knownPorts.add(port);
     /** Commands another Worker kind runs (Python): spawned through the page, never resolved here. */
     const foreign = message.foreignCommands ? new RegExp(message.foreignCommands) : undefined;
+    /**
+     * Resolve here, against the mirror, so a missing command fails synchronously
+     * with ENOENT exactly as it does in-process. Python commands run in a Python
+     * process Worker the page starts for them.
+     */
+    const locate = (command: string, args: string[], options: { cwd?: string; env?: Record<string, string> }) => {
+      const cwd = options.cwd ?? message.cwd;
+      const env = { ...message.env, ...options.env };
+      if (!foreign?.test(basename(command)) && !resolveCommand(fs, programs, command, args, cwd, env, message.previewUrl)) throw commandNotFound(command);
+      return { cwd, env };
+    };
 
     const system: System = {
       fs,
       fetch: deps.fetch,
       spawn(command, args, options = {}) {
-        // Resolve here, against the mirror, so a missing command fails synchronously
-        // with ENOENT exactly as it does in-process. Python commands run in a Python
-        // process Worker the page starts for them.
-        const cwd = options.cwd ?? message.cwd;
-        const env = { ...message.env, ...options.env };
-        if (!foreign?.test(basename(command)) && !resolveCommand(fs, programs, command, args, cwd, env, message.previewUrl)) throw commandNotFound(command);
+        const { cwd, env } = locate(command, args, options);
         return remoteChild(command, args, { ...options, cwd, env });
       },
+      spawnSync: deps.syncSpawn && ((command, args, options) => {
+        const { cwd, env } = locate(command, args, options);
+        flush(); // the child must see every write made so far
+        return requestSyncSpawn(deps.syncSpawn!, (slot, request) => deps.post({ type: 'spawn-sync', slot, request }), { ...options, command, args, cwd, env });
+      }),
       listen(port, handler, upgrade, accept) {
         let actual = port;
         if (!actual) for (actual = EPHEMERAL + (message.pid % 1000) * 8; knownPorts.has(actual); actual++);

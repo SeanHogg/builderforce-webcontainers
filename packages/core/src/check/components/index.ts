@@ -52,6 +52,11 @@ export async function buildComponentSources(
   const vuePaths = paths.filter((path) => extname(path) === '.vue');
   const sveltePaths = paths.filter((path) => extname(path) === '.svelte');
   const add = (path: string, found: { component?: VirtualComponent; problem?: { message: string; line: number; column: number } }) => {
+    // `A.svelte` + a real rune module `A.svelte.ts` (components.ts isSvelteModule) would share a path: keep the user's file.
+    if (found.component && fs.isFile(found.component.virtualPath)) {
+      problems.push(problem(path, { message: `${found.component.virtualPath.slice(1)} exists; the component's script is not checked.`, line: 1, column: 1 }));
+      return;
+    }
     if (found.component) components.set(found.component.virtualPath, found.component);
     if (found.problem) problems.push(problem(path, found.problem));
   };

@@ -4,6 +4,7 @@
  * launcher page (`dist/launcher/page.js`) reads. Pure types and constants, shared
  * by both sides, so neither spells a path or a header twice.
  */
+import type { ManifestIssue } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { PREVIEW_ID } from '../protocol.js';
 import type { LauncherLabels } from './labels.js';
 
@@ -19,7 +20,27 @@ export const LAUNCH_PATHS = {
   files: '/__bf/files',
   changes: '/__bf/changes',
   ai: '/__bf/ai',
+  report: '/__bf/report',
 } as const;
+
+/** The largest `/__bf/report` body the launcher reads. */
+export const MAX_REPORT_BYTES = 1024 * 1024;
+
+/** What a page reports to its launcher (`POST /__bf/report`): written under the diagnostics folder and handed to the host's callbacks. */
+export interface LauncherReport {
+  /** `setup`: one setup step's outcome; `log`: application log lines; `error`: a failure the page hit; `diagnostics`: a free-form report. */
+  kind: 'setup' | 'log' | 'error' | 'diagnostics';
+  /** ISO time; the launcher stamps one when absent. */
+  at?: string;
+  /** What it is about: a service id, a setup command. */
+  subject?: string;
+  /** A message or the whole report text. */
+  text?: string;
+  /** Log or output lines. */
+  lines?: string[];
+  /** A setup step's exit code. */
+  exitCode?: number;
+}
 
 /** The largest `/__bf/ai` request body the launcher reads (matches the file API's total cap's order, never more). */
 export const MAX_AI_REQUEST_BYTES = 32 * 1024 * 1024;
@@ -126,6 +147,16 @@ export interface LaunchInfo {
   aiRelay: boolean;
   /** Label overrides (English by default). */
   labels?: Partial<LauncherLabels>;
+  /** Command lines to run, in order, before the services start (the manifest's `setup`, or the launcher option). */
+  setup?: string[];
+  /** The egress origins the launcher accepted (manifest `egress`, or the launcher option): previews may reach them. */
+  egress?: string[];
+  /** Package pins for the CDN, `name -> range` (manifest `cdnPins`, or the launcher option). */
+  cdnPins?: Record<string, string>;
+  /** No manifest: the project is served as a static site at this URL (an origin of its own); the page shows it instead of booting. */
+  staticSite?: { url: string };
+  /** Findings of the launcher's own checks (egress, ingress targets, start page): shown beside the manifest's. */
+  hostIssues?: ManifestIssue[];
 }
 
 /** `/__bf/files`: the project tree, read-only and bounded. Paths are project-relative with `/` separators. */

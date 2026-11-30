@@ -4,6 +4,7 @@
  * (php-wasm), .NET and Rust. Python and PHP load from their default CDN sources;
  * .NET from the bundle the launcher serves (`launch.json` › `dotnet`).
  */
+import { esmShCdnFactory, withPinnedDependencies } from '@seanhogg/builderforce-webcontainers-core';
 import {
   createDotnetProvider, createNodeProvider, createPgliteProvider, createPhpProvider, createPythonProvider, createRustProvider, startApplicationRuntime,
   type PhpHostOptions,
@@ -19,6 +20,7 @@ export const runtimeDeps: BootDeps = {
   previewOriginTemplate,
   startApplicationRuntime,
   phpOptions: PHP_OPTIONS,
+  pinnedCdn: (pins) => withPinnedDependencies(esmShCdnFactory, pins),
   providers: (runtime) => [
     createNodeProvider(runtime),
     createPgliteProvider(runtime),

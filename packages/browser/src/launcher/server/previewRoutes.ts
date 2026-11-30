@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { LauncherLabels } from '../labels.js';
 import { DOTNET_BUNDLE_PREFIX, isPreviewPath, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, previewPageHref } from '../protocol.js';
 import { readDotnetBundleFile } from './dotnetBundle.js';
+import { serveAppOrigin, type AppOriginContext } from './appOriginRoutes.js';
 import type { LauncherHosts } from './hosts.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
 import type { LauncherAssets } from './launcherAssets.js';
@@ -36,6 +37,10 @@ export interface PreviewRouteContext {
   labels: LauncherLabels;
   /** Signs the redirect's `/preview` ticket (per launch, never sent anywhere). */
   previewSecret: Uint8Array;
+  /** The egress origins the launcher validated (the only widening of `sw.js`'s allowed egress). Absent: none. */
+  egress?: () => readonly string[];
+  /** The application origins' own routes: ingress proxies and the no-manifest static site (`appOriginRoutes.ts`). */
+  appRoutes?: Omit<AppOriginContext, 'hosts'>;
 }
 
 function scriptOf(pathname: string): PreviewScript | 'relay.html' | null {
@@ -68,6 +73,8 @@ export async function servePreviewOrigin(req: IncomingMessage, res: ServerRespon
     }
     return send(req, res, 204, documentHeaders);
   }
+  // Ingress proxies take any method; the static site answers GET/HEAD (appOriginRoutes.ts).
+  if (context.appRoutes && (await serveAppOrigin(req, res, url, host, { hosts: context.hosts, ...context.appRoutes }, documentHeaders))) return;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendText(req, res, 405, { ...documentHeaders, Allow: 'GET, HEAD' }, 'Method not allowed.');
     return;
@@ -83,7 +90,7 @@ export async function servePreviewOrigin(req: IncomingMessage, res: ServerRespon
     if (req.headers['service-worker'] !== undefined && script !== 'sw.js') return refused();
     if (script === 'relay.html') return send(req, res, 200, relayHeaders(frameAncestors), context.assets.relayHtml);
     if (script === 'sw.js') {
-      if (!serviceWorkerAllowed(url)) return refused();
+      if (!serviceWorkerAllowed(url, context.egress?.())) return refused();
       return send(req, res, 200, serviceWorkerHeaders(), context.assets.scripts['sw.js']);
     }
     const ownPaths = script === 'dotnet-worker.js' && context.dotnetDir ? dotnetSources(host, context.hosts) : [];

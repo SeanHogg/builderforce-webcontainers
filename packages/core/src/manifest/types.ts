@@ -263,8 +263,23 @@ export interface IngressRoute {
   service: string;
 }
 
+/**
+ * A same-origin proxy to a HOST-side service (the machine running the launcher): requests under
+ * `path` on an application's origin are forwarded to `target`. Loopback targets only; a launcher
+ * option (never the manifest) opens other hosts. Read by the local launcher, not the application spec.
+ */
+export interface IngressProxy {
+  /** Starts with `/`, e.g. `/api`. Never `/__bf` or `/__bfwc`. */
+  path: string;
+  /** `http://127.0.0.1:4000` (an origin, optionally with a base path). */
+  target: string;
+}
+
 export interface IngressSpec {
-  routes: IngressRoute[];
+  /** Routes to this manifest's own services. */
+  routes?: IngressRoute[];
+  /** Same-origin proxies to a host-side service (local launcher). */
+  proxies?: IngressProxy[];
 }
 
 /** Every key optional, all the way down; arrays are values (replaced, never concatenated). */
@@ -313,6 +328,20 @@ export interface AppManifest {
   capabilities?: Record<string, unknown>;
   /** Autonomous agents by id; needs `capabilities.agents`. */
   agents?: Record<string, AgentDeclaration>;
+  /**
+   * Command lines run once, in order, before the services start (`npm install`, `npm run build`);
+   * the first to exit non-zero stops the launch. Read like a service's `command`.
+   */
+  setup?: string[];
+  /** A project-relative HTML file (`/mockup.html`) shown at `/` instead of `index.html`. */
+  startPage?: string;
+  /**
+   * Origins previews may reach beyond their own and the package CDN's: `https://api.example.com`,
+   * `wss://…`, `https://*.example.com` (a wildcard needs at least two labels after `*.`). No paths.
+   */
+  egress?: string[];
+  /** Package versions to pin on the CDN, `name@range` (`react@^18.3.0`); they win over the project's own ranges. */
+  cdnPins?: string[];
 }
 
 /** The environments a manifest that declares none has. */

@@ -13,12 +13,12 @@
  * `detached` child outlives its parent but not its application: it stays
  * attributed, and `ProcessHost.killApplication` ends it.
  */
-import type { ChildHandle, ProcessOptions } from '@seanhogg/builderforce-webcontainers-core';
+import { runSyncSpawn, type AtomicsLike, type ChildHandle, type ProcessOptions } from '@seanhogg/builderforce-webcontainers-core';
 import type { HostToWorker, WorkerToHost } from './protocol.js';
 
-type ChildMessage = Extract<WorkerToHost, { type: 'spawn' | 'child-stdin' | 'child-kill' | 'child-resize' | 'child-ipc' | 'child-ipc-disconnect' }>;
+type ChildMessage = Extract<WorkerToHost, { type: 'spawn' | 'spawn-sync' | 'child-stdin' | 'child-kill' | 'child-resize' | 'child-ipc' | 'child-ipc-disconnect' }>;
 
-const CHILD_MESSAGES = new Set<string>(['spawn', 'child-stdin', 'child-kill', 'child-resize', 'child-ipc', 'child-ipc-disconnect']);
+const CHILD_MESSAGES = new Set<string>(['spawn', 'spawn-sync', 'child-stdin', 'child-kill', 'child-resize', 'child-ipc', 'child-ipc-disconnect']);
 
 export function isChildMessage(message: WorkerToHost): message is ChildMessage {
   return CHILD_MESSAGES.has(message.type);
@@ -26,14 +26,17 @@ export function isChildMessage(message: WorkerToHost): message is ChildMessage {
 
 export class ChildRelay {
   private readonly children = new Map<number, { handle: ChildHandle; detached: boolean }>();
+  private syncCount = 0;
 
   constructor(
     private readonly spawn: (command: string, args: string[], options: ProcessOptions) => ChildHandle,
     private readonly post: (message: HostToWorker) => void,
+    private readonly atomics: AtomicsLike = Atomics,
   ) {}
 
   receive(message: ChildMessage): void {
     if (message.type === 'spawn') return this.start(message);
+    if (message.type === 'spawn-sync') return this.startSync(message);
     const child = this.children.get(message.childId)?.handle;
     switch (message.type) {
       case 'child-stdin':
@@ -58,6 +61,22 @@ export class ChildRelay {
    */
   killAll(signal: string): void {
     for (const { handle, detached } of this.children.values()) if (!detached) handle.kill(signal);
+  }
+
+  /**
+   * A blocked Worker's `execSync`: the same asynchronous spawn, wrapped by core's
+   * `runSyncSpawn`, which completes the Worker's shared slot. The child is tracked
+   * (under a negative id) so ending the spawner still kills it.
+   */
+  private startSync(message: Extract<ChildMessage, { type: 'spawn-sync' }>): void {
+    const id = -(++this.syncCount);
+    const spawn = (command: string, args: string[], options: ProcessOptions) => {
+      const handle = this.spawn(command, args, options);
+      this.children.set(id, { handle, detached: false });
+      void handle.exit.then(() => this.children.delete(id));
+      return handle;
+    };
+    runSyncSpawn({ spawn, atomics: this.atomics }, message.request, message.slot);
   }
 
   private start(message: Extract<ChildMessage, { type: 'spawn' }>): void {

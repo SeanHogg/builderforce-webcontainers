@@ -58,14 +58,17 @@ const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress']);
  * `csp=report-only` (which would turn the preview's whole CSP report-only), a
  * `policy`, a `report` or any key this gate does not know is refused. So is any key
  * named twice: the gate and the worker must read the same single value.
+ *
+ * `extraEgress`: the origins the launcher ITSELF validated (the manifest's or the
+ * option's `egress`, `manifestEgress.ts`) — the only widening, and never from the URL.
  */
-export function serviceWorkerAllowed(url: URL): boolean {
+export function serviceWorkerAllowed(url: URL, extraEgress: readonly string[] = []): boolean {
   const params = url.searchParams;
   if (repeatsAKey(params)) return false;
   for (const key of params.keys()) if (!SERVICE_WORKER_KEYS.has(key)) return false;
   if (params.get('mode') !== 'relay') return false;
   const egress = (params.get('egress') ?? '').split(' ').filter(Boolean).map((source) => source.toLowerCase());
-  return egress.every((source) => PREVIEW_DEFAULT_EGRESS.includes(source));
+  return egress.every((source) => PREVIEW_DEFAULT_EGRESS.includes(source) || extraEgress.includes(source));
 }
 
 /**

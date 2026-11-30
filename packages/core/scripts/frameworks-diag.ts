@@ -3,13 +3,16 @@
  * `/` for comparison, and where Nuxt 4 start-up waits. Prints, never asserts —
  * which is why it is a script and not a test (it sits outside the vitest glob).
  *
- *   cd packages/core && npx vite-node scripts/frameworks-diag.ts [sveltekit|nuxt]
+ *   cd packages/core && npx vite-node scripts/frameworks-diag.ts [sveltekit|nuxt|nuxt-spin]
  *
- * With no argument both run.
+ * With no argument sveltekit and nuxt run. `nuxt-spin` (explicit only) profiles where `nuxt dev` spins:
+ * the child runs under --inspect and a CPU profile plus stack snapshots are taken over the DevTools protocol.
  */
 import { kernelWith } from '../tests/node/helpers.js';
 import { createMemoryCache } from '../src/installer/registry.js';
 import type { Kernel } from '../src/system/kernel.js';
+import { fileURLToPath } from 'node:url';
+import { profileSpinningChild, viteNodeEntry } from './inspectorProfile.js';
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -97,9 +100,23 @@ async function nuxt(): Promise<void> {
   await Promise.race([reading, settle(5_000)]);
 }
 
-const RUNS: Record<string, () => Promise<void>> = { sveltekit, nuxt };
+/**
+ * Where `nuxt dev` spins: the same start-up as `nuxt`, in a child under `--inspect`,
+ * profiled from here once the install is done (a spinning thread cannot profile or
+ * time itself; see inspectorProfile.ts). Writes `nuxt-spin.cpuprofile` in the working directory.
+ */
+async function nuxtSpin(): Promise<void> {
+  await profileSpinningChild([viteNodeEntry(), fileURLToPath(import.meta.url), 'nuxt'], {
+    startAfter: /--- top-level oxc packages/,
+    settleMs: 25_000,
+    durationMs: 10_000,
+    outFile: 'nuxt-spin.cpuprofile',
+  });
+}
+
+const RUNS: Record<string, () => Promise<void>> = { sveltekit, nuxt, 'nuxt-spin': nuxtSpin };
 const wanted = process.argv.slice(2);
-for (const name of wanted.length ? wanted : Object.keys(RUNS)) {
+for (const name of wanted.length ? wanted : ['sveltekit', 'nuxt']) {
   const run = RUNS[name];
   if (!run) throw new Error(`Unknown diagnostic "${name}"; one of: ${Object.keys(RUNS).join(', ')}.`);
   await run();
