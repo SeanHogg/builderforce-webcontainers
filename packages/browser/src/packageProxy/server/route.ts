@@ -1,4 +1,4 @@
-import { semver } from '@seanhogg/builderforce-webcontainers-core';
+import { MAX_DEPS_PINS, semver } from '@seanhogg/builderforce-webcontainers-core';
 
 /**
  * The package proxy's URL contract (README › Self-hosted package proxy):
@@ -39,7 +39,9 @@ function splitPackagePath(pathname: string): { name: string; spec: string; rest:
 function parsePins(value: string | null): Record<string, string> | undefined {
   const pins: Record<string, string> = {};
   if (!value) return pins;
-  for (const pin of value.split(',')) {
+  const list = value.split(',');
+  if (list.length > MAX_DEPS_PINS) return undefined;
+  for (const pin of list) {
     const at = pin.lastIndexOf('@');
     const name = at > 0 ? pin.slice(0, at) : '';
     const version = at > 0 ? semver.parseVersion(pin.slice(at + 1))?.version : undefined;
@@ -70,6 +72,6 @@ export function parseRoute(pathname: string, search: URLSearchParams): RouteResu
   if (split.rest === '/package.json') return { route: { kind: 'manifest', name: split.name, spec: split.spec } };
   if (!SUBPATH.test(split.rest)) return { error: 'bad subpath' };
   const pins = parsePins(search.get('deps'));
-  if (!pins) return { error: 'deps must be name@exact-version pins' };
+  if (!pins) return { error: `deps must be at most ${MAX_DEPS_PINS} name@exact-version pins` };
   return { route: { kind: 'module', name: split.name, spec: split.spec, subpath: split.rest, dev: search.has('dev'), pins } };
 }

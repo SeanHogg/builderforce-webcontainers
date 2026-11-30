@@ -110,11 +110,13 @@ this egress.
   The runtime adds a custom `cdn`'s `origins` to this egress automatically, so
   your gate (and the signed policy, when you use one) must grant them as well,
   or `sw.js` is refused and the runtime fails to start with an error naming the
-  egress the gate may have refused.
+  egress the gate may have refused. The worker's own `connect-src` carries the package CDN's origins, `cdn` (`serviceWorkerCsp(cdn)`,
+  `previewHeaders(...).serviceWorker(cdn)`), and nothing else of the egress: its module cache `fetch()`es the package CDN, which a bare `'self'` would
+  forbid, and it fetches no other origin. Read the URL with `serviceWorkerConfigOf(url.href)` (exported from `/preview-headers`, the same checked parser the worker reads its URL with: `{ egress, cdn, clean }`) and pass its `cdn` for the URL you admitted, never anything wider. **Your gate must accept the `cdn=` query key** and hold it to the same granted list as `egress=` (refuse the URL when `clean` is false or a source is not granted); the recommended grant is the default CDN plus your package proxy. Only the `cdn` origins' modules are fetched by the worker and kept in its offline cache.
 
   ```
   Content-Type: text/javascript
-  Content-Security-Policy: default-src 'none'; connect-src 'self'
+  Content-Security-Policy: default-src 'none'; connect-src 'self' <egress>
   X-Content-Type-Options: nosniff
   Cache-Control: no-cache
   ```
@@ -180,7 +182,7 @@ certificate but cannot get this: those origins stay same-site with `example.com`
 
 These strings have ONE owner: `@seanhogg/builderforce-webcontainers/preview-headers`
 (pure, no DOM or Node APIs). `previewHeaders(profile)` builds each set —
-`relay(frameAncestors)`, `serviceWorker()`, `workerScript(extraEgress)`,
+`relay(frameAncestors)`, `serviceWorker(cdn)` (the `cdn` of the `sw.js` URL you admitted, from `serviceWorkerConfigOf`), `workerScript(extraEgress)`,
 `document(host, frameAncestors)` — under your profile (embedding headers, reporting,
 script type, Worker-script caching); the CSP builders and `DEFAULT_CONNECT_SOURCES`,
 `PREVIEW_DEFAULT_EGRESS` and `PREVIEW_WORKER_SCRIPTS` are exported too. Serve the

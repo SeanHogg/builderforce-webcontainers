@@ -24,10 +24,11 @@
  */
 import { cspReportUrlOf, egressSources } from './previewCsp.js';
 import { WORKER_POLICY_ID } from './relayWorker.js';
-import { repeatsAKey } from './swBindings.js';
+import { repeatsAKey } from './previewCsp.js';
+import { serviceWorkerConfigOf } from './previewHeaders.js';
 
 /** The query parameters the configuration travels in (relay URL → worker URL). */
-const PARAMS = { egress: 'egress', policy: 'policy', report: 'report', csp: 'csp' } as const;
+const PARAMS = { egress: 'egress', cdn: 'cdn', policy: 'policy', report: 'report', csp: 'csp' } as const;
 
 /** How the runtime's preview CSP is stamped: enforced (`Content-Security-Policy`), or report-only (`Content-Security-Policy-Report-Only`, migrations only). */
 export type PreviewCspMode = 'enforce' | 'report-only';
@@ -35,6 +36,8 @@ export type PreviewCspMode = 'enforce' | 'report-only';
 export interface RelayConfig {
   /** External sources (https/wss origins) this origin's responses may reach. */
   egress?: readonly string[];
+  /** The package CDN's origins, a subset of `egress`: the only origins the worker's module cache keeps responses of (never an app's own APIs). */
+  cdn?: readonly string[];
   /** The embedder's signed egress policy id for this origin (`[A-Za-z0-9._~-]`, ≤ 512). */
   policy?: string;
   /** An https endpoint for CSP violation reports (`report-to`). */
@@ -46,6 +49,8 @@ export interface RelayConfig {
 /** The configuration as the worker trusts it: every part checked, anything malformed dropped. */
 export interface CheckedRelayConfig {
   egress: string[];
+  /** Present only when non-empty; always within `egress`. */
+  cdn?: string[];
   policy?: string;
   report?: string;
   /** Present only when report-only: absent (or malformed) means enforce. */
@@ -54,8 +59,11 @@ export interface CheckedRelayConfig {
 
 /** Check a configuration: egress narrowed to well-formed sources, a malformed policy id or report URL dropped. */
 export function checkRelayConfig(config: RelayConfig): CheckedRelayConfig {
+  const egress = egressSources(config.egress);
+  const cdn = egressSources(config.cdn).filter((origin) => egress.includes(origin));
   return {
-    egress: egressSources(config.egress),
+    egress,
+    ...(cdn.length > 0 ? { cdn } : {}),
     ...(typeof config.policy === 'string' && WORKER_POLICY_ID.test(config.policy) ? { policy: config.policy } : {}),
     ...(cspReportUrlOf(config.report) ? { report: cspReportUrlOf(config.report) } : {}),
     ...(config.cspMode === 'report-only' ? { cspMode: 'report-only' as const } : {}),
@@ -68,6 +76,7 @@ function writeConfig(url: URL, config: RelayConfig): URL {
   for (const param of Object.values(PARAMS)) url.searchParams.delete(param);
   if (checked.policy) url.searchParams.set(PARAMS.policy, checked.policy);
   if (checked.egress.length > 0) url.searchParams.set(PARAMS.egress, checked.egress.join(' '));
+  if (checked.cdn) url.searchParams.set(PARAMS.cdn, checked.cdn.join(' '));
   if (checked.report) url.searchParams.set(PARAMS.report, checked.report);
   if (checked.cspMode) url.searchParams.set(PARAMS.csp, checked.cspMode);
   return url;
@@ -85,7 +94,8 @@ export function relayConfigOf(href: string): CheckedRelayConfig {
     const params = new URL(href).searchParams;
     if (repeatsAKey(params)) return { egress: [] };
     return checkRelayConfig({
-      egress: (params.get(PARAMS.egress) ?? '').split(' ').filter(Boolean),
+      egress: serviceWorkerConfigOf(href).egress,
+      cdn: serviceWorkerConfigOf(href).cdn,
       policy: params.get(PARAMS.policy) ?? undefined,
       report: params.get(PARAMS.report) ?? undefined,
       cspMode: params.get(PARAMS.csp) === 'report-only' ? 'report-only' : undefined,
@@ -115,6 +125,7 @@ export function serviceWorkerRegistrationError(scriptUrl: string, error: unknown
   }
   const carried = [
     `egress: ${config.egress.length > 0 ? config.egress.join(' ') : 'none'} (the package CDN's origins plus previewEgress)`,
+    ...(config.cdn ? [`cdn: ${config.cdn.join(' ')} (the package CDN's origins, within the egress)`] : []),
     ...(config.policy ? [`policy: ${config.policy}`] : []),
     ...(config.report ? [`report: ${config.report}`] : []),
     ...(config.cspMode ? [`csp: ${config.cspMode}`] : []),

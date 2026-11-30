@@ -99,7 +99,7 @@ describe('fg and bg', () => {
 
   it('regression: jobs and wait are unchanged', async () => {
     const { output } = await sh(kernelWith(), '(sleep 0.05) & jobs; wait; jobs; echo done');
-    expect(output).toBe('[1]  Running\ndone\n');
+    expect(output).toBe('[1]  Running    (sleep 0.05) &\ndone\n');
   });
 });
 

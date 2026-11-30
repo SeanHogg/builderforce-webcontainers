@@ -37,6 +37,11 @@ async function open(page: Page, url: string): Promise<Page> {
   return page;
 }
 
+/** The request paths a harness 'third party' origin (blocked / pkg) has received, asked from the page (Node cannot resolve *.localhost). */
+export function hitsOf(page: Page, origin: string): Promise<string[]> {
+  return page.evaluate(async (o) => (await fetch(o + '/__hits')).json(), origin);
+}
+
 export interface RunResult {
   code: number | null;
   out: string;
@@ -59,7 +64,7 @@ export class Runtime {
   async readFile(path: string): Promise<string | null> {
     return this.page.evaluate(([name, p]) => {
       const fs = (window as any).bf.rts[name].fs;
-      return fs.exists?.(p) === false ? null : new TextDecoder().decode(fs.readFile(p));
+      return fs.isFile(p) ? (fs.readText(p) ?? null) : null;
     }, [this.name, path] as const);
   }
   show(path = '') {

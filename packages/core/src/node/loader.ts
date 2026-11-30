@@ -12,7 +12,8 @@
 import { nativeAddonErrorFor } from '../installer/nativeAddons.js';
 import type { VirtualFileSystem } from '../vfs.js';
 import { dirname, extname } from '../paths.js';
-import { esmToCjs, ESM_MARK, hasModuleSyntax, mayBeEsm, rewriteDynamicImports } from './esm.js';
+import { esmToCjs, ESM_MARK, hasModuleSyntax, mayBeEsm, rewriteDynamicImports, WAIT_FOR_IMPORTS } from './esm.js';
+import { createEsmRuntime } from './esmRuntime.js';
 import { findPackageScope, IMPORT_CONDITIONS, nodeModulePaths, REQUIRE_CONDITIONS, resolveNodeModule, type Resolution } from './resolve.js';
 
 export interface LoaderOptions {
@@ -39,6 +40,9 @@ export interface NodeModule {
   /** Top-level-await modules: settles when evaluation finishes. */
   __tla?: Promise<unknown>;
 }
+
+/** How a module's wrapper function is declared: CommonJS, an ES module (generator), or one with top-level await. */
+type Kind = 'plain' | 'generator' | 'async';
 
 function stripShebang(source: string): string {
   const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
@@ -167,13 +171,14 @@ export function createModuleSystem(options: LoaderOptions) {
       let helperNames: string[] = [];
       let helperValues: unknown[] = [];
       if (esm) {
-        helperNames = ['__bfwc_exports', '__bfwc_import', '__bfwc_dynamic', '__bfwc_meta', '__bfwc_esm', '__bfwc_star', '__bfwc_get'];
+        helperNames = ['__bfwc_exports', '__bfwc_import', '__bfwc_dynamic', '__bfwc_meta', '__bfwc_esm', '__bfwc_star', '__bfwc_get', '__bfwc_pending', '__bfwc_ready', '__bfwc_snap'];
         helperValues = [this.exports, ...esmHelpers(this, filename)];
       } else if ((source = rewriteDynamicImports(content)) !== content) {
         helperNames = ['__bfwc_dynamic'];
         helperValues = [esmHelpers(this, filename)[1]];
       }
-      const code = `${stripShebang(source)}\n//# sourceURL=${encodeURI('file://' + filename)}`;
+      const tail = `\n//# sourceURL=${encodeURI('file://' + filename)}`;
+      const codeFor = (kind: Kind) => stripShebang(kind === 'async' ? source.replace(WAIT_FOR_IMPORTS, WAIT_FOR_IMPORTS.replace('yield', 'await')) : source) + tail;
       // The process's globals are an OUTER scope, as real globals are, so module code may
       // shadow them (`const process = require('process')`, `import { Buffer } from 'node:buffer'`).
       // An ES module may also declare the CommonJS names itself (`const require =
@@ -183,8 +188,8 @@ export function createModuleSystem(options: LoaderOptions) {
       const [outerNames, outerValues, innerNames, innerValues] = esm
         ? [[...globalNames, ...cjsNames], [...globalValues, ...cjsValues], helperNames, helperValues]
         : [globalNames, globalValues, [...cjsNames, ...helperNames], [...cjsValues, ...helperValues]];
-      const wrapped = (async: boolean) => {
-        const body = `return ${async ? 'async ' : ''}function (${innerNames.join(', ')}) {${code}\n}`;
+      const wrapped = (kind: Kind) => {
+        const body = `return ${kind === 'async' ? 'async ' : ''}function${kind === 'generator' ? '*' : ''} (${innerNames.join(', ')}) {${codeFor(kind)}\n}`;
         // The `with` sits outside the globals' parameters, so those (and the module's own
         // declarations) still win; it only answers names set on `globalThis` since.
         const fn = options.scope
@@ -192,16 +197,20 @@ export function createModuleSystem(options: LoaderOptions) {
           : new Function(...outerNames, body)(...outerValues);
         return fn as (...args: unknown[]) => unknown;
       };
+      // An ES module runs as a generator: its body waits (`yield`) for imports still in top-level
+      // await, in the one scope its exports close over. One with a top-level await of its own is
+      // an async function instead (`await`). A module that throws while it runs throws from here.
+      let kind: Kind = esm ? 'generator' : 'plain';
       let fn: (...args: unknown[]) => unknown;
       try {
-        fn = wrapped(false);
+        fn = wrapped(kind);
       } catch (error) {
         // Top-level await reads as a syntax error in a plain function, and V8 names the
         // token after `await` (`Unexpected identifier '__bfwc_dynamic'`), not `await` itself.
         let retried: ((...args: unknown[]) => unknown) | undefined;
         if (esm && error instanceof SyntaxError && /\bawait\b/.test(source)) {
           try {
-            retried = wrapped(true);
+            retried = wrapped('async');
           } catch {
             // not top-level await after all: report the first error
           }
@@ -211,11 +220,18 @@ export function createModuleSystem(options: LoaderOptions) {
           throw error;
         }
         fn = retried;
+        kind = 'async';
       }
-      // An ES module's static imports evaluate first; one still in top-level await holds
-      // this module's body (and so, through its own `__tla`, whoever imports it).
-      const pending = esm ? importsAwaiting(this, source) : [];
-      const result = pending.length ? Promise.all(pending).then(() => fn.apply(this.exports, innerValues)) : fn.apply(this.exports, innerValues);
+      const started = fn.apply(this.exports, innerValues);
+      let result: unknown = started;
+      if (kind === 'generator') {
+        const body = started as Generator<Promise<unknown>>;
+        const step = (): unknown => {
+          const next = body.next();
+          return next.done ? undefined : next.value.then(step);
+        };
+        result = step();
+      }
       if (result instanceof Promise) this.__tla = result;
       return result;
     }
@@ -239,29 +255,7 @@ export function createModuleSystem(options: LoaderOptions) {
     };
   }
 
-  /**
-   * Evaluate a rewritten module's static imports (`__bfwc_import("…")`, in order) and
-   * return the top-level awaits still running among them. One that fails to load is
-   * left for the module's own import statement to report.
-   */
-  function importsAwaiting(module: Module, rewritten: string): Promise<unknown>[] {
-    const load = importLoader(module);
-    const pending: Promise<unknown>[] = [];
-    for (const [, literal] of rewritten.matchAll(/__bfwc_import\(("(?:[^"\\]|\\.)*")\)/g)) {
-      if (!literal) continue;
-      try {
-        const loaded = load(JSON.parse(literal) as string);
-        if (loaded.__tla) pending.push(loaded.__tla);
-      } catch {
-        // reported where the module imports it
-      }
-    }
-    return pending;
-  }
-
   function esmHelpers(module: Module, filename: string): unknown[] {
-    const load = importLoader(module);
-    const importSync = (specifier: string) => namespaceOf(load(specifier).exports);
     const meta = {
       url: 'file://' + filename,
       filename,
@@ -271,31 +265,9 @@ export function createModuleSystem(options: LoaderOptions) {
         return target.startsWith('node:') ? target : 'file://' + target;
       },
     };
-    const define = (exports: any, getters: Record<string, () => unknown>) => {
-      Object.defineProperty(exports, '__esModule', { value: true });
-      Object.defineProperty(exports, ESM_MARK, { value: true });
-      for (const [name, get] of Object.entries(getters)) Object.defineProperty(exports, name, { enumerable: true, configurable: true, get });
-    };
-    const star = (exports: any, ns: any) => {
-      for (const key of Object.keys(ns)) {
-        if (key === 'default' || key === '__esModule' || Object.prototype.hasOwnProperty.call(exports, key)) continue;
-        Object.defineProperty(exports, key, { enumerable: true, configurable: true, get: () => ns[key] });
-      }
-    };
-    const get = (ns: any, key: string) => {
-      try {
-        return ns[key];
-      } catch {
-        return undefined; // a cyclic import read before the binding was initialised
-      }
-    };
-    const dynamic = async (specifier: string) => {
-      const loaded = load(String(specifier));
-      if (loaded.__tla) await loaded.__tla;
-      return namespaceOf(loaded.exports);
-    };
-    return [importSync, dynamic, meta, define, star, get];
+    return createEsmRuntime({ load: importLoader(module), namespaceOf, meta });
   }
+
 
   function loadResolved(filename: string, parent: NodeModule | undefined, isMain: boolean): { exports: any } {
     if (filename.startsWith('node:')) {

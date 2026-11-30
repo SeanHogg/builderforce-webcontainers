@@ -8,6 +8,7 @@
 import { Buffer } from './buffer.js';
 import { childEnv, invocationOf, quote } from './childInvocation.js';
 import type { ChildProcessDeps } from './childProcess.js';
+import { ERRNO } from './fs/stats.js';
 import type { SyncSpawnOutcome } from '../system/syncSpawn.js';
 
 export const SYNC_CHILD_DOC = 'README.md#synchronous-child-processes';
@@ -39,6 +40,20 @@ export interface SyncOptions {
   stdio?: unknown;
 }
 
+/** The Node-shaped error of a child that could not run to completion. */
+interface SyncFailure extends Error {
+  code: string;
+  errno: number;
+  syscall: string;
+  path: string;
+  spawnargs: string[];
+}
+
+function syncFailure(message: string, code: string, command: string, args: string[]): SyncFailure {
+  const errno = (ERRNO[code] ?? ERRNO.ENOBUFS!)[0];
+  return Object.assign(new Error(message), { code, errno, syscall: `spawnSync ${command}`, path: command, spawnargs: args });
+}
+
 type Output = Buffer | string;
 const decode = (bytes: Uint8Array, encoding?: string | null): Output => (encoding && encoding !== 'buffer' ? Buffer.from(bytes).toString(encoding as 'utf8') : Buffer.from(bytes));
 const stdioOf = (options: SyncOptions, fd: 0 | 1 | 2): unknown => (Array.isArray(options.stdio) ? options.stdio[fd] : options.stdio);
@@ -50,7 +65,7 @@ export function createSyncChild(deps: ChildProcessDeps) {
     const [file, argv] = invocationOf(command, args, options);
     const input = options.input === undefined ? undefined : typeof options.input === 'string' ? new TextEncoder().encode(options.input) : options.input;
     let outcome: SyncSpawnOutcome;
-    let failure: (Error & Record<string, unknown>) | undefined;
+    let failure: SyncFailure | undefined;
     try {
       outcome = spawnSync.call(deps.system, file, argv, {
         cwd: options.cwd ?? deps.cwd(),
@@ -63,10 +78,9 @@ export function createSyncChild(deps: ChildProcessDeps) {
     } catch (error) {
       const code = (error as { code?: string }).code ?? 'ENOENT';
       outcome = { status: null, signal: null, stdout: new Uint8Array(0), stderr: new Uint8Array(0) };
-      failure = Object.assign(new Error(`spawnSync ${command} ${code}`), { code });
+      failure = syncFailure(`spawnSync ${command} ${code}`, code, command, args);
     }
-    if (outcome.error) failure = Object.assign(new Error(outcome.error.message.replace(/^spawnSync \S+/, `spawnSync ${command}`)), { code: outcome.error.code });
-    if (failure) Object.assign(failure, { errno: failure.code === 'ENOENT' ? -2 : failure.code === 'ETIMEDOUT' ? -110 : -105, syscall: `spawnSync ${command}`, path: command, spawnargs: args });
+    if (outcome.error) failure = syncFailure(outcome.error.message.replace(/^spawnSync \S+/, `spawnSync ${command}`), outcome.error.code, command, args);
     return { outcome, failure };
   }
 

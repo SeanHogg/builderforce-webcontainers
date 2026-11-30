@@ -17,6 +17,7 @@
  * `echo done` prints "done".
  */
 import type { AndOrList, CaseCommand, Command, CompoundCommand, ForCommand, IfCommand, LoopCommand, Pipeline, Redirect, RedirectOp, Script, Segment, SimpleCommand, Word } from './ast.js';
+import { commandText } from './commandText.js';
 import { ShellSyntaxError, tokenize, type Token } from './tokenize.js';
 
 export type * from './ast.js';
@@ -265,7 +266,8 @@ export function parse(input: string): Script {
   const andOr = (): AndOrList => {
     const t = peek()!;
     if (t.type === 'op' && !REDIRECTS.has(t.op) && t.op !== '(') fail(t);
-    const result: AndOrList = { first: pipeline(), rest: [], background: false };
+    const from = pos;
+    const result: AndOrList = { first: pipeline(), rest: [], background: false, text: '' };
     while (isOp('&&') || isOp('||')) {
       const op = (tokens[pos] as { op: '&&' | '||' }).op;
       pos++;
@@ -273,6 +275,7 @@ export function parse(input: string): Script {
       if (!peek()) throw new ShellSyntaxError(`unexpected end of input after ${op}`, true);
       result.rest.push({ op, pipeline: pipeline() });
     }
+    result.text = commandText(tokens.slice(from, pos));
     return result;
   };
 

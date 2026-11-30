@@ -17,7 +17,10 @@
  * The `const x = …` snapshot is still declared first: a name the scan cannot
  * prove is only read (it is also a parameter, a class field, assigned…) keeps
  * using it, exactly as before. Function declarations are hoisted and exported
- * before any import runs, which covers the common cyclic case.
+ * before any import runs, which covers the common cyclic case: the getters are defined
+ * first and the imports then evaluate (in the entry the rewrite hoists), so a hoisted `function` export
+ * is callable by a cycle member before this body runs, while a `let`/`const`/`class`
+ * export is still in its TDZ (reading it throws a ReferenceError, as in Node).
  */
 import { init, parse } from 'es-module-lexer';
 import { exportNames, importSpecifier } from '../importSpecifier.js';
@@ -27,6 +30,13 @@ import { scanReferences } from './esmReferences.js';
 export const esmReady: Promise<void> = init;
 
 export const ESM_MARK = Symbol.for('bfwc.esm');
+
+/**
+ * Emitted after a module's imports have evaluated: an import still in top-level await holds the body.
+ * The loader runs the body as a generator (`yield`), or as an async function when the module has its
+ * own top-level await (`await`), so there is one scope and one run either way.
+ */
+export const WAIT_FOR_IMPORTS = 'if (__bfwc_pending()) yield __bfwc_ready();';
 
 interface Edit {
   start: number;
@@ -136,6 +146,8 @@ export function esmToCjs(source: string): string {
   const removedKeywords = new Set<number>();
   const reexportStarts = new Set<number>();
   let counter = 0;
+  /** Statements hoisted to the module's entry, in import order (ESM evaluates every import before the body). */
+  const loads: string[] = [];
   const call = (spec: string) => `__bfwc_import(${JSON.stringify(spec)})`;
   /** Imported local name → the expression that reads it from its exporter now. */
   const liveReads = new Map<string, string>();
@@ -158,36 +170,48 @@ export function esmToCjs(source: string): string {
 
     if (statement.startsWith('export')) {
       reexportStarts.add(imp.ss);
+      let star = '';
       const nsMatch = /^export\s*\*\s*as\s+("[^"]*"|'[^']*'|[^\s]+)/.exec(statement);
-      if (nsMatch) getters.set(nsMatch[1]!.replace(/^["']|["']$/g, ''), ns);
-      else if (/^export\s*\*/.test(statement)) edits.push({ start: imp.ss, end: imp.se, text: `${load} __bfwc_star(__bfwc_exports, ${ns});` });
-      else for (const [imported, exported] of parseList(/\{([^}]*)\}/.exec(statement)?.[1] ?? '')) getters.set(exported, access(ns, imported));
-      if (!edits.some((e) => e.start === imp.ss)) edits.push({ start: imp.ss, end: imp.se, text: load });
+      // Re-exports read the exporter lazily (`__bfwc_import` answers from the cache), so a cycle member
+      // that reads one while this module is still evaluating its imports sees it, not a TDZ error.
+      if (nsMatch) getters.set(nsMatch[1]!.replace(/^["']|["']$/g, ''), call(specifier));
+      else if (/^export\s*\*/.test(statement)) star = ` __bfwc_star(__bfwc_exports, ${ns});`;
+      else for (const [imported, exported] of parseList(/\{([^}]*)\}/.exec(statement)?.[1] ?? '')) getters.set(exported, access(call(specifier), imported));
+      // `export *` binds as soon as its source loads, so a module it cycles with sees the names.
+      loads.push(load + star);
+      edits.push({ start: imp.ss, end: imp.se, text: '' });
       continue;
     }
 
     const clause = /^import\s*([\s\S]*?)\s*from\s*["']/.exec(statement)?.[1];
     if (clause === undefined) {
-      edits.push({ start: imp.ss, end: imp.se, text: `${call(specifier)};` });
+      loads.push(`${call(specifier)};`);
+      edits.push({ start: imp.ss, end: imp.se, text: '' });
       continue;
     }
-    const parts: string[] = [load];
+    loads.push(load);
+    const parts: string[] = [];
+    let bindings = 0;
     const braces = /\{([\s\S]*)\}/.exec(clause);
     const outside = clause.replace(/\{[\s\S]*\}/, '').split(',').map((s) => s.trim()).filter(Boolean);
     for (const item of outside) {
       const star = /^\*\s*as\s+(\S+)$/.exec(item);
-      if (star) parts.push(`const ${star[1]} = ${ns};`);
+      if (star) loads.push(`const ${star[1]} = ${ns};`);
       else {
         parts.push(`const ${item} = __bfwc_get(${ns}, "default");`);
+        bindings++;
         liveReads.set(item, liveRead(ns, 'default'));
       }
     }
     if (braces) {
       for (const [imported, local] of parseList(braces[1]!)) {
         parts.push(`const ${local} = __bfwc_get(${ns}, ${JSON.stringify(imported)});`);
+        bindings++;
         liveReads.set(local, liveRead(ns, imported));
       }
     }
+    // The snapshots tolerate a cyclic binding still in its TDZ; every later read does not.
+    if (bindings) parts.unshift('__bfwc_snap(true);'), parts.push('__bfwc_snap(false);');
     edits.push({ start: imp.ss, end: imp.se, text: parts.join(' ') });
   }
 
@@ -243,5 +267,5 @@ export function esmToCjs(source: string): string {
   for (const edit of edits) code = code.slice(0, edit.start) + edit.text + code.slice(edit.end);
   const getterList = [...getters].map(([name, expr]) => `${JSON.stringify(name)}: () => ${expr}`).join(', ');
   // One line, so stack-trace line numbers stay aligned with the source.
-  return `"use strict";__bfwc_esm(__bfwc_exports, { ${getterList} });${code}`;
+  return `"use strict";__bfwc_esm(__bfwc_exports, { ${getterList} });${loads.join(' ')} ${WAIT_FOR_IMPORTS}${code}`;
 }

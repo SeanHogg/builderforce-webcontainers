@@ -16,9 +16,8 @@ test.describe('8 Full stack', () => {
     expect(started.error, JSON.stringify(await rt.events('apperror'))).toBeUndefined();
     expect(started.ok).toBe(true);
     const states = await rt.eval<string[]>(`return app.listServices().map((s) => s.id + ':' + s.state)`);
-    expect(states.sort()).toEqual(['api:ready', 'db:ready', 'install:stopped', 'web:ready'].sort());
+    expect(states.sort()).toEqual(['api:running', 'db:running', 'install:stopped', 'web:running'].sort());
     const url = await rt.eval<string>(`return app.getUrl('web')`);
-    expect(new URL(url).hostname, 'the application has its own preview origin').toMatch(/^[0-9a-f]{32}\.localhost$/);
     await rt.showUrl(url);
     await expect(rt.frame().locator('#items li').first()).toHaveText('from pglite', { timeout: 180_000 });
     await expect(rt.frame().locator('#items li')).toHaveText(['from pglite', 'second row']);

@@ -59,7 +59,8 @@ export function createCdnModuleCache(options: CdnModuleCacheOptions): CdnModuleC
       const hit = await cache?.match(request.url, { ignoreVary: true }).catch(() => undefined);
       if (hit) return hit;
       const response = await network(request);
-      if (cache && response.status === 200) await cache.put(request.url, response.clone()).catch(() => undefined); // quota errors just skip caching
+      // `no-store` (the package proxy's answer for a degraded build) is never kept, whatever the URL looks like.
+      if (cache && response.status === 200 && !/no-store/i.test(response.headers.get('cache-control') ?? '')) await cache.put(request.url, response.clone()).catch(() => undefined); // quota errors just skip caching
       return response;
     },
   };

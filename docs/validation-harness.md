@@ -34,7 +34,7 @@ preview.builderforce.ai.
 | `iso.localhost:P` | **isolated host**: `COOP: same-origin` + `COEP: require-corp`, same-origin mode (so `SharedArrayBuffer`/`Atomics.wait` work) |
 | `127.0.0.1:P` | the shared relay origin (`relay.html`, `sw.js`, process Workers, with the package's own `previewHeaders`) |
 | `<32 hex>.localhost:P` | one origin per application (`previewOrigin`) |
-| `strict.localhost:P` | a relay origin serving `sw.js` with the package's CSP **unmodified** (see Known deviation) |
+| `strict.localhost:P` | a relay origin serving `sw.js` with the package's CSP **unmodified** |
 | `pkg.localhost:P` | TLS front for the real `bfwc-package-proxy` CLI (spawned by the harness) |
 | `blocked.localhost:P` | a "third party" the preview CSP must refuse; counts the requests it receives |
 
@@ -66,11 +66,8 @@ Pyodide, php-wasm) is used.
 * A skip always carries its reason (`test.skip(cond, reason)`); the reporter turns a reason-less skip into a failure.
 * Specs assert observable behaviour (rendered text, computed style, bytes, status codes, requests that did or did not leave), not "does not throw".
 
-## Known deviation: the service worker's CSP
+## The service worker's CSP
 
-The package serves `sw.js` with `Content-Security-Policy: default-src 'none'; connect-src 'self'`
-(`previewHeaders.serviceWorkerCsp`). The worker's CDN module cache (`createCdnModuleCache`) `fetch()`es immutable package
-URLs from `esm.sh`, which that `connect-src` forbids, so with the headers as shipped no package module loads in a preview.
-Every harness origin except `strict.localhost` therefore serves the same CSP with the worker's CDN origins added, so the
-rest of the matrix can run; the case "the shipped sw.js CSP can still load an immutable CDN module" runs against
-`strict.localhost` and reports the truth.
+The package serves `sw.js` with `connect-src 'self'` plus the egress its own script URL carries (`previewHeaders.serviceWorker(egress)`,
+the same list the preview CSP is built from), so the worker's CDN module cache can `fetch()` `esm.sh`. Every harness origin serves
+the shipped header; `strict.localhost` keeps its own case as the regression check.

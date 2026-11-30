@@ -45,7 +45,7 @@ describe('syncSpawn slot protocol', () => {
 
   it('a host that never answers is reported as ETIMEDOUT after the grace period', () => {
     const waits: unknown[] = [];
-    const atomics = { ...Atomics, wait: (_a: Int32Array, _i: number, _v: number, timeout?: number) => (waits.push(timeout), 'timed-out' as const) };
+    const atomics = { ...Atomics, wait: ((_a: Int32Array, _i: number, _v: number, timeout?: number) => (waits.push(timeout), 'timed-out' as const)) as typeof Atomics.wait };
     const outcome = awaitSlot(slotFor(request()), atomics, request({ timeout: 100 }));
     expect(outcome.error?.code).toBe('ETIMEDOUT');
     expect(waits[0]).toBeGreaterThan(100);

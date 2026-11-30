@@ -278,6 +278,7 @@ describe('createLocalLauncher: runtime files and their headers', () => {
     const host = `${KEY}.localhost:${port}`;
     const ok = await get(port, host, '/__bfwc/sw.js?mode=relay&egress=https%3A%2F%2Fesm.sh', { 'Service-Worker': 'script' });
     expect(ok.status).toBe(200);
+    // egress alone (no `cdn=`) gives the worker no origin to fetch: its CSP is the original one.
     expect(ok.headers['content-security-policy']).toBe("default-src 'none'; connect-src 'self'");
     expect(ok.headers['cache-control']).toBe('no-cache');
     // `csp` (preview code re-registering sw.js to make its own CSP report-only), any unknown key and any repeated key are refused too.
@@ -286,6 +287,24 @@ describe('createLocalLauncher: runtime files and their headers', () => {
       expect(refused.status, query).toBe(403);
       expect(refused.headers['content-security-policy']).toContain(`frame-ancestors https://localhost:${port}`);
     }
+  });
+
+  it('regression: sw.js gets the egress CSP only after the gate admitted that egress; a refusal carries none of it', async () => {
+    const { port } = await launch({ 'builderforce.json': NODE_MANIFEST });
+    const host = `${KEY}.localhost:${port}`;
+    const forged = await get(port, host, '/__bfwc/sw.js?mode=relay&egress=https%3A%2F%2Fevil.example', { 'Service-Worker': 'script' });
+    expect(forged.status).toBe(403);
+    expect(forged.headers['content-security-policy']).not.toContain('evil.example');
+    // a repeated key is read as carrying nothing by the gate, so it is refused before any CSP is built from it
+    const repeated = await get(port, host, '/__bfwc/sw.js?mode=relay&egress=https%3A%2F%2Fesm.sh&egress=https%3A%2F%2Fevil.example', { 'Service-Worker': 'script' });
+    expect(repeated.status).toBe(403);
+    expect(repeated.headers['content-security-policy']).not.toContain('evil.example');
+    // `cdn` is held to the same list as `egress`
+    const cdnForged = await get(port, host, '/__bfwc/sw.js?mode=relay&cdn=https%3A%2F%2Fevil.example', { 'Service-Worker': 'script' });
+    expect(cdnForged.status).toBe(403);
+    const admitted = await get(port, host, '/__bfwc/sw.js?mode=relay&egress=https%3A%2F%2FESM.sh&cdn=https%3A%2F%2Fesm.sh', { 'Service-Worker': 'script' });
+    expect(admitted.status).toBe(200);
+    expect(admitted.headers['content-security-policy']).toBe("default-src 'none'; connect-src 'self' https://esm.sh");
   });
 
   it('process Workers get the most restrictive policy and can never be registered as a service worker', async () => {

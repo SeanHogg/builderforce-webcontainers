@@ -20,7 +20,7 @@ The code is written and unit-tested in source. It has not yet been reviewed or r
 - **9 Offline package cache.** CDN responses are cached in Cache Storage by resolved version (`cdnModuleCache.ts`), so a reload makes no network requests.
 - **10 Self-hosted package proxy.** `packageProxy/server` and the `bfwc-package-proxy` CLI serve npm packages, transformed to ESM, from your own infrastructure.
 - **11 WebSocket clients in Node programs.** The `ws` client, the global `WebSocket` and `http.request` with `Upgrade` can all dial servers inside the runtime. The relay is `node/connectionRelay.ts`.
-- **12 ES module live bindings.** Import cycles behave as in Node (`tests/node/esmLiveBindings.test.ts`).
+- **12 ES module live bindings.** Import cycles behave as in Node: each module evaluates once, a hoisted `function` export is callable by the other module before the exporter's body runs, and a `let`/`const`/`class` export read early throws a ReferenceError `export … from` re-exports resolve inside a cycle, and a module waiting on an import in top-level await runs once in one scope. One narrow case differs from Node: `import { a } from 'm'; export { a }` is not yet readable by a cycle member that runs while the module is still evaluating an earlier import of its own. (`tests/node/esmLiveBindings.test.ts`, `tests/node/esmCycles.test.ts`).
 - **13 Synchronous child processes.** `execSync`, `execFileSync` and `spawnSync` work when the host page is already cross-origin isolated (`node/childRelay.ts`). Isolation is never required, and without it they throw as before.
 - **14 Install scripts and native addons.**
   - Install scripts are opt-in: `npm install --no-ignore-scripts`, or `installPackages({ scripts: 'run' })` with an optional package allowlist.

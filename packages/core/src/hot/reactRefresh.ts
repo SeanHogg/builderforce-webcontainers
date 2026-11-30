@@ -22,6 +22,17 @@ import type { ModuleFacts } from './moduleGraph.js';
  */
 export const REFRESH_GLOBAL = '__bfwc_refresh';
 
+/**
+ * The `react-refresh` version the preview loads when the project does not declare the package: exact, so
+ * the runtime's URL names an immutable build (a bare `react-refresh` would resolve to `latest` and never be cached).
+ */
+export const REACT_REFRESH_VERSION = '0.14.2';
+
+/** The CDN pins that give `react-refresh` an exact version: none when the project declares it (its own range wins). */
+export function refreshRuntimePins(dependencies: Readonly<Record<string, string>>): Record<string, string> {
+  return 'react-refresh' in dependencies ? {} : { 'react-refresh': REACT_REFRESH_VERSION };
+}
+
 /** React with a DOM renderer and the automatic or classic React JSX runtime. */
 export function usesReactRefresh(config: ProjectConfig): boolean {
   return 'react-dom' in config.dependencies && config.jsx.importSource === 'react';

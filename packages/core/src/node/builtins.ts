@@ -107,7 +107,7 @@ export function createBuiltins(deps: BuiltinDeps) {
     'timers/promises': (get) => get('timers').promises,
     tty: () => createTtyModule(!!deps.io.terminal),
     url: (get) => createUrlModule(get('querystring'), (path) => get('path').resolve(path)),
-    util: () => createUtilModule(env, (message) => proc.stderr.write(message + '\n')),
+    util: () => createUtilModule(env, (message) => proc.stderr.write(message + '\n'), () => (proc.argv as string[]).slice(2), (line) => void proc.stdout.write(line)),
     'util/types': () => utilTypes,
     vm: () => createVmModule(),
     wasi: (get) => createWasiModule({ fs: get('fs'), stdout: (bytes) => void proc.stdout.write(bytes), stderr: (bytes) => void proc.stderr.write(bytes), exit: (code) => proc.exit(code) }),

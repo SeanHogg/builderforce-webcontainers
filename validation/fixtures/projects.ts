@@ -120,10 +120,11 @@ export function svelteKit(): Tree {
   };
 }
 
-/** Next.js (dev server on its wasm SWC). */
-export function nextApp(): Tree {
+/** Next.js (dev server on its wasm SWC), at an exact version of the 14 or 15 line. */
+export function nextApp(major: 14 | 15 = 14): Tree {
+  const deps = major === 14 ? { next: '14.2.21', react: '18.3.1', 'react-dom': '18.3.1' } : { next: '15.1.3', react: '19.0.0', 'react-dom': '19.0.0' };
   return {
-    'package.json': json({ name: 'next-app', scripts: { dev: 'next dev' }, dependencies: { next: '15.1.3', react: '19.0.0', 'react-dom': '19.0.0' } }),
+    'package.json': json({ name: 'next-app', scripts: { dev: 'next dev' }, dependencies: deps }),
     'app/layout.js': `export default function Layout({ children }) { return <html><body>{children}</body></html>; }\n`,
     'app/page.js': `export default function Page() { return <h1 id="next">Hello from next</h1>; }\n`,
   };

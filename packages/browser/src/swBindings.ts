@@ -65,20 +65,7 @@ export interface AttachClient {
  */
 export type AttachMode = 'relay' | 'same-origin';
 
-/**
- * Whether a query names any key more than once (`?egress=a&egress=b`). The host
- * writes each key once, so a repeat is a forged or mangled URL: `URLSearchParams.get`
- * reads the first value while a server gate may read the last, so the two could
- * check different values. Worker URLs with a repeat are read as malformed.
- */
-export function repeatsAKey(params: URLSearchParams): boolean {
-  const seen = new Set<string>();
-  for (const key of params.keys()) {
-    if (seen.has(key)) return true;
-    seen.add(key);
-  }
-  return false;
-}
+export { repeatsAKey } from './previewCsp.js';
 
 /**
  * The `mode` a worker script URL carries (`sw.js?mode=relay`). A URL that names

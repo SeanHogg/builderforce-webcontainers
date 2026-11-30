@@ -17,7 +17,7 @@
  * lease is refused with `DatabaseCoordinationError` rather than risked.
  */
 import { newTabId } from '../database/databaseTabs.js';
-import { lazyIdbStore } from './idb.js';
+import { lazyIdbStore } from '@seanhogg/builderforce-memory/idb';
 
 export interface LockManagerLike {
   request(name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: unknown) => Promise<void> | void): Promise<unknown>;

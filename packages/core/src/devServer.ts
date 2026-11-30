@@ -1,10 +1,10 @@
 import type { FsChange, VirtualFileSystem } from './vfs.js';
 import type { Transformer } from './transformer.js';
 import type { PackageCdn, PackageCdnFactory } from './packageCdn.js';
-import { esmShCdnFactory } from './packageCdn.js';
+import { esmShCdnFactory, withPinnedDependencies } from './packageCdn.js';
 import { componentKindFor, noComponentCompilers, type ComponentCompilers } from './components.js';
 import { resolveStaticFile } from './staticDirs.js';
-import { isConfigFile, readProjectConfig, type ProjectConfig } from './projectConfig.js';
+import { isConfigFile, readProjectConfig, readRuntimeDependencyNames, type ProjectConfig } from './projectConfig.js';
 import { detectProject, type ProjectProfile } from './detectProject.js';
 import { compileScript, isScriptPath, moduleUrl, type ImportQuery } from './compileScript.js';
 import { compileComponent } from './compileComponent.js';
@@ -22,7 +22,7 @@ import { isStylesheet } from './styles/languages.js';
 import { packageStyleSpecifier } from './styles/packageStyles.js';
 import { ModuleGraph } from './hot/moduleGraph.js';
 import { planUpdate } from './hot/planUpdate.js';
-import { componentNames, hookSignature, refreshFacts, refreshFooter, usesReactRefresh } from './hot/reactRefresh.js';
+import { componentNames, hookSignature, refreshFacts, refreshFooter, refreshRuntimePins, usesReactRefresh } from './hot/reactRefresh.js';
 import type { PreviewUpdate } from './hot/client.js';
 
 export interface ServedFile {
@@ -320,9 +320,17 @@ export class DevServer {
     return reply(200, 'text/html; charset=utf-8', transformHtml(html, { base, entry: profile.entry, attribution, scripts: this.previewScripts, refreshRuntime, nonce: this.options.previewNonce, forwardConsoleErrors: forwardsConsoleErrors(profile) }));
   }
 
+  /** The declared packages the app runs (package.json `dependencies`, plus the framework pin groups' members), not its tooling. */
+  private runtimeRoots(dependencies: Record<string, string>): string[] {
+    const runtime = new Set(readRuntimeDependencyNames(this.fs));
+    return Object.keys(dependencies).filter((name) => runtime.has(name));
+  }
+
   private packageCdn(): Promise<PackageCdn> {
     const config = this.projectConfig();
-    return (this.cdn ??= Promise.resolve((this.options.cdn ?? esmShCdnFactory)(config.dependencies, { dev: true })));
+    // One CDN per project, built once: with Fast Refresh, `react-refresh` is pinned to an exact version on it (its own range when the project declares one), so the runtime's URL is immutable and cacheable.
+    const factory = withPinnedDependencies(this.options.cdn ?? esmShCdnFactory, this.refreshEnabled() ? refreshRuntimePins(config.dependencies) : {});
+    return (this.cdn ??= Promise.resolve(factory(config.dependencies, { dev: true, roots: this.runtimeRoots(config.dependencies) })));
   }
 
   /** The compile context for one response; `dependencies` collects the local files it reads. */

@@ -34,6 +34,20 @@ export const MAX_EGRESS = 64;
 /** Whether `entry` is an egress source the host may declare (see {@link egressSources}). */
 export const isEgressSource = (entry: unknown): entry is string => typeof entry === 'string' && EGRESS_SOURCE.test(entry);
 
+/**
+ * Whether a query names any key more than once (`?egress=a&egress=b`). The host writes each key once, so a repeat is a
+ * forged or mangled URL: `URLSearchParams.get` reads the first value while a server gate may read the last, so the two could
+ * check different values. Worker URLs with a repeat are read as malformed.
+ */
+export function repeatsAKey(params: URLSearchParams): boolean {
+  const seen = new Set<string>();
+  for (const key of params.keys()) {
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
 /** A host (`name[:port]`) the policy may name for the preview's own WebSockets. */
 const HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/i;
 

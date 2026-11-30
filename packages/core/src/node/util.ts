@@ -4,6 +4,8 @@
  * `isDeepStrictEqual`.
  */
 import { format, inspect } from './inspect.js';
+import { aborted, createLog, extend, getSystemErrorMap, getSystemErrorName, moreTypes, transferableAbortController, transferableAbortSignal } from './utilExtras.js';
+import { parseArgs, type ParseArgsConfig } from './utilParseArgs.js';
 
 export const promisifyCustom = Symbol.for('nodejs.util.promisify.custom');
 
@@ -87,10 +89,24 @@ export const types = {
   isProxy: () => false,
   isExternal: () => false,
   isModuleNamespaceObject: (v: unknown) => tag(v) === 'Module',
+  ...moreTypes,
 };
 
-export function createUtilModule(env: () => Record<string, string | undefined>, warn: (message: string) => void): Record<string, unknown> {
+export function createUtilModule(
+  env: () => Record<string, string | undefined>,
+  warn: (message: string) => void,
+  /** The process's `argv.slice(2)`: what `parseArgs` reads when given no `args`. */
+  argv: () => string[] = () => [],
+  /** Where `util.log` writes (stdout). */
+  out: (line: string) => void = warn,
+): Record<string, unknown> {
   const warned = new Set<string>();
+  const debuglog = (section: string) => {
+    const enabled = new RegExp(`\\b${section}\\b`, 'i').test(env().NODE_DEBUG ?? '');
+    const log = (...args: unknown[]) => enabled && warn(`${section.toUpperCase()}: ${format(...args)}`);
+    log.enabled = enabled;
+    return log;
+  };
   return {
     format,
     formatWithOptions: (_options: unknown, ...args: unknown[]) => format(...args),
@@ -113,12 +129,16 @@ export function createUtilModule(env: () => Record<string, string | undefined>, 
         return fn.apply(this, args);
       } as T;
     },
-    debuglog(section: string) {
-      const enabled = new RegExp(`\\b${section}\\b`, 'i').test(env().NODE_DEBUG ?? '');
-      const log = (...args: unknown[]) => enabled && warn(`${section.toUpperCase()}: ${format(...args)}`);
-      log.enabled = enabled;
-      return log;
-    },
+    debuglog,
+    debug: debuglog,
+    log: createLog(out, format),
+    parseArgs: (config?: ParseArgsConfig) => parseArgs(config, argv),
+    getSystemErrorName,
+    getSystemErrorMap,
+    aborted,
+    transferableAbortSignal,
+    transferableAbortController,
+    _extend: extend,
     isDeepStrictEqual: (a: unknown, b: unknown) => isDeepStrictEqual(a, b),
     types,
     TextEncoder,

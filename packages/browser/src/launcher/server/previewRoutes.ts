@@ -17,7 +17,7 @@ import type { LauncherHosts } from './hosts.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
 import type { LauncherAssets } from './launcherAssets.js';
 import {
-  PREVIEW_WORKER_SCRIPTS, previewDocumentHeaders, probeHeaders, relayHeaders, serviceWorkerAllowed, serviceWorkerHeaders, workerScriptHeaders, type PreviewScript,
+  PREVIEW_WORKER_SCRIPTS, previewDocumentHeaders, serviceWorkerConfigOf, probeHeaders, relayHeaders, serviceWorkerAllowed, serviceWorkerHeaders, workerScriptHeaders, type PreviewScript,
 } from './previewHeaders.js';
 import { isPreviewRoot, mintPreviewTicket, previewBootstrapHeaders, previewBootstrapHtml } from './previewPage.js';
 
@@ -91,7 +91,7 @@ export async function servePreviewOrigin(req: IncomingMessage, res: ServerRespon
     if (script === 'relay.html') return send(req, res, 200, relayHeaders(frameAncestors), context.assets.relayHtml);
     if (script === 'sw.js') {
       if (!serviceWorkerAllowed(url, context.egress?.())) return refused();
-      return send(req, res, 200, serviceWorkerHeaders(), context.assets.scripts['sw.js']);
+      return send(req, res, 200, serviceWorkerHeaders(serviceWorkerConfigOf(url.href).cdn), context.assets.scripts['sw.js']);
     }
     const ownPaths = script === 'dotnet-worker.js' && context.dotnetDir ? dotnetSources(host, context.hosts) : [];
     return send(req, res, 200, workerScriptHeaders(ownPaths), context.assets.scripts[script]);

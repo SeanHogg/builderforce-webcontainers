@@ -4,6 +4,7 @@ import {
   RegistryClient,
   VirtualFileSystem,
   chooseVersion,
+  dependencyRanges,
   isRegistryRange,
   packageToEsm,
   semver,
@@ -14,10 +15,11 @@ import {
   type PackageCache,
   type PackageManifest,
 } from '@seanhogg/builderforce-webcontainers-core';
+import { canonicalPins, reexportModule, samePins } from './canonicalPins.js';
 import { moduleQuery, parseRoute, type ProxyRoute } from './route.js';
 
 /** Bumped when the transform changes what a package turns into, so cached modules are rebuilt. */
-export const TRANSFORM_VERSION = 'v1';
+export const TRANSFORM_VERSION = 'v2';
 
 export interface PackageProxyOptions {
   /** How the proxy reaches the npm registry. Injected (tests pass a fake registry); default: the global `fetch`. */
@@ -80,7 +82,7 @@ export function createPackageProxy(options: PackageProxyOptions): PackageProxy {
 
   /** The exact version each dependency of `manifest` imports as, pins first. */
   async function dependencyVersions(client: RegistryClient, manifest: PackageManifest, pins: Readonly<Record<string, string>>): Promise<Record<string, string>> {
-    const ranges = { ...manifest.optionalDependencies, ...manifest.peerDependencies, ...manifest.dependencies };
+    const ranges = dependencyRanges(manifest);
     const versions: Record<string, string> = {};
     await Promise.all(
       Object.entries(ranges)
@@ -108,13 +110,16 @@ export function createPackageProxy(options: PackageProxyOptions): PackageProxy {
       subpath: route.subpath,
       dev: route.dev,
       bundler: options.bundler,
+      warn: (message) => options.onError?.(new Error(message), `building ${route.name}@${manifest.version}`),
       importUrl: (name, subpath) => `${basePath}/${name}${versions[name] ? `@${versions[name]}` : ''}${subpath}${query}`,
       isBuiltin: (name) => builtinModules.includes(name),
     });
   }
 
   /** The transformed module, from the cache when it was built before; concurrent requests for it share one build. */
-  function moduleSource(client: RegistryClient, route: Extract<ProxyRoute, { kind: 'module' }>, version: string, manifest: PackageManifest): Promise<string> {
+  function moduleSource(client: RegistryClient, route: Extract<ProxyRoute, { kind: 'module' }>, version: string, manifest: PackageManifest, cacheable = true): Promise<string> {
+    // Not cacheable (a degraded build: see `canonicalPins`): built fresh, never read from or written to the cache.
+    if (!cacheable) return buildModule(client, route, manifest);
     const key = `esm:${TRANSFORM_VERSION}:${route.name}@${version}${route.subpath}${moduleQuery(route.dev, route.pins)}`;
     let pending = inflight.get(key);
     if (!pending) {
@@ -152,8 +157,18 @@ export function createPackageProxy(options: PackageProxyOptions): PackageProxy {
           const location = `${basePath}/${route.name}@${version}${route.subpath}${moduleQuery(route.dev, route.pins)}`;
           return reply(302, { Location: location, 'Cache-Control': MOVING });
         }
-        const source = await moduleSource(client, route, version, manifest);
-        return reply(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': IMMUTABLE }, source);
+        // Pins beyond the ones this package links to only fork its URL, and so its instance: serve the canonical module under them.
+        // When a pin's manifest could not be read the link set is unknown, so the build is served exactly as asked.
+        const canonical = Object.keys(route.pins).length > 0 ? await canonicalPins(client, route.name, manifest, route.pins, options.onError) : undefined;
+        if (canonical?.complete && !samePins(canonical.pins, route.pins)) {
+          const source = await moduleSource(client, { ...route, pins: canonical.pins }, version, manifest);
+          const url = `${basePath}/${route.name}@${version}${route.subpath}${moduleQuery(route.dev, canonical.pins)}`;
+          return reply(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': IMMUTABLE }, await reexportModule(url, source));
+        }
+        // A pin's manifest could not be read: the answer may differ once it can, so it is never cached (here or by the browser).
+        const complete = canonical === undefined || canonical.complete;
+        const source = await moduleSource(client, route, version, manifest, complete);
+        return reply(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': complete ? IMMUTABLE : 'no-store' }, source);
       } catch (error) {
         options.onError?.(error, `${route.kind} ${route.name}@${route.spec}`);
         if (error instanceof PackageEsmError) return failure(error.code === 'unresolved' ? 404 : 501, error.message);

@@ -14,6 +14,11 @@ export interface TransformRequest {
   jsx: { runtime: 'automatic' | 'classic'; importSource: string };
   /** The project's TypeScript options, with any per-module override applied. */
   typescript?: TypeScriptOptions;
+  /**
+   * Fold the `define`d constants and drop the code they make dead (`if ("development" === "production") …`), and write no
+   * source map: for a pass whose output is read as code by something else (the CommonJS wrapper scanning for `require`s).
+   */
+  deadCode?: boolean;
 }
 
 /**
@@ -88,7 +93,8 @@ export interface EsbuildLike {
       define: Record<string, string>;
       jsx: 'automatic' | 'transform';
       jsxImportSource?: string;
-      sourcemap: 'inline';
+      sourcemap: 'inline' | false;
+      minifySyntax?: boolean;
     } & EsbuildTypeScriptOptions,
   ): Promise<{ code: string }>;
 }
@@ -105,7 +111,8 @@ export function createEsbuildTransformer(esbuild: EsbuildLike): Transformer {
         define: request.define,
         jsx: request.jsx.runtime === 'automatic' ? 'automatic' : 'transform',
         ...(request.jsx.runtime === 'automatic' ? { jsxImportSource: request.jsx.importSource } : {}),
-        sourcemap: 'inline',
+        sourcemap: request.deadCode ? false : 'inline',
+        ...(request.deadCode ? { minifySyntax: true } : {}),
         ...esbuildTypeScriptOptions(request.typescript),
       });
     },

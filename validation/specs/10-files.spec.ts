@@ -18,7 +18,7 @@ test.describe('10 Files', () => {
       b.importZip(full);
       const c = await bf.web.startPreviewRuntime({ id: 'c', relayUrl: bf.cfg.relayUrl, node: { workerUrl: `${location.origin}/__bfwc/process-worker.js` } });
       c.importZip(slim);
-      const read = (rt: any, path: string) => (rt.fs.exists?.(path) === false || !rt.fs.isFile(path) ? null : new TextDecoder().decode(rt.fs.readFile(path)));
+      const read = (rt: any, path: string) => (rt.fs.isFile(path) ? rt.fs.readText(path) : null);
       return {
         a: a.fs.list().sort(),
         b: b.fs.list().sort(),

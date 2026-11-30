@@ -93,8 +93,8 @@ test.describe('5 Node', () => {
     await rt.start('node', ['server.js']);
     await rt.showUrl(await rt.serverUrl(3000));
     await expect(rt.frame().locator('#out')).toHaveText(/cookie=.*sid=abc123.*theme=dark.*\|.*sid=abc123/);
-    const jar = await rt.eval<string>('return JSON.stringify([...(rt.cookies.entries?.() ?? [])]).slice(0, 400)');
-    expect(jar).toContain('sid');
+    const jar = await rt.eval<{ name: string; value: string }[]>('return rt.cookies.jar(3000).list().map((c) => ({ name: c.name, value: c.value }))');
+    expect(jar).toEqual(expect.arrayContaining([{ name: 'sid', value: 'abc123' }, { name: 'theme', value: 'dark' }]));
   });
 
   test('child_process.fork and worker_threads exchange messages', async ({ rt }) => {

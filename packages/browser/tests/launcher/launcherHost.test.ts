@@ -82,7 +82,8 @@ describe('ingress proxy (manifest ingress.proxies)', () => {
     const service = await upstream();
     const { port } = await launch({ 'builderforce.json': manifestWith({ ingress: { proxies: [{ path: '/api', target: service.url }] } }) });
     const host = `${KEY}.localhost:${port}`;
-    for (const headers of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, {}, { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://evil.example' }]) {
+    const foreignCalls: Record<string, string>[] = [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, {}, { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://evil.example' }];
+    for (const headers of foreignCalls) {
       expect((await get(port, host, '/api/x', headers)).status, JSON.stringify(headers)).toBe(403);
     }
     expect(service.seen).toHaveLength(0);

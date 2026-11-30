@@ -101,6 +101,11 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+/** The names in package.json's `dependencies` (what the app runs, not its tooling): where transitive CDN pinning starts. */
+export function readRuntimeDependencyNames(fs: VirtualFileSystem): string[] {
+  return Object.keys(asRecord((readJson(fs, '/package.json') ?? {}).dependencies));
+}
+
 /** package.json dependencies + devDependencies, name → range (comments tolerated; `{}` when unreadable). */
 export function readDependencies(fs: VirtualFileSystem): Record<string, string> {
   const pkg = readJson(fs, '/package.json') ?? {};

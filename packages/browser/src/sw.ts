@@ -147,8 +147,11 @@ async function serve(event: FetchEventLike, target: PreviewTarget): Promise<Resp
   return new Response(NULL_BODY.has(r.status) ? null : r.body, { status: r.status, headers: stampPreviewResponse(r.headers, stamp) });
 }
 
-/** Immutable package-CDN modules (exact-version URLs on the CDN origins the egress names) are served from Cache Storage on a reload. */
-const cdnModules = createCdnModuleCache({ origins: config.egress });
+/**
+ * Immutable package-CDN modules (exact-version URLs on the package CDN's own origins, `config.cdn`) are served from Cache Storage on a
+ * reload. Not the rest of the egress: an app's own APIs (`previewEgress`) are never kept.
+ */
+const cdnModules = createCdnModuleCache({ origins: config.cdn ?? [] });
 
 worker.addEventListener('fetch', (event) => {
   const { request } = event;

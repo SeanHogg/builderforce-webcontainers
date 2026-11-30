@@ -82,7 +82,7 @@ describe('host-side manifest fields', () => {
   it('the published schema describes every new field', () => {
     const properties = APP_MANIFEST_SCHEMA_V1.properties as Record<string, unknown>;
     for (const key of ['setup', 'startPage', 'egress', 'cdnPins', 'ingress']) expect(properties[key], key).toBeDefined();
-    const ingress = (APP_MANIFEST_SCHEMA_V1.$defs as Record<string, { properties: Record<string, unknown> }>).ingress!;
+    const ingress = (APP_MANIFEST_SCHEMA_V1.$defs as unknown as Record<string, { properties: Record<string, unknown> }>).ingress!;
     expect(Object.keys(ingress.properties)).toEqual(['routes', 'proxies']);
   });
 });

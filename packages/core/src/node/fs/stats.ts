@@ -4,7 +4,7 @@
  * `Dirent` and `fs.constants`.
  */
 
-const ERRNO: Record<string, [number, string]> = {
+export const ERRNO: Record<string, [number, string]> = {
   ENOENT: [-2, 'no such file or directory'],
   EEXIST: [-17, 'file already exists'],
   EISDIR: [-21, 'illegal operation on a directory'],
@@ -15,6 +15,8 @@ const ERRNO: Record<string, [number, string]> = {
   EPERM: [-1, 'operation not permitted'],
   EACCES: [-13, 'permission denied'],
   ENOSYS: [-38, 'function not implemented'],
+  ENOBUFS: [-105, 'no buffer space available'],
+  ETIMEDOUT: [-110, 'connection timed out'],
 };
 
 export interface FsError extends Error {

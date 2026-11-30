@@ -1,10 +1,10 @@
-import { expect, origins, test } from '../lib/harness';
+import { expect, hitsOf, origins, test } from '../lib/harness';
 import { staticSite } from '../fixtures/projects';
 
 test.describe.configure({ mode: 'parallel' });
 
 test.describe('9 Security Shield', () => {
-  test('the preview CSP blocks an unlisted origin and reports it through onCspViolation', async ({ rt, request }) => {
+  test('the preview CSP blocks an unlisted origin and reports it through onCspViolation', async ({ rt, host }) => {
     const blocked = origins().blocked;
     await rt.mount(
       { ...staticSite(), 'index.html': `<!doctype html><html><body><h1 id="static">csp</h1><img id="pixel" src="${blocked}/pixel.gif"><script>fetch("${blocked}/beacon").catch(() => {});</script></body></html>` },
@@ -15,7 +15,7 @@ test.describe('9 Security Shield', () => {
     expect(violations.find((v) => v.directive === 'img-src')).toMatchObject({ blockedOrigin: blocked, disposition: 'enforce' });
     expect(violations.find((v) => v.directive === 'connect-src')).toMatchObject({ blockedOrigin: blocked });
     // The browser never sent either request: the third party saw nothing.
-    const hits: string[] = await (await request.get(`${blocked}/__hits`)).json();
+    const hits = await hitsOf(host, blocked);
     expect(hits.filter((p) => p === '/pixel.gif' || p === '/beacon')).toEqual([]);
     expect(await rt.frame().locator('#pixel').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(0);
   });

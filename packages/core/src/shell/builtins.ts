@@ -8,6 +8,7 @@ import type { CommandContext, Command } from './context.js';
 import { resolvePath } from './context.js';
 import { cat, cp, ls, mkdir, mv, pwd, rm, touch } from './fileCommands.js';
 import { basename, clear, dirname, echo, env, falseCommand, grep, head, printf, sleep, tail, trueCommand, wc } from './textCommands.js';
+import { sort, uniq } from './sortCommands.js';
 import { bracket, test } from './testCommand.js';
 import { readLine } from './lineReader.js';
 import type { Flow } from './compound.js';
@@ -18,6 +19,8 @@ import { bg, fg } from './jobControl.js';
 export interface BackgroundJob {
   id: number;
   done: Promise<number>;
+  /** The command as written, shown by `jobs`. */
+  command?: string;
 }
 
 /** The slice of the shell a builtin may change. */
@@ -46,7 +49,7 @@ export type Builtin = (ctx: CommandContext, shell: ShellState) => Promise<number
 
 /** Coreutils: plain commands, also spawnable as standalone programs. */
 export const COREUTILS: Record<string, Command> = {
-  ls, cat, mkdir, rm, cp, mv, touch, pwd, echo, printf, head, tail, grep, wc, env, clear, sleep, basename, dirname, test,
+  ls, cat, mkdir, rm, cp, mv, touch, pwd, echo, printf, head, tail, grep, wc, env, clear, sleep, basename, dirname, sort, uniq, test,
   '[': bracket,
   true: trueCommand,
   false: falseCommand,
@@ -61,7 +64,7 @@ const HELP = `bfsh — BuilderForce WebContainers shell
              read, local, shift, return, break, continue, jobs, fg, bg, wait,
              set -o|+o pipefail (on by default), set -- args
   Files:     ls [-la], cat, mkdir [-p], rm [-rf], cp [-r], mv, touch, test / [ … ]
-  Text:      echo, printf, head, tail, grep, wc, env, clear, sleep, basename, dirname
+  Text:      echo, printf, head, tail, grep, wc, env, clear, sleep, basename, dirname, sort, uniq
   Node:      node <file>, npm install|ci|run|start|test, npx <bin>, pnpm, yarn
   Syntax:    'quotes' "\$VARS" a && b || c; a | b > out.txt >> log 2>&1 2> err; FOO=bar cmd; $(cmd); *.js
              if …; then …; elif …; else …; fi   while|until …; do …; done   for x in …; do …; done
@@ -212,7 +215,7 @@ export const BUILTINS: Record<string, Builtin> = {
     return 0;
   },
   async jobs(ctx, shell) {
-    for (const job of shell.jobs.values()) ctx.io.stdout(`[${job.id}]  Running\n`);
+    for (const job of shell.jobs.values()) ctx.io.stdout(`[${job.id}]  Running    ${job.command ?? ''} &\n`);
     return 0;
   },
   async wait(ctx, shell) {

@@ -19,7 +19,7 @@ test.describe('2 Build', () => {
     expect(html).toContain(js[0]!.path);
     expect(html).toMatch(/<link[^>]+rel="stylesheet"[^>]+\.css/);
     const allCss = css.map((f) => f.text).join('\n');
-    expect(allCss).toContain('rgb(1, 2, 3)');
+    expect(allCss.replace(/s/g, '')).toMatch(/h1{background-color:(#010203|rgb(1,2,3))}/);
     expect(allCss, 'CSS Module classes are scoped').not.toMatch(/\.title\s*\{/);
     // The built site runs on its own (packages stay on esm.sh at pinned URLs).
     const built = await host.context().newPage();
@@ -60,7 +60,7 @@ test.describe('2 Build', () => {
     const built = await buildSite(rt, { base: './' });
     const js = built.filter((f) => f.path.endsWith('.js')).map((f) => f.text).join('\n');
     expect(js, 'no raw rune call survives the compiler').not.toMatch(/\$state\(\{/);
-    expect(js).toContain('bump');
+    expect(js, 'the rune module became runtime calls').toMatch(/\.proxy\(\{count:0\}\)/);
     const css = built.filter((f) => f.path.endsWith('.css'));
     expect(css.length, built.map((f) => f.path).join(', ')).toBeGreaterThan(0);
     expect(css.map((f) => f.text).join('\n')).toMatch(/\.head\.svelte-[\w-]+|\.svelte-[\w-]+/);

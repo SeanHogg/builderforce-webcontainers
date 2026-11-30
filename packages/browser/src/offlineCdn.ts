@@ -11,5 +11,5 @@ export const CDN_RESOLUTION_CACHE_NAME = 'bfwc-cdn-resolutions-v1';
  * network requests. `false` is the opt-out: `cdn` as given, ranges and all.
  */
 export function offlineCdnFactory(cdn: PackageCdnFactory | undefined, cdnCache: false | undefined, store: PackageCache = createCacheStoragePackageCache(CDN_RESOLUTION_CACHE_NAME)): PackageCdnFactory | undefined {
-  return cdnCache === false ? cdn : createPinnedCdnFactory(cdn ?? esmShCdnFactory, { store });
+  return cdnCache === false ? cdn : createPinnedCdnFactory(cdn ?? esmShCdnFactory, { store, transitive: true, warn: (message) => console.warn(message) });
 }

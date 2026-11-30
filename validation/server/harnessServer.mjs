@@ -45,7 +45,7 @@ export async function startHarnessServer({ port = 0, caDir } = {}) {
   const { createLeafCache } = await fromDist('launcher/server/tls/issueCert.js');
   const { createSniCallback } = await fromDist('launcher/server/tls/sni.js');
   const { loadLauncherAssets } = await fromDist('launcher/server/launcherAssets.js');
-  const { previewHeaders, PREVIEW_WORKER_SCRIPTS } = await fromDist('previewHeaders.js');
+  const { previewHeaders, PREVIEW_WORKER_SCRIPTS, serviceWorkerConfigOf } = await fromDist('previewHeaders.js');
   const assets = await loadLauncherAssets(DIST);
   const ca = await loadOrCreateLocalCa(caDir ?? (await mkdtemp(join(tmpdir(), 'bfwc-validate-ca-'))));
   const leaves = createLeafCache(ca);
@@ -58,12 +58,6 @@ export async function startHarnessServer({ port = 0, caDir } = {}) {
   let packageProxyTarget; // { hostname, port } of the real `bfwc-package-proxy`
   const blockedHits = [];
   const packageHits = [];
-  /**
-   * The service worker's CSP. The package's own (previewHeaders.serviceWorkerCsp: connect-src 'self') stops the worker fetching a CDN module
-   * for its module cache; every origin but `strict.localhost` therefore serves the same CSP with the worker's CDN origins added, so the rest of
-   * the matrix can run. `strict.localhost` serves the package's CSP untouched, and a dedicated case reports what that does.
-   */
-  const swCsp = () => `default-src 'none'; connect-src 'self' https://esm.sh ${origin('pkg.localhost')}`;
   const hostName = (req) => (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
   const origin = (name) => `https://${name}:${actualPort}`;
   const classify = (name) => {
@@ -107,10 +101,10 @@ export async function startHarnessServer({ port = 0, caDir } = {}) {
   }
 
   /** `/__bfwc/*`: what an embedder's preview host serves, under the package's own headers. */
-  function serveRuntimeFile(req, res, url, set, frameAncestors, faithfulSw = false) {
+  function serveRuntimeFile(req, res, url, set, frameAncestors) {
     const name = url.pathname.slice('/__bfwc/'.length);
     if (name === 'relay.html') return send(res, 200, set.relay(frameAncestors), assets.relayHtml);
-    if (name === 'sw.js') return send(res, 200, faithfulSw ? set.serviceWorker() : { ...set.serviceWorker(), 'Content-Security-Policy': swCsp() }, assets.scripts['sw.js']);
+    if (name === 'sw.js') return send(res, 200, set.serviceWorker(serviceWorkerConfigOf(url.href).cdn), assets.scripts['sw.js']);
     if (PREVIEW_WORKER_SCRIPTS.includes(name)) return send(res, 200, set.workerScript(), assets.scripts[name]);
     return text(res, 404, 'not found', set.document(req.headers.host, frameAncestors));
   }
@@ -142,7 +136,7 @@ export async function startHarnessServer({ port = 0, caDir } = {}) {
       return send(res, 200, { 'Content-Type': 'image/gif', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' }, PIXEL);
     }
     if (kind === 'strict') {
-      if (url.pathname.startsWith('/__bfwc/')) return serveRuntimeFile(req, res, url, plainHeaders, frameAncestors, true);
+      if (url.pathname.startsWith('/__bfwc/')) return serveRuntimeFile(req, res, url, plainHeaders, frameAncestors);
       return text(res, 404, 'not found', plainHeaders.document(req.headers.host, frameAncestors));
     }
     if (kind === 'relay' || kind === 'app') {

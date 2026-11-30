@@ -75,7 +75,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
   /** The egress a preview origin's responses may reach (host-side; never from an attach): the package CDN's origins plus the embedder's. */
   const previewEgress = createPreviewEgress(options);
   // The shared origin's worker takes its egress, report endpoint and CSP mode from its own URL (`relayConfig`).
-  const sharedConfig = { egress: previewEgress(undefined), report: options.cspReportUrl, cspMode: options.previewCspMode };
+  const sharedConfig = { egress: previewEgress(undefined), cdn: cdnOrigins, report: options.cspReportUrl, cspMode: options.previewCspMode };
   const transport = await diagnostics.time(
     'serviceWorker.ready',
     options.relayUrl
@@ -117,6 +117,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     previewOrigin: options.previewOrigin,
     sharedPreviewOrigin: options.sharedPreviewOrigin ?? (options.unprotectedSameOrigin ? 'unprotected' : undefined),
     previewEgress,
+    cdnOrigins,
     cspReportUrl: options.cspReportUrl,
     cspMode: options.previewCspMode,
     runtimeId: id,

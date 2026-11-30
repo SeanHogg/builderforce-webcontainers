@@ -37,7 +37,7 @@ export function baseToProject(root: string, path: string): string | undefined {
 class RootedFileSystem extends VirtualFileSystem {
   private readonly prefix: string;
 
-  constructor(private readonly base: VirtualFileSystem, private readonly root: string) {
+  constructor(private readonly inner: VirtualFileSystem, private readonly root: string) {
     super();
     this.prefix = root + '/';
   }
@@ -54,55 +54,55 @@ class RootedFileSystem extends VirtualFileSystem {
 
   override writeFile(path: string, contents: FileContent): void {
     if (normalizePath(path) === '/') throw new Error(`EISDIR: illegal operation on a directory, open '/'`);
-    this.base.writeFile(this.real(path), contents);
+    this.inner.writeFile(this.real(path), contents);
   }
 
   override readFile(path: string): FileContent | undefined {
-    return this.base.readFile(this.real(path));
+    return this.inner.readFile(this.real(path));
   }
 
   override isFile(path: string): boolean {
-    return this.base.isFile(this.real(path));
+    return this.inner.isFile(this.real(path));
   }
 
   override isDirectory(path: string): boolean {
-    return normalizePath(path) === '/' || this.base.isDirectory(this.real(path));
+    return normalizePath(path) === '/' || this.inner.isDirectory(this.real(path));
   }
 
   override mkdir(path: string): void {
-    if (normalizePath(path) !== '/') this.base.mkdir(this.real(path));
+    if (normalizePath(path) !== '/') this.inner.mkdir(this.real(path));
   }
 
   override readdir(path: string): string[] {
-    return this.base.readdir(this.real(path));
+    return this.inner.readdir(this.real(path));
   }
 
   override entries(path: string): DirectoryEntry[] {
-    return this.base.entries(this.real(path));
+    return this.inner.entries(this.real(path));
   }
 
   override rename(from: string, to: string): void {
-    this.base.rename(this.real(from), this.real(to));
+    this.inner.rename(this.real(from), this.real(to));
   }
 
   override list(): string[] {
-    return this.base.list().filter((path) => path.startsWith(this.prefix)).map((path) => this.local(path));
+    return this.inner.list().filter((path) => path.startsWith(this.prefix)).map((path) => this.local(path));
   }
 
   override explicitDirectories(): string[] {
-    return this.base.explicitDirectories().filter((dir) => dir.startsWith(this.prefix)).map((dir) => this.local(dir));
+    return this.inner.explicitDirectories().filter((dir) => dir.startsWith(this.prefix)).map((dir) => this.local(dir));
   }
 
   override rm(path: string): void {
-    this.base.rm(this.real(path));
+    this.inner.rm(this.real(path));
   }
 
   override version(path: string): number | undefined {
-    return this.base.version(this.real(path));
+    return this.inner.version(this.real(path));
   }
 
   override mtime(path: string): number | undefined {
-    return this.base.mtime(this.real(path));
+    return this.inner.mtime(this.real(path));
   }
 
   override toFlat(): FlatFiles {
@@ -113,7 +113,7 @@ class RootedFileSystem extends VirtualFileSystem {
 
   override seed(files: Iterable<readonly [string, SeedContent]>, dirs: Iterable<string> = []): void {
     const real = (path: string) => this.real(path);
-    this.base.seed(
+    this.inner.seed(
       [...files].map(([path, contents]) => [real(path), contents] as const),
       [...dirs].map(real),
     );
@@ -126,11 +126,11 @@ class RootedFileSystem extends VirtualFileSystem {
   }
 
   override mountStats(): MountStats {
-    return this.base.mountStats();
+    return this.inner.mountStats();
   }
 
   override watch(listener: (change: FsChange) => void, options: WatchOptions = {}): () => void {
-    return this.base.watch((change) => {
+    return this.inner.watch((change) => {
       if (change.path !== this.root) listener({ ...change, path: this.local(change.path) });
     }, { under: this.real(options.under ?? '/'), promotions: options.promotions });
   }

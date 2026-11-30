@@ -8,6 +8,8 @@
  * `import { useState } from 'react'` works against a CommonJS build.
  */
 
+import type { Transformer } from './transformer.js';
+
 const REQUIRE_CALL = /(?<![\w$.])require\s*\(\s*(['"])([^'"\\\n]+)\1\s*\)/g;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const RESERVED = new Set(
@@ -26,18 +28,172 @@ export function requireSpecifiers(source: string): string[] {
   return [...found];
 }
 
+/** The wrapper `foldNodeEnv` compiles the file inside: a NAMED function, so its header and trailer are recognisable in esbuild's output. */
+const FOLD_WRAPPER = '__bfwc_cjs';
+
+/**
+ * `source` (a CommonJS file) with `process.env.NODE_ENV` folded to `mode` and the code that makes dead removed, by the
+ * compiler itself (esbuild `define` + dead-code elimination). `wrapCommonJs` hoists EVERY `require()` it finds into an
+ * `import`, dead branch or not, so without this a development build also loads the production one, which can throw on load
+ * (react-refresh: "should not be included in the production bundle") or run a second copy of the library beside the one
+ * it exports. The file is compiled as the body of a function (as `wrapCommonJs` runs it), so a top-level `return` is legal;
+ * `require` stays a free name, which esbuild would rename if it were a parameter.
+ *
+ * A file that never names `NODE_ENV` is returned as it is. When the compiler's output is not the shape this reads, or there
+ * is no compiler, the source is returned UNFOLDED and `warn` is told: a silent fallback would hide a production build loading in dev.
+ */
+export async function foldNodeEnv(
+  source: string,
+  mode: 'development' | 'production',
+  transformer: Transformer | undefined,
+  sourcefile: string,
+  warn: (message: string) => void = (message) => console.warn(message),
+): Promise<string> {
+  if (!source.includes('NODE_ENV')) return source;
+  if (!transformer) {
+    warn(`${sourcefile}: no compiler to fold process.env.NODE_ENV with, so its production and development branches both load.`);
+    return source;
+  }
+  const { code } = await transformer.transform(`export function ${FOLD_WRAPPER}(exports, module) {\n${source}\n}`, {
+    loader: 'js',
+    sourcefile,
+    define: { 'process.env.NODE_ENV': JSON.stringify(mode) },
+    jsx: { runtime: 'classic', importSource: 'react' },
+    deadCode: true,
+  });
+  // esbuild prints `function __bfwc_cjs(exports, module) {` BODY `}` then the trailer `export { __bfwc_cjs };`
+  const header = `function ${FOLD_WRAPPER}(exports, module) {\n`;
+  const trailer = new RegExp(`\\nexport \\{\\n  ${FOLD_WRAPPER}\\n\\};\\n$`);
+  const start = code.indexOf(header);
+  const trailerAt = code.search(trailer);
+  const close = trailerAt < 0 ? -1 : code.lastIndexOf('}', trailerAt);
+  if (start < 0 || close < start + header.length) {
+    warn(`${sourcefile}: the compiler's output was not the shape the NODE_ENV fold reads, so its production and development branches both load.`);
+    return source;
+  }
+  return code.slice(start + header.length, close);
+}
+
+/** Words after which a `/` starts a regular expression, not a division. */
+const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'case', 'in', 'of', 'void', 'delete', 'throw', 'new', 'yield', 'await', 'instanceof']);
+
+/** Where `source` is code: 0 inside strings, template text, comments and regular-expression literals (a lexical approximation). */
+function codeMask(source: string): Uint8Array {
+  const mask = new Uint8Array(source.length);
+  let prev = ''; // the last significant character
+  let prevPrev = '';
+  let word = ''; // the identifier ending at `prev`, if any
+  const significant = (ch: string) => {
+    word = /[\w$]/.test(ch) ? (/[\w$]/.test(prev) ? word + ch : ch) : '';
+    prevPrev = prev;
+    prev = ch;
+  };
+  const regexAllowed = () => {
+    if (prev === '') return true;
+    if (/[\w$]/.test(prev)) return REGEX_AFTER_WORD.has(word);
+    if ((prev === '+' || prev === '-') && prevPrev === prev) return false; // `a++ / b`
+    return /[(,=:[!&|?{};+\-*%<>~^]/.test(prev);
+  };
+
+  /** Scans a template literal starting at its opening backtick; returns the index after its closing one. */
+  const template = (from: number): number => {
+    let i = from + 1;
+    while (i < source.length && source[i] !== '`') {
+      if (source[i] === '\\') i += 2;
+      else if (source[i] === '$' && source[i + 1] === '{') i = code(i + 2, true);
+      else i++;
+    }
+    return i + 1;
+  };
+
+  /** Scans code from `from`; with `untilBrace`, stops after the `}` that closes the `${` it began in. Returns the index after it. */
+  const code = (from: number, untilBrace: boolean): number => {
+    let depth = 0;
+    let i = from;
+    while (i < source.length) {
+      const ch = source[i]!;
+      const next = source[i + 1];
+      if (ch === '/' && next === '/') {
+        while (i < source.length && source[i] !== '\n') i++;
+      } else if (ch === '/' && next === '*') {
+        const end = source.indexOf('*/', i + 2);
+        i = end < 0 ? source.length : end + 2;
+      } else if (ch === '"' || ch === "'") {
+        i++;
+        while (i < source.length && source[i] !== ch && source[i] !== '\n') i += source[i] === '\\' ? 2 : 1;
+        i++;
+        significant('a');
+      } else if (ch === '`') {
+        i = template(i);
+        significant('a');
+      } else if (ch === '/' && regexAllowed()) {
+        i++;
+        let inClass = false;
+        while (i < source.length && (inClass || source[i] !== '/') && source[i] !== '\n') {
+          if (source[i] === '\\') i++;
+          else if (source[i] === '[') inClass = true;
+          else if (source[i] === ']') inClass = false;
+          i++;
+        }
+        i++;
+        significant('a');
+      } else {
+        if (untilBrace && ch === '}' && depth === 0) return i + 1;
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        mask[i] = 1;
+        if (!/\s/.test(ch)) significant(ch);
+        i++;
+      }
+    }
+    return i;
+  };
+
+  code(0, false);
+  return mask;
+}
+
+/** Whether `source` declares its own `require` (a parameter, `var`/`let`/`const`, a function), as a UMD wrapper does: its calls are not the module system's. */
+const shadowsRequire = (source: string): boolean =>
+  /\b(?:var|let|const|function|class)\s+require\b|\bfunction\b[^(]*\([^)]*\brequire\b[^)]*\)|(?:^|[(,\s])require\s*=>|\(\s*[^()]*\brequire\b[^()]*\)\s*=>/.test(source);
+
+/**
+ * `source` with each real `require('x')` call (see {@link codeMask}) of a listed specifier turned into `require("<index>")`, or
+ * undefined when that cannot be done safely: every call the specifier scan (`requireSpecifiers`) sees must be one the mask
+ * classifies as code. One it calls text (a string that merely looks like a call) or one the mask got wrong would otherwise
+ * be left asking for its specifier while the lookup is keyed by index ("Cannot find module").
+ */
+function indexCalls(source: string, specifiers: readonly string[]): string | undefined {
+  const mask = codeMask(source);
+  let rewritten = 0;
+  const out = source.replace(REQUIRE_CALL, (call: string, _quote: string, specifier: string, offset: number) => {
+    if (mask[offset] !== 1 || !specifiers.includes(specifier)) return call;
+    rewritten++;
+    return `require("${specifiers.indexOf(specifier)}")`;
+  });
+  return rewritten === withoutComments(source).match(REQUIRE_CALL)?.length ? out : undefined;
+}
+
 /** Turn a CommonJS file into an ES module whose default export is its `module.exports`. */
-export function wrapCommonJs(source: string, options: { exportNames?: readonly string[] } = {}): string {
+export function wrapCommonJs(source: string, options: { exportNames?: readonly string[]; indexedIds?: boolean } = {}): string {
   const specifiers = requireSpecifiers(source);
+  // `indexedIds`: each literal `require('./x')` asks for its position (`require("0")`) instead, so the specifier the bundler
+  // already resolved into the output is not repeated in the runtime lookup (a bundled package shows no internal paths).
+  // Only real calls are rewritten (never text in a string, template or comment), and not at all when the file declares its
+  // own `require` (a UMD wrapper's): there a rewritten call would reach a function that is not ours.
+  const indexed = options.indexedIds === true && !shadowsRequire(source);
+  const indexedBody = indexed ? indexCalls(source, specifiers) : undefined;
+  const idOf = (specifier: string) => (indexedBody !== undefined ? String(specifiers.indexOf(specifier)) : specifier);
+  const body = indexedBody ?? source;
   const imports = specifiers.map((specifier, i) => `import * as __bfwc_r${i} from ${JSON.stringify(specifier)};`);
-  const cases = specifiers.map((specifier, i) => `case ${JSON.stringify(specifier)}: return __bfwc_interop(__bfwc_r${i});`);
+  const cases = specifiers.map((specifier, i) => `case ${JSON.stringify(idOf(specifier))}: return __bfwc_interop(__bfwc_r${i});`);
   const names = (options.exportNames ?? []).filter((name) => IDENTIFIER.test(name) && !RESERVED.has(name));
   return [
     ...imports,
     'const __bfwc_interop = (ns) => (ns && ns.__esModule ? ns : ns && "default" in ns ? ns.default : ns);',
     'const __bfwc_module = { exports: {} };',
     '(function (exports, module, require) {',
-    source,
+    body,
     '\n}).call(__bfwc_module.exports, __bfwc_module.exports, __bfwc_module, function (id) {',
     `  switch (id) { ${cases.join(' ')} default: throw new Error("Cannot find module '" + id + "'"); }`,
     '});',

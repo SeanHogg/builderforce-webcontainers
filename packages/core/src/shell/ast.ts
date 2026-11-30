@@ -83,5 +83,7 @@ export interface AndOrList {
   first: Pipeline;
   rest: Array<{ op: '&&' | '||'; pipeline: Pipeline }>;
   background: boolean;
+  /** The list as written (normalised), for `jobs`. */
+  text: string;
 }
 export type Script = AndOrList[];

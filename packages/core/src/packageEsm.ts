@@ -1,6 +1,7 @@
 import type { BundleHost, BundleLoad, Bundler } from './bundler.js';
 import type { VirtualFileSystem } from './vfs.js';
-import { commonJsExportNames, wrapCommonJs } from './cjsInterop.js';
+import { parse } from 'es-module-lexer';
+import { commonJsExportNames, foldNodeEnv, wrapCommonJs } from './cjsInterop.js';
 import { esmReady, hasModuleSyntax, mayBeEsm } from './node/esm.js';
 import { findPackageScope, resolveNodeModule } from './node/resolve.js';
 import { dirname, extname, join } from './paths.js';
@@ -24,8 +25,16 @@ export interface PackageEsmRequest {
   bundler: Bundler;
   /** The URL another package is imported from: `/react@18.3.1/client` (the server adds its query). */
   importUrl(name: string, subpath: string): string;
+  /** Told when the NODE_ENV fold could not be done (no compiler, or an output it cannot read). Default `console.warn`. */
+  warn?: (message: string) => void;
   /** Names Node provides (`fs`, `path`); they stay bare imports. */
   isBuiltin(name: string): boolean;
+}
+
+/** Whether the ES module `source` (a `packageToEsm` result) exports a default, by the module lexer. */
+export async function hasDefaultExport(source: string): Promise<boolean> {
+  await esmReady;
+  return parse(source)[1].some((entry) => entry.n === 'default');
 }
 
 export class PackageEsmError extends Error {
@@ -87,7 +96,7 @@ export async function packageToEsm(request: PackageEsmRequest): Promise<string> 
       const path = resolveFile(specifier, dirname(importer));
       return path ? { path } : undefined;
     },
-    load(path): BundleLoad {
+    async load(path): Promise<BundleLoad> {
       const ext = extname(path);
       const source = fs.readText(path);
       if (source === undefined) throw new PackageEsmError('unresolved', `${path} is not in the package`);
@@ -98,8 +107,10 @@ export async function packageToEsm(request: PackageEsmRequest): Promise<string> 
         throw failure;
       }
       if (isEsm(path, source)) return { contents: source, loader: 'js' };
-      const exportNames = path === entry ? commonJsExportNames(source, (spec) => readRelative(spec, path)) : [];
-      return { contents: wrapCommonJs(source, { exportNames }), loader: 'js' };
+      // The branch `dev` does not take is gone before its `require`s are hoisted into imports (a production build's top-level throw must not run in dev).
+      const cjs = await foldNodeEnv(source, dev ? 'development' : 'production', request.bundler.transformer, path, request.warn);
+      const exportNames = path === entry ? commonJsExportNames(cjs, (spec) => readRelative(spec, path)) : [];
+      return { contents: wrapCommonJs(cjs, { exportNames, indexedIds: true }), loader: 'js' };
     },
   };
 

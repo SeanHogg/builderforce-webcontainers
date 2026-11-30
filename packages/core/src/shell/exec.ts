@@ -144,7 +144,7 @@ export class Shell implements ShellState, ScriptRunner {
       if (list.background) {
         const id = this.nextJob++;
         const done = run();
-        this.jobs.set(id, { id, done });
+        this.jobs.set(id, { id, done, command: list.text });
         void done.finally(() => this.jobs.delete(id));
         this.lastStatus = 0;
       } else this.lastStatus = await run();

@@ -15,6 +15,16 @@
  */
 import type { ByteChannel, ConnectionHandler } from './types.js';
 
+/** Most bytes one end holds for a reader that has not attached yet; past it the channel is closed. */
+export const MAX_BACKLOG_BYTES = 8 * 1024 * 1024;
+
+export interface ChannelOptions {
+  /** Bytes one end may hold for a missing reader (default {@link MAX_BACKLOG_BYTES}). */
+  maxBacklogBytes?: number;
+  /** Told when an end overflowed its backlog and the channel was closed (default: `console.error`). */
+  onOverflow?(message: string): void;
+}
+
 class ChannelEnd implements ByteChannel {
   peer!: ChannelEnd;
   closed = false;
@@ -23,6 +33,19 @@ class ChannelEnd implements ByteChannel {
   private readonly data = new Set<(data: Uint8Array) => void>();
   private readonly closes = new Set<() => void>();
   private readonly credits = new Set<(bytes: number) => void>();
+  /**
+   * What arrived while no data listener was attached (a socket's receive buffer): delivered,
+   * in order, once one attaches. Anything arriving while it is non-empty or draining queues
+   * behind it, so order holds across a reader that comes and goes.
+   */
+  private backlog: Uint8Array[] = [];
+  private backlogBytes = 0;
+  private draining = false;
+  /** The far end hung up (`closeHeard`); listeners are told (`closeDelivered`) only once the backlog is drained. */
+  private closeHeard = false;
+  private closeDelivered = false;
+
+  constructor(private readonly options: ChannelOptions = {}) {}
 
   send(data: Uint8Array): void {
     if (this.closed) return;
@@ -30,8 +53,7 @@ class ChannelEnd implements ByteChannel {
     queueMicrotask(() => {
       const peer = this.peer;
       if (peer.closed) return;
-      for (const listener of peer.data) listener(copy);
-      if (!peer.manual) peer.consumed(copy.byteLength);
+      peer.receive(copy);
     });
   }
 
@@ -46,8 +68,58 @@ class ChannelEnd implements ByteChannel {
     queueMicrotask(() => {
       if (this.peer.closed) return; // both hung up at once: neither needs telling
       this.peer.closed = true;
-      for (const listener of this.peer.closes) listener();
+      this.peer.hearClose();
     });
+  }
+
+  private deliver(bytes: Uint8Array): void {
+    for (const listener of [...this.data]) listener(bytes);
+    if (!this.manual) this.consumed(bytes.byteLength);
+  }
+
+  private receive(bytes: Uint8Array): void {
+    if (this.data.size && !this.draining && !this.backlog.length) return this.deliver(bytes);
+    const limit = this.options.maxBacklogBytes ?? MAX_BACKLOG_BYTES;
+    if (this.backlogBytes + bytes.byteLength > limit) {
+      this.backlog = [];
+      this.backlogBytes = 0;
+      (this.options.onOverflow ?? ((m) => console.error(m)))(`byte channel: no reader for more than ${limit} bytes; closing the connection`);
+      this.close();
+      return;
+    }
+    this.backlog.push(bytes);
+    this.backlogBytes += bytes.byteLength;
+  }
+
+  /** Hand the backlog to the listeners in order (a microtask after one attaches), then tell them about a hang-up that waited for it. */
+  private drain(): void {
+    if (this.draining) return;
+    this.draining = true;
+    queueMicrotask(() => {
+      while (this.backlog.length && this.data.size) {
+        const bytes = this.backlog.shift()!;
+        this.backlogBytes -= bytes.byteLength;
+        this.deliver(bytes);
+      }
+      this.draining = false;
+      this.deliverClose();
+    });
+  }
+
+  private hearClose(): void {
+    this.closeHeard = true;
+    this.deliverClose();
+  }
+
+  /**
+   * A hang-up is heard after the data sent before it. With bytes still held for a reader that
+   * has not attached, it waits for one (the held bytes are not dropped); with none held it is
+   * heard at once, even when no data listener ever attaches.
+   */
+  private deliverClose(): void {
+    if (!this.closeHeard || this.closeDelivered || this.draining || this.backlog.length) return;
+    this.closeDelivered = true;
+    for (const listener of [...this.closes]) listener();
   }
 
   consumed(bytes: number): void {
@@ -59,11 +131,13 @@ class ChannelEnd implements ByteChannel {
 
   onData(listener: (data: Uint8Array) => void): () => void {
     this.data.add(listener);
+    if (this.backlog.length) this.drain();
     return () => this.data.delete(listener);
   }
 
   onClose(listener: () => void): () => void {
     this.closes.add(listener);
+    if (this.closeDelivered) queueMicrotask(listener);
     return () => this.closes.delete(listener);
   }
 
@@ -74,9 +148,9 @@ class ChannelEnd implements ByteChannel {
 }
 
 /** Two connected ends: bytes sent on one arrive (asynchronously, in order) on the other. */
-export function createChannelPair(): [ByteChannel, ByteChannel] {
-  const a = new ChannelEnd();
-  const b = new ChannelEnd();
+export function createChannelPair(options: ChannelOptions = {}): [ByteChannel, ByteChannel] {
+  const a = new ChannelEnd(options);
+  const b = new ChannelEnd(options);
   a.peer = b;
   b.peer = a;
   return [a, b];

@@ -6,6 +6,8 @@ export interface ProxyPackageCdnOptions {
    * prefix: `https://example.com/pkg`). https, or http for localhost.
    */
   baseUrl: string;
+  /** Told of a pin that could not be resolved to an exact version and so is left out of `deps=`. Default `console.warn`. */
+  warn?: (message: string) => void;
 }
 
 /** A proxy base URL that is safe to load modules from: https, or http on loopback. */
@@ -27,9 +29,9 @@ function checkedBase(baseUrl: string): string {
  * `./package-proxy/server`, README › Self-hosted package proxy). The proxy speaks
  * the URL scheme the esm.sh CDN does (`/<name>@<range><subpath>?deps=…&dev`, and
  * `/<name>@<range>/package.json` for the manifests), so this is that CDN pointed at
- * `baseUrl`: the same version pins, the same shared React, nothing to maintain twice.
+ * `baseUrl`: the same version pins, nothing to maintain twice.
  * Its `origins` carry the proxy's origin into every preview's egress.
  */
 export function createProxyPackageCdn(options: ProxyPackageCdnOptions): PackageCdnFactory {
-  return createEsmShCdnFactory({ origin: checkedBase(options.baseUrl) });
+  return createEsmShCdnFactory({ origin: checkedBase(options.baseUrl), exactPinsOnly: true, warn: options.warn });
 }

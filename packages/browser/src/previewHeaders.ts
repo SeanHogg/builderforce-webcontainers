@@ -19,7 +19,8 @@
  *   `'wasm-unsafe-eval'` for Pyodide, php-wasm and PGlite. No `'self'` in `connect-src`:
  *   a Worker fetch to its own origin would enter the service worker as preview ingress
  *   (identity laundering), and loopback is served in-runtime, never by `fetch`.
- * - `sw.js`: imports nothing and fetches only its own origin (the restart pass-through).
+ * - `sw.js`: imports nothing; fetches its own origin (the restart pass-through) and the egress
+ *   its script URL carries (the CDN module cache's origins), the same list the preview CSP gets.
  * - `relay.html`: one inline script, framed only by the embedder, starts Workers only
  *   from its own origin, connects nowhere — so a preview that scripts it gains no egress.
  * - Every other response from a preview origin (404s, a refusal, the .NET bundle): the
@@ -30,6 +31,8 @@
  * that brings its own token could write there. The runtime never hands GitHub or npm
  * credentials to app processes; closing it fully needs read-only proxies, not a CSP.
  */
+
+import { egressSources, isEgressSource, repeatsAKey } from './previewCsp.js';
 
 export type HeaderSet = Record<string, string>;
 
@@ -97,9 +100,42 @@ export function workerScriptCsp(extraEgress: readonly string[] = [], reporting?:
   ].join('; ');
 }
 
-/** The service worker's CSP: it imports nothing, and fetches only its own origin. */
-export function serviceWorkerCsp(): string {
-  return "default-src 'none'; connect-src 'self'";
+/**
+ * The service worker's CSP: it imports nothing and fetches its own origin (the restart pass-through) plus the package CDN's
+ * origins, `cdn` (its module cache `fetch()`es the CDN, and nothing else: the rest of the egress is the PREVIEW's, never the
+ * worker's). `cdn` is read from the worker's own script URL ({@link serviceWorkerConfigOf}), never a message; it is checked
+ * again here (`egressSources`: well-formed, lowercased, capped).
+ */
+export function serviceWorkerCsp(cdn: readonly string[] = []): string {
+  return directive('default-src', "'none'") + '; ' + directive('connect-src', "'self'", ...egressSources(cdn));
+}
+
+export { isEgressSource, repeatsAKey };
+
+/** What a `sw.js` URL carries, checked. */
+export interface ServiceWorkerConfig {
+  /** The external sources the preview's responses may reach. */
+  egress: string[];
+  /** The package CDN's origins: within `egress`, always. */
+  cdn: string[];
+  /** False when the URL could not be read as written: unparseable, a key named twice, a source that is not well-formed, or a `cdn` origin outside `egress`. A gate refuses such a URL; the worker uses what survived. */
+  clean: boolean;
+}
+
+/**
+ * What a `sw.js` URL carries (`?egress=…&cdn=…`), checked: the ONE parser of it, for the server that serves `sw.js` (its gate,
+ * and the `cdn` it passes to {@link serviceWorkerCsp}) and for the worker that reads its own URL. A URL that is not
+ * parseable or names a key twice carries nothing.
+ */
+export function serviceWorkerConfigOf(href: string): ServiceWorkerConfig {
+  if (!URL.canParse(href)) return { egress: [], cdn: [], clean: false };
+  const params = new URL(href).searchParams;
+  if (repeatsAKey(params)) return { egress: [], cdn: [], clean: false };
+  const named = (key: string) => (params.get(key) ?? '').split(' ').filter(Boolean);
+  const [rawEgress, rawCdn] = [named('egress'), named('cdn')];
+  const egress = egressSources(rawEgress);
+  const cdn = egressSources(rawCdn).filter((origin) => egress.includes(origin));
+  return { egress, cdn, clean: new Set(rawEgress.map((s) => s.toLowerCase())).size === egress.length && new Set(rawCdn.map((s) => s.toLowerCase())).size === cdn.length };
 }
 
 /** The relay page's CSP: framed only by `frameAncestors`, starts Workers only from its own origin, connects nowhere. */
@@ -170,8 +206,8 @@ export function previewHeaders(profile: PreviewHeaderProfile) {
       return { ...embed, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': relayCsp(frameAncestors), ...NOSNIFF, ...AGENT_CLUSTER, 'Cache-Control': 'no-store' };
     },
     /** `sw.js`: browsers re-check a service worker script on navigation, so never let a cache answer for it. */
-    serviceWorker(): HeaderSet {
-      return { ...embed, 'Content-Type': profile.scriptType, 'Content-Security-Policy': serviceWorkerCsp(), ...NOSNIFF, 'Cache-Control': 'no-cache' };
+    serviceWorker(cdn: readonly string[] = []): HeaderSet {
+      return { ...embed, 'Content-Type': profile.scriptType, 'Content-Security-Policy': serviceWorkerCsp(cdn), ...NOSNIFF, 'Cache-Control': 'no-cache' };
     },
     /**
      * A process Worker script whose egress is the defaults plus `extraEgress` (a verified policy's

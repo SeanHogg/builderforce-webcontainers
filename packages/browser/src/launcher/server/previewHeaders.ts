@@ -14,9 +14,10 @@
  * Pure: strings in, header records out.
  */
 import { PREVIEW_DEFAULT_EGRESS, previewHeaders, type HeaderSet } from '../../previewHeaders.js';
-import { repeatsAKey } from '../../swBindings.js';
+import { repeatsAKey } from '../../previewCsp.js';
+import { serviceWorkerConfigOf } from '../../previewHeaders.js';
 
-export { PREVIEW_WORKER_SCRIPTS, type HeaderSet, type PreviewScript } from '../../previewHeaders.js';
+export { PREVIEW_WORKER_SCRIPTS, serviceWorkerConfigOf, type HeaderSet, type PreviewScript } from '../../previewHeaders.js';
 
 /** The launcher's profile: no embedding headers, no reporting, Worker scripts re-checked on every load (a later launch on the same port may serve another package version). */
 const LAUNCHER = previewHeaders({ scriptType: 'text/javascript; charset=utf-8', workerScriptCache: 'no-cache' });
@@ -34,8 +35,8 @@ const directive = (name: string, ...sources: readonly string[]) => [name, ...sou
 /** `relay.html`: framed only by the host page, starts Workers only from its own origin, connects nowhere. */
 export const relayHeaders = (frameAncestors: readonly string[]): HeaderSet => LAUNCHER.relay(frameAncestors);
 
-/** `sw.js`: imports nothing, fetches only its own origin; browsers re-check it on navigation. */
-export const serviceWorkerHeaders = (): HeaderSet => LAUNCHER.serviceWorker();
+/** `sw.js`: fetches its own origin and the `egress` its URL carries (already gated by {@link serviceWorkerAllowed}); browsers re-check it on navigation. */
+export const serviceWorkerHeaders = (cdn: readonly string[] = []): HeaderSet => LAUNCHER.serviceWorker(cdn);
 
 /**
  * A process Worker script: the default egress only (no signed policies locally).
@@ -48,7 +49,7 @@ export const workerScriptHeaders = (ownPaths: readonly string[] = []): HeaderSet
 export const previewDocumentHeaders = (host: string, frameAncestors: readonly string[]): HeaderSet => LAUNCHER.document(host, frameAncestors);
 
 /** The only query keys a local `sw.js` URL may carry: no `policy` (none is signed locally), no `report`, never `csp`. */
-const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress']);
+const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress', 'cdn']);
 
 /**
  * Whether `sw.js` may be served for this URL: `mode=relay` (any other mode takes
@@ -67,8 +68,9 @@ export function serviceWorkerAllowed(url: URL, extraEgress: readonly string[] = 
   if (repeatsAKey(params)) return false;
   for (const key of params.keys()) if (!SERVICE_WORKER_KEYS.has(key)) return false;
   if (params.get('mode') !== 'relay') return false;
-  const egress = (params.get('egress') ?? '').split(' ').filter(Boolean).map((source) => source.toLowerCase());
-  return egress.every((source) => PREVIEW_DEFAULT_EGRESS.includes(source) || extraEgress.includes(source));
+  // `cdn` (the part of the egress the worker fetches and caches) is held to the same list as `egress` itself.
+  const { egress, cdn, clean } = serviceWorkerConfigOf(url.href);
+  return clean && [...egress, ...cdn].every((source) => PREVIEW_DEFAULT_EGRESS.includes(source) || extraEgress.includes(source));
 }
 
 /**

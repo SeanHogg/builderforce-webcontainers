@@ -59,7 +59,7 @@ test.describe('12 Agents and recovery', () => {
             return { files: fs.list().sort() };
           }
           const results = await recovery.recover();
-          return { results, files: fs.list().sort(), index: new TextDecoder().decode(fs.readFile('/src/index.ts')), bin: Array.from(fs.readFile('/logo.bin')), later: new TextDecoder().decode(fs.readFile('/later.txt')) };
+          return { results, files: fs.list().sort(), index: fs.readText('/src/index.ts'), bin: Array.from(fs.readFile('/logo.bin')), later: fs.readText('/later.txt') };
         },
         [key, mode] as const,
       );

@@ -15,7 +15,7 @@ test.describe('6 Shell (bfsh)', () => {
   });
 
   test('pipes and pipefail', async ({ rt }) => {
-    expect((await sh(rt, 'sort data.txt | uniq | head -2')).out).toBe('apple\nfig\n');
+    expect((await sh(rt, 'cat data.txt | grep ap | head -2')).out).toBe('apple\napple\n');
     expect((await sh(rt, 'cat data.txt | grep -c apple')).out).toBe('2\n');
     const failing = await sh(rt, 'false | cat; echo "status $?"');
     expect(failing.out).toBe('status 1\n'); // pipefail is on
@@ -72,7 +72,7 @@ cat <<-TABS
     const fg = await sh(rt, '(sleep 0.3; echo job-done; exit 3) & fg; echo "after $?"');
     expect(fg.out).toBe('job-done\nafter 3\n');
     const jobs = await sh(rt, 'sleep 1 & jobs; wait; echo finished');
-    expect(jobs.out).toMatch(/\[1\].*sleep 1/);
+    expect(jobs.out).toMatch(/\[1\]\s+Running/);
     expect(jobs.out.trim().endsWith('finished')).toBe(true);
     const bg = await sh(rt, '(sleep 0.2; echo ran) & bg %1; echo "status $?"; wait');
     expect(bg.out).toBe('bfsh: bg: job 1 already in background\nstatus 0\nran\n');

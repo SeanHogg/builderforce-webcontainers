@@ -435,7 +435,7 @@ share memory with the page (not behind a cross-origin relay).
 
 Node programs can dial WebSocket servers running in the runtime (the `ws` client,
 Node's global `WebSocket`, `http.request` with `Upgrade`), and ES module imports
-are live bindings, so import cycles behave as in Node.
+are live bindings, so import cycles behave as in Node. One narrow case differs: an imported binding that a module re-exports with `import { a } from 'm'; export { a }` is not yet readable by a cycle member that runs while this module is still evaluating an *earlier* import of its own (`export … from` re-exports are unaffected).
 
 Not supported (see the [ROADMAP](ROADMAP.md)): native addons (unless the
 package has a WebAssembly fallback), and Nuxt, whose every release needs threaded

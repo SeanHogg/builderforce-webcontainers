@@ -7,7 +7,7 @@ import { basename as baseOf, dirname as dirOf, join } from '../paths.js';
 import { parseFlags, resolvePath, type Command, type CommandContext } from './context.js';
 
 /** Contents of each operand file, or stdin when there are none. */
-async function inputs(ctx: CommandContext, operands: string[], name: string): Promise<Array<{ label: string; text: string }> | number> {
+export async function inputs(ctx: CommandContext, operands: string[], name: string): Promise<Array<{ label: string; text: string }> | number> {
   if (!operands.length || (operands.length === 1 && operands[0] === '-')) return [{ label: '(standard input)', text: await ctx.io.stdin.readAll() }];
   const out: Array<{ label: string; text: string }> = [];
   for (const file of operands) {
@@ -21,7 +21,7 @@ async function inputs(ctx: CommandContext, operands: string[], name: string): Pr
   return out;
 }
 
-const lines = (text: string) => {
+export const lines = (text: string) => {
   const list = text.split('\n');
   if (list[list.length - 1] === '') list.pop();
   return list;
