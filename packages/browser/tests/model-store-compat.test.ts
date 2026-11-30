@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { bytesPerParam, createIdbModelStore, estimateWeightBytes } from '@seanhogg/builderforce-local-inference';
+import { bytesPerParam, estimateWeightBytes } from '@seanhogg/builderforce-local-inference';
+import { createIdbModelStore } from '@seanhogg/builderforce-local-inference/model-store';
 import { bytesPerParam as mlBytesPerParam, estimateWeightBytes as mlEstimateWeightBytes } from '../src/ml.js';
 import { createModelCacheSink } from '../src/residency/storageSink.js';
 

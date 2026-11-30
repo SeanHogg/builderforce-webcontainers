@@ -11,7 +11,7 @@
  * them back into a resident entry the caller admits.
  */
 
-import type { ModelStore, ModelStoreEntry } from '@seanhogg/builderforce-local-inference';
+import type { ModelStore, ModelStoreEntry } from '@seanhogg/builderforce-local-inference/model-store';
 import type { ResidentEntry } from './types.js';
 
 /** A spill record. Payload bytes live in the Phase 1 model store. */

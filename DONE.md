@@ -9,7 +9,7 @@ closed; nothing was estimated.
 
 ---
 
-## ✅ RESOLVED 2026-11-29: ROADMAP items 1, 2, 7–14, 17, 18 and 29
+## ✅ RESOLVED 2026-11-29: ROADMAP items 1, 2, 7–14, 17, 18, 29 and 34
 
 The code is written and unit-tested in source. It has not yet been reviewed or released. Items 1 and 2 are not proven in a real browser yet.
 
@@ -35,12 +35,15 @@ The code is written and unit-tested in source. It has not yet been reviewed or r
     - `ws-bench`: connect 0.88 / 0.93 ms, a 16 B text round trip 0.18 / 0.23 ms, and a 64 KB binary round trip 5.67 / 3.19 ms.
     - `concurrency-bench`, 1 / 4 / 16 processes: 3.82 / 7.95 / 21.90 ms on, against 4.93 / 6.53 / 25.42 ms off.
   - The Next.js first-page measurement moved to item 30. It is the last W9 phase 1 exit condition.
+- **34 Model store and weight-size estimate live in local-inference.**
+  - `residency/storageSink` and the tests import `ModelStore` and `createIdbModelStore` from `@seanhogg/builderforce-local-inference/model-store` (`^2026.11.3`). `bytesPerParam` and `estimateWeightBytes` come from its root.
+  - `packages/browser` keeps no weight store, size estimate or `modelCache` of its own.
 - **29 `createLocalLauncher` for `/preview` hosts.**
   - It now handles the ingress proxy (a same-origin `/api` to a host service), manifest `setup[]`, `startPage`, the static fallback with no manifest, `egress[]` validation, CDN pins, and `POST /__bf/report` gated by the launch token, with `onReport`, `onLog` and `onError` callbacks.
   - The LAN option (`--lan` / `lan: true`) is off by default, and every request then needs the per-launch token.
   - These are documented in the README's "Launcher manifest" section.
 
-Still open: item 15 (Nuxt, which needs SharedArrayBuffer because rolldown and oxc-parser ship only threaded WASI builds), item 30 (perf in a real browser) and item 34 (blocked on the first npm publish of `local-inference`'s `/model-store`).
+Still open: item 15 (Nuxt, which needs SharedArrayBuffer because rolldown and oxc-parser ship only threaded WASI builds) and item 30 (perf in a real browser).
 
 ---
 

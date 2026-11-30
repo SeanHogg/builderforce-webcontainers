@@ -163,12 +163,19 @@ The old items 31 (a real engine), 32 (KV cache in front of real decode) and 33
    - WebContainer start-up and Next.js first-page time, with the warm spare on and off;
    - knowledge-memory embedding and retrieval latency.
 
-   Numbers are recorded once it runs on the reference machine. The two
-   browser-only e2e tests (`express`, `sveltekit`) are still skipped.
-34. **`inference/modelCache.ts` and the weight-size estimate move to
-   local-inference.** `residency/` (`storageSink`, `estimates`) and Studio switch
-   to its `ModelStore` and weight-bytes helpers after
-   `@seanhogg/builderforce-local-inference` has its first npm publish.
+   Measured on the reference machine (`qa-e2e/perf-results/2026-11-30T04-24-25-503Z.json`):
+   - WebContainer boot: cold about 2.1 s, warm about 0.4 s;
+   - Next.js install about 12 s; Next boot 1.2 s with the warm spare on, 2.2 s off;
+   - Next first page is bimodal, 27 s or 62 s per run. The roughly 35 s gap is one lost
+     request plus the 30 s preview timeout: the service worker asked the host for a
+     second attach while a request was in flight and the replaced port dropped it. Fixed
+     by draining a replaced port (`swPortDrain`) and not asking for an attach while one
+     is being judged; re-measure the first page to confirm it is unimodal.
+
+   The `express` and `sveltekit` e2e tests are node vitest tests in `packages/core`,
+   gated by `BFWC_NETWORK=1` (not browser-only, not broken). Both pass; the SvelteKit
+   run no longer exits 1 on teardown (an async SIGTERM handler's `ProcessExit` rejection
+   is now settled in the event emitter and the loop).
 
 ## Toward a full Node runtime
 

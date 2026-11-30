@@ -12,7 +12,9 @@
  * thrown from any callback are routed to the process as uncaught exceptions.
  */
 
-const realSetTimeout = globalThis.setTimeout.bind(globalThis);
+import { settleExit } from './processExit.js';
+
+const realSetTimeout =globalThis.setTimeout.bind(globalThis);
 const realClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const realSetInterval = globalThis.setInterval.bind(globalThis);
 const realClearInterval = globalThis.clearInterval.bind(globalThis);
@@ -103,7 +105,7 @@ export class EventLoop {
   _run(fn: () => void): void {
     if (this.stopped) return;
     try {
-      fn();
+      settleExit(fn()); // an async timer callback that ends with process.exit() is not an unhandled rejection
     } catch (error) {
       this.options.onError(error);
     }

@@ -24,9 +24,11 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "clean": "pnpm -r exec rimraf dist",
-    "release:check": "pnpm build && pnpm typecheck && pnpm test"
+    "release:check": "pnpm build && pnpm typecheck && pnpm test",
+    "validate": "node validation/run.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "rimraf": "^5.0.0",
     "typescript": "5.9.3",
     "typescript-7": "npm:typescript@^7.0.2"

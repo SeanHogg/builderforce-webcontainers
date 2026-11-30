@@ -14,6 +14,7 @@ import {
 import type { AttachClient, AttachMode, IngressRejection } from './swBindings.js';
 import { createIngressGuard } from './swGuard.js';
 import { createSwIngressTable } from './swIngressTable.js';
+import { createPortDrain } from './swPortDrain.js';
 
 export type { LookupRequest } from './swGuard.js';
 import { DEFAULT_MAX_BODY_BYTES, readBoundedBody, type BodySource } from './swBody.js';
@@ -100,6 +101,8 @@ export function createSwRouter(options: SwRouterOptions) {
   const waiters = new Map<string, Array<(port: PortLike) => void>>();
   const pending = new Map<number, (response: WireResponse) => void>();
   const streams = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
+  /** Attaches the guard is still judging, per preview id. */
+  const attaching = new Map<string, number>();
   let nextId = 0;
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const guard = createIngressGuard({
@@ -113,17 +116,32 @@ export function createSwRouter(options: SwRouterOptions) {
     hasRemap: (clientId) => clientServers.has(clientId),
   });
 
-  /** Drop `port` for `id`: forget it, stop listening and close it. Every removal goes through here. */
-  function releasePort(id: string, port: PortLike): void {
-    if (ports.get(id) === port) ports.delete(id);
+  /** Stop listening to `port` and close it (and forget what was in flight on it). */
+  function closePort(port: PortLike): void {
+    drain.forget(port);
     port.onmessage = null;
     port.close?.();
   }
 
-  /** Install a port `acceptAttach` has admitted (acknowledging `nonce` on it), releasing the one it replaces. */
+  /** Requests in flight on a port an attach replaced finish on it (`swPortDrain`); it closes after the last. */
+  const drain = createPortDrain<PortLike>(closePort);
+
+  /** Drop `port` for `id`: forget it, stop listening and close it. Every removal goes through here. */
+  function releasePort(id: string, port: PortLike): void {
+    if (ports.get(id) === port) ports.delete(id);
+    closePort(port);
+  }
+
+  /**
+   * Install a port `acceptAttach` has admitted (acknowledging `nonce` on it). The
+   * port it replaces is retired, not cut off: a request in flight on it is still answered.
+   */
   function attach(id: string, port: PortLike, nonce: string): void {
     const previous = ports.get(id);
-    if (previous && previous !== port) releasePort(id, previous);
+    if (previous && previous !== port) {
+      ports.delete(id);
+      drain.retire(previous, id);
+    }
     ports.set(id, port);
     port.onmessage = (event) => {
       const reply = event.data;
@@ -133,6 +151,7 @@ export function createSwRouter(options: SwRouterOptions) {
       if (reply.type === 'response') {
         pending.get(reply.reqId)?.(reply);
         pending.delete(reply.reqId);
+        if (!reply.streaming) drain.settle(port, reply.reqId);
         return;
       }
       const controller = streams.get(reply.reqId);
@@ -140,10 +159,12 @@ export function createSwRouter(options: SwRouterOptions) {
       try {
         if (reply.type === 'chunk') return controller.enqueue(new Uint8Array(reply.data));
         streams.delete(reply.reqId);
+        drain.settle(port, reply.reqId);
         if (reply.error) controller.error(new Error(reply.error));
         else controller.close();
       } catch {
         streams.delete(reply.reqId); // the reader already went away
+        drain.settle(port, reply.reqId);
       }
     };
     // The page advances its nonce chain only on this, so a dropped attach never desyncs it.
@@ -159,9 +180,16 @@ export function createSwRouter(options: SwRouterOptions) {
    * attach). An attach carries no egress: that is the worker's own configuration.
    */
   async function acceptAttach(id: string, port: PortLike, client: AttachClient | null | undefined, proof: AttachProof | null | undefined): Promise<boolean> {
-    if (await guard.checkAttach(id, client, proof)) {
-      attach(id, port, attachProofOf(proof)!.nonce);
-      return true;
+    attaching.set(id, (attaching.get(id) ?? 0) + 1);
+    try {
+      if (await guard.checkAttach(id, client, proof)) {
+        attach(id, port, attachProofOf(proof)!.nonce);
+        return true;
+      }
+    } finally {
+      const left = (attaching.get(id) ?? 1) - 1;
+      if (left > 0) attaching.set(id, left);
+      else attaching.delete(id);
     }
     port.close?.();
     return false;
@@ -201,7 +229,9 @@ export function createSwRouter(options: SwRouterOptions) {
       waiters.set(id, list);
       setTimeout(() => resolve(undefined), reattachWaitMs);
     });
-    await options.requestReattach(id);
+    // An attach already on its way (being judged by the guard) answers this wait: asking for another would
+    // only replace its port a moment after the first request went out on it.
+    if (!attaching.has(id)) await options.requestReattach(id);
     return arrived;
   }
 
@@ -264,10 +294,12 @@ export function createSwRouter(options: SwRouterOptions) {
           start: (controller) => void streams.set(reqId, controller),
           cancel: () => {
             if (streams.delete(reqId)) port.postMessage({ type: 'cancel', reqId } satisfies WireCancel);
+            drain.settle(port, reqId);
           },
         });
         resolve({ status: response.status, headers: response.headers, body });
       });
+      drain.begin(port, reqId);
       port.postMessage({ type: 'request', reqId, path: target.path, search: target.search, ...details, ...(target.from ? { from: target.from } : {}) });
     });
   }
@@ -275,6 +307,7 @@ export function createSwRouter(options: SwRouterOptions) {
   function detach(id: string): boolean {
     guard.release(id);
     ingress.forget(id);
+    for (const retired of drain.retired(id)) closePort(retired); // a detached preview keeps nothing draining
     const port = ports.get(id);
     if (port) releasePort(id, port);
     return !!port;

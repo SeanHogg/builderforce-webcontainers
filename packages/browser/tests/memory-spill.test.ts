@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { createIdbModelStore as createModelCache, createMemoryModelStore as createMemoryModelCache } from '@seanhogg/builderforce-local-inference';
+import { createIdbModelStore as createModelCache, createMemoryModelStore as createMemoryModelCache } from '@seanhogg/builderforce-local-inference/model-store';
 import { lruStrategy } from '../src/residency/eviction.js';
 import { createMemoryManager } from '../src/residency/manager.js';
 import { createMemorySink, createModelCacheSink, type StorageSink } from '../src/residency/storageSink.js';

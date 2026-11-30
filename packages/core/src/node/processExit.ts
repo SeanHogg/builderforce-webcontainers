@@ -9,6 +9,20 @@ export class ProcessExit {
   constructor(readonly code: number) {}
 }
 
+/**
+ * What a callback returned, when the host will not wait for it (an event listener, a timer). An async
+ * callback that calls `process.exit()` (Vite's SIGTERM handler: `await server.close(); process.exit()`)
+ * rejects its promise with {@link ProcessExit}; nobody awaits that promise, so it would reach the HOST
+ * as an unhandled rejection — a process ending is not an error. Every other rejection is passed on
+ * unchanged (rethrown into the same unhandled-rejection path it already took, never swallowed).
+ */
+export function settleExit(result: unknown): void {
+  if (!(result instanceof Promise)) return;
+  result.catch((error: unknown) => {
+    if (!(error instanceof ProcessExit)) throw error;
+  });
+}
+
 /** `queueMicrotask` for a builtin's callback into user code (a stream tick, an fs callback). */
 export function queueCallback(fn: () => void): void {
   queueMicrotask(() => {

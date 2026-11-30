@@ -486,7 +486,7 @@ the KV prefix cache, the adaptive CPU/GPU controller and the online learner) is
 `@seanhogg/builderforce-memory/knowledge-memory`.
 
 ```ts
-import { createIdbModelStore } from '@seanhogg/builderforce-local-inference';
+import { createIdbModelStore } from '@seanhogg/builderforce-local-inference/model-store';
 
 // Adopt an existing weights database instead of `bfwc-inference-models`.
 const cache = createIdbModelStore({ dbName: 'my-weights', storeName: 'weights', dbVersion: 1 });

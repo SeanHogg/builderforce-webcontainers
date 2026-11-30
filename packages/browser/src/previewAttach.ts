@@ -56,6 +56,8 @@ export interface PreviewAttachOptions {
 export function attachPreview(options: PreviewAttachOptions): () => void {
   const { transport, id, processes } = options;
   let responder: ReturnType<typeof createPortResponder> | undefined;
+  /** The responder the latest attach replaced, kept until the next attach or stop. */
+  let retired: ReturnType<typeof createPortResponder> | undefined;
   /** The nonce of the last attach the worker acknowledged. */
   let previous: string | undefined;
   /** The channel of the latest attach: only its acknowledgement advances the chain. */
@@ -71,8 +73,11 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
     const nonce = randomNonce();
     current = channel;
     const reply = (message: WireReply, transfer: Transferable[]) => channel.port1.postMessage(message, transfer);
-    // Virtual servers' responses stream (one responder per channel: request ids are per worker).
-    responder?.dispose();
+    // Virtual servers' responses stream (one responder per channel: request ids are per worker). The responder of the
+    // channel this one replaces may still be serving a request the worker keeps answering on the old port (the worker
+    // drains a replaced port), so it lives one attach longer; the one before it is long done.
+    retired?.dispose();
+    retired = responder;
     const ports = (responder = createPortResponder(processes, { cookies: options.cookies, scripts: options.scripts, nonce: options.bridgeNonce }));
     channel.port1.onmessage = async (event) => {
       if (isWireAttached(event.data)) {
@@ -117,5 +122,7 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
     stopReattach();
     responder?.dispose();
     responder = undefined;
+    retired?.dispose();
+    retired = undefined;
   };
 }

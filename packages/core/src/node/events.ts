@@ -6,6 +6,7 @@
  */
 
 import { callable } from './callable.js';
+import { settleExit } from './processExit.js';
 
 export type Listener = (...args: any[]) => unknown;
 interface OnceWrapper extends Listener {
@@ -105,7 +106,7 @@ export class EventEmitterBase {
       }
     }
     if (!list?.length) return false;
-    for (const listener of list.slice()) listener.apply(this, args);
+    for (const listener of list.slice()) settleExit(listener.apply(this, args));
     return true;
   }
 

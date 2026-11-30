@@ -1,0 +1,61 @@
+{
+  "generatedAt": "2026-11-30T04:55:13.569Z",
+  "runStatus": "failed",
+  "durationMs": 76036,
+  "summary": [
+    {
+      "capability": "1 Preview",
+      "pass": 0,
+      "fail": 1,
+      "skip": 0
+    }
+  ],
+  "buildNotes": [
+    {
+      "step": "tsc core",
+      "errors": [
+        "src/node/syncChild.ts(66,7): error TS2322: Type 'Error & { code: string; }' is not assignable to type '(Error & Record<string, unknown>) | undefined'.",
+        "src/node/syncChild.ts(68,24): error TS2322: Type 'Error & { code: SyncFailureCode; }' is not assignable to type '(Error & Record<string, unknown>) | undefined'.",
+        "src/rootedFs.ts(37,7): error TS2415: Class 'RootedFileSystem' incorrectly extends base class 'VirtualFileSystem'.",
+        "src/rootedFs.ts(142,29): error TS2322: Type 'RootedFileSystem' is not assignable to type 'VirtualFileSystem'."
+      ],
+      "total": 4
+    },
+    {
+      "step": "tsc browser",
+      "errors": [
+        "src/ml.ts(11,52): error TS2307: Cannot find module '@seanhogg/builderforce-local-inference' or its corresponding type declarations.",
+        "src/residency/storageSink.ts(14,50): error TS2307: Cannot find module '@seanhogg/builderforce-local-inference/model-store' or its corresponding type declarations.",
+        "src/residency/storageSink.ts(122,26): error TS7006: Parameter 'key' implicitly has an 'any' type.",
+        "src/residency/storageSink.ts(122,69): error TS7006: Parameter 'key' implicitly has an 'any' type.",
+        "src/shared/runtimeLease.ts(20,30): error TS2307: Cannot find module './idb.js' or its corresponding type declarations.",
+        "src/shared/runtimeLease.ts(86,49): error TS7006: Parameter 'leases' implicitly has an 'any' type.",
+        "src/shared/runtimeLease.ts(88,37): error TS7006: Parameter 'leases' implicitly has an 'any' type."
+      ],
+      "total": 7
+    },
+    {
+      "step": "launcher page",
+      "errors": [
+        "X [ERROR] Could not resolve \"./idb.js\"\n\n    src/shared/runtimeLease.ts:20:29:\n      20 │ import { lazyIdbStore } from './idb.js';\n         ╵                              ~~~~~~~~~~\n"
+      ],
+      "total": 1
+    },
+    {
+      "step": "launcher page",
+      "errors": [
+        "scripts/build-launcher.mjs failed; the page was bundled by the harness with the idb helper of @seanhogg/builderforce-memory resolved from its dist/storage (the installed package predates its ./idb export)"
+      ],
+      "total": 1
+    }
+  ],
+  "cases": [
+    {
+      "capability": "1 Preview",
+      "case": "Vite + React renders",
+      "status": "fail",
+      "durationMs": 60100,
+      "error": "Test timeout of 60000ms exceeded.\nError: expect(locator).toBeVisible() failed\n\nLocator: locator('#preview').contentFrame().locator('#title').first()\nExpected: visible\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" locator('#preview').contentFrame().locator('#title').first() with timeout 120000ms\n  - waiting for locator('#preview').contentFrame().locator('#title').first()\n  - Test timeout of 60000ms exceeded.\n"
+    }
+  ]
+}

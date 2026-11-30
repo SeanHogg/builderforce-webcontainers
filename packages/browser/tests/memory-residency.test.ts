@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { createIdbModelStore as createModelCache, createMemoryModelStore as createMemoryModelCache } from '@seanhogg/builderforce-local-inference';
+import { createIdbModelStore as createModelCache, createMemoryModelStore as createMemoryModelCache } from '@seanhogg/builderforce-local-inference/model-store';
 import {
   arcStrategy,
   costAwareStrategy,
