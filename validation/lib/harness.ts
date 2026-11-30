@@ -113,12 +113,31 @@ export class Runtime {
   request(port: number, req: Record<string, unknown>) {
     return this.page.evaluate(([name, p, r]) => (window as any).bf.request(name, p, r), [this.name, port, req] as const) as Promise<{ status: number; headers: Record<string, string>; body: string } | null>;
   }
-  events(kind: 'console' | 'error' | 'csp' | 'server'): Promise<any[]> {
+  events(kind: 'console' | 'error' | 'csp' | 'server' | 'app' | 'apperror'): Promise<any[]> {
     return this.page.evaluate(([name, k]) => (window as any).bf.events[`${name}:${k}`] ?? [], [this.name, kind] as const);
   }
-  /** Evaluate against the runtime object itself (`rt`) and the harness (`bf`). The body must be a function source. */
+  /** Create the application over this runtime (every provider) and start it; resolves with the outcome, never throws. */
+  startApp(spec: Record<string, unknown>, php: Record<string, unknown> = {}) {
+    return this.page.evaluate(
+      async ([name, s, p]) => {
+        const bf = (window as any).bf;
+        const application = bf.createApp(name, s, p);
+        try {
+          await application.start();
+          return { ok: true as const, error: undefined as string | undefined };
+        } catch (error: any) {
+          return { ok: false as const, error: `${error?.name}: ${error?.message}` };
+        }
+      },
+      [this.name, spec, php] as const,
+    );
+  }
+  writeBinary(path: string, base64: string) {
+    return this.page.evaluate(([name, p, b]) => (window as any).bf.rts[name].fs.writeFile(p, Uint8Array.from(atob(b), (c) => c.charCodeAt(0))), [this.name, path, base64] as const);
+  }
+  /** Evaluate against the runtime object (`rt`), its application when started (`app`) and the harness (`bf`). The body must be a function source. */
   eval<T>(body: string, arg?: unknown): Promise<T> {
-    return this.page.evaluate(([name, src, a]) => new Function('bf', 'rt', 'arg', `return (async () => { ${src} })()`)((window as any).bf, (window as any).bf.rts[name], a), [this.name, body, arg] as const) as Promise<T>;
+    return this.page.evaluate(([name, src, a]) => new Function('bf', 'rt', 'arg', 'app', `return (async () => { ${src} })()`)((window as any).bf, (window as any).bf.rts[name], a, (window as any).bf.apps[name]), [this.name, body, arg] as const) as Promise<T>;
   }
 }
 

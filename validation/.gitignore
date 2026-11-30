@@ -1,0 +1,4 @@
+.build/
+.results/
+validation-report.json
+validation-report.md

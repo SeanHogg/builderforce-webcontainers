@@ -44,6 +44,16 @@ export function createPortDrain<P extends object>(release: (port: P) => void) {
       else release(port);
     },
 
+    /** Whether `reqId` was sent on `port` and has not settled: only that port may answer it. */
+    owns(port: P, reqId: number): boolean {
+      return inflight.get(port)?.has(reqId) ?? false;
+    },
+
+    /** The requests sent on `port` that have not settled. */
+    inflightOf(port: P): number[] {
+      return [...(inflight.get(port) ?? [])];
+    },
+
     /** `port` is released for good (timeout, detach): forget what was in flight on it. */
     forget(port: P): void {
       inflight.delete(port);

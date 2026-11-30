@@ -7,12 +7,14 @@ import * as app from '../../packages/browser/dist/app.js';
 import * as agents from '../../packages/browser/dist/agents.js';
 import * as recovery from '../../packages/browser/dist/recovery.js';
 import * as check from '../../packages/browser/dist/check/index.js';
+import * as security from '../../packages/browser/dist/security.js';
 
 const cfg: any = (window as any).__BF;
 const decoder = new TextDecoder();
 
 type Proc = { handle: any; out: string; done: boolean; code?: number };
 const rts: Record<string, any> = {};
+const apps: Record<string, any> = {};
 const procs: Record<number, Proc> = {};
 const events: Record<string, any[]> = {};
 const note = (name: string, value: any) => (events[name] ??= []).push(value);
@@ -95,8 +97,25 @@ async function request(name: string, port: number, req: any) {
   return { status: res.status, headers: res.headers, body: decoder.decode(res.body ?? new Uint8Array()) };
 }
 
+/** An application over a booted runtime, every provider the package ships; start() is the caller's (specs observe the states). */
+function createApp(name: string, spec: any, php: any = {}) {
+  const rt = rts[name];
+  const providers = [
+    app.createNodeProvider(rt),
+    app.createPgliteProvider(rt),
+    app.createPythonProvider(rt, { fs: rt.fs, training: rt.pythonTraining }),
+    app.createPhpProvider(rt, { fs: rt.fs, php, platform: rt.phpPlatform }),
+    app.createRustProvider(rt, { fs: rt.fs }),
+  ];
+  const application = app.startApplicationRuntime(spec, { runtime: rt, providers });
+  apps[name] = application;
+  application.onStateChange((change: any) => note(`${name}:app`, change));
+  application.onError((error: any) => note(`${name}:apperror`, { serviceId: error.serviceId, phase: error.phase, message: String(error.message) }));
+  return application;
+}
+
 (window as any).bf = {
-  cfg, web, app, agents, recovery, check, rts, procs, events,
+  cfg, web, app, agents, recovery, check, security, rts, apps, procs, events, createApp,
   boot, show, showUrl, start, waitFor, run, request, sleep,
   output: (pid: number) => procs[pid]?.out ?? '',
   done: (pid: number) => procs[pid]?.done ?? false,

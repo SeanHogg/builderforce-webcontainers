@@ -67,6 +67,12 @@ async function buildLauncherPage() {
 
 async function main() {
   await mkdir(buildDir, { recursive: true });
+  const pageOnly = process.argv.includes('--page-only'); // the harness host page only: dist/ is left as it is
+  if (!pageOnly) await buildDist();
+  await buildHostPage();
+}
+
+async function buildDist() {
   tsc(core, 'core');
   tsc(browser, 'browser');
   run('scripts/build-sw.mjs', 'service worker + process Workers (dist/assets.js)');
@@ -75,7 +81,11 @@ async function main() {
     notes.push({ step: 'launcher page', errors: ['scripts/build-launcher.mjs failed; the page was bundled by the harness with the idb helper of @seanhogg/builderforce-memory resolved from its dist/storage (the installed package predates its ./idb export)'], total: 1 });
     console.log('[build] launcher page: bundled by the harness fallback');
   }
-  // The harness host page: the package's built entry points, bundled for the browser.
+  await writeFile(join(buildDir, 'build-notes.json'), JSON.stringify(notes, null, 2));
+}
+
+/** The harness host page: the package's built entry points, bundled for the browser. */
+async function buildHostPage() {
   await build({
     entryPoints: { harness: join(validation, 'page/harness.ts') },
     outdir: buildDir,
@@ -92,8 +102,7 @@ async function main() {
   for (const file of ['dist/assets.js', 'dist/index.js', 'dist/launcher/page.js', 'dist/launcher/server/index.js', 'dist/packageProxy/server/cli.js', 'dist/launcher/server/cli.js']) {
     if (!existsSync(join(browser, file))) throw new Error(`The build did not produce packages/browser/${file}`);
   }
-  await writeFile(join(buildDir, 'build-notes.json'), JSON.stringify(notes, null, 2));
-  console.log(`[build] done (${notes.length} note(s))`);
+  console.log('[build] host page: ok');
 }
 
 main().catch((error) => {

@@ -96,7 +96,7 @@ export class EventEmitterBase {
   emit(event: string | symbol, ...args: unknown[]): boolean {
     const list = this._events?.get(event);
     if (event === 'error') {
-      this._events?.get(EventEmitterBase.errorMonitor)?.slice().forEach((l) => l.apply(this, args));
+      for (const monitor of this._events?.get(EventEmitterBase.errorMonitor)?.slice() ?? []) settleExit(monitor.apply(this, args));
       if (!list?.length) {
         const error = args[0];
         if (error instanceof Error) throw error;

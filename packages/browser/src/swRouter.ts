@@ -116,8 +116,20 @@ export function createSwRouter(options: SwRouterOptions) {
     hasRemap: (clientId) => clientServers.has(clientId),
   });
 
-  /** Stop listening to `port` and close it (and forget what was in flight on it). */
+  /** Answer what is still in flight on a port that is going away: a 502 for a request, an error for a stream. */
+  function failInFlight(port: PortLike): void {
+    for (const reqId of drain.inflightOf(port)) {
+      const answer = pending.get(reqId);
+      pending.delete(reqId);
+      answer?.({ type: 'response', reqId, status: 502, headers: TEXT, body: 'The preview detached before it answered.' });
+      streams.get(reqId)?.error(new Error('The preview detached.')); // a no-op on a stream that already closed
+      streams.delete(reqId);
+    }
+  }
+
+  /** Stop listening to `port`, close it, and fail whatever is still in flight on it. */
   function closePort(port: PortLike): void {
+    failInFlight(port);
     drain.forget(port);
     port.onmessage = null;
     port.close?.();
@@ -146,8 +158,10 @@ export function createSwRouter(options: SwRouterOptions) {
     port.onmessage = (event) => {
       const reply = event.data;
       const routes = ingressRoutesOf(reply);
-      if (routes) return ingress.set(id, routes);
+      // Only the current port speaks for the preview's routes; a retired one is only finishing its requests.
+      if (routes) return ports.get(id) === port ? ingress.set(id, routes) : undefined;
       if (!isWireReply(reply)) return;
+      if (!drain.owns(port, reply.reqId)) return; // a port answers only the requests sent on it
       if (reply.type === 'response') {
         pending.get(reply.reqId)?.(reply);
         pending.delete(reply.reqId);
@@ -180,18 +194,32 @@ export function createSwRouter(options: SwRouterOptions) {
    * attach). An attach carries no egress: that is the worker's own configuration.
    */
   async function acceptAttach(id: string, port: PortLike, client: AttachClient | null | undefined, proof: AttachProof | null | undefined): Promise<boolean> {
-    attaching.set(id, (attaching.get(id) ?? 0) + 1);
+    // Only the preview's own page (or the first claimant) counts as "an attach on its way": another window that
+    // may attach could otherwise hold the counter up and keep the real page from being asked again.
+    const owner = guard.ownerOf(id);
+    const counted = owner === undefined || owner === client?.id;
+    if (counted) attaching.set(id, (attaching.get(id) ?? 0) + 1);
+    let accepted = false;
     try {
-      if (await guard.checkAttach(id, client, proof)) {
-        attach(id, port, attachProofOf(proof)!.nonce);
-        return true;
-      }
+      accepted = await guard.checkAttach(id, client, proof);
+      if (accepted) attach(id, port, attachProofOf(proof)!.nonce);
     } finally {
-      const left = (attaching.get(id) ?? 1) - 1;
-      if (left > 0) attaching.set(id, left);
-      else attaching.delete(id);
+      if (counted) {
+        const left = (attaching.get(id) ?? 1) - 1;
+        if (left > 0) attaching.set(id, left);
+        else attaching.delete(id);
+      }
     }
+    if (accepted) return true;
     port.close?.();
+    // A request waited on this attach (and so did not ask for another): ask now that it is refused.
+    if (counted && !attaching.has(id) && waiters.has(id) && !ports.has(id)) {
+      try {
+        await options.requestReattach(id);
+      } catch (error) {
+        guard.report({ reason: 'ingress.attach_rejected', id, clientId: client?.id, message: `re-attach request failed: ${String(error)}` });
+      }
+    }
     return false;
   }
 
@@ -278,7 +306,8 @@ export function createSwRouter(options: SwRouterOptions) {
   }
 
   async function respond(target: PreviewTarget, details?: RequestDetails): Promise<RoutedResponse> {
-    const port = await portFor(target.id);
+    await portFor(target.id);
+    const port = ports.get(target.id); // read again: the port it woke may have been replaced since
     if (!port) return { status: 503, headers: TEXT, body: 'This preview is not running in any open tab.' };
     const reqId = ++nextId;
     return new Promise((resolve) => {

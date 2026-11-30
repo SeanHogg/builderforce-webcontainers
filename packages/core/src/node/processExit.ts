@@ -27,7 +27,7 @@ export function settleExit(result: unknown): void {
 export function queueCallback(fn: () => void): void {
   queueMicrotask(() => {
     try {
-      fn();
+      settleExit(fn());
     } catch (error) {
       if (!(error instanceof ProcessExit)) throw error;
     }

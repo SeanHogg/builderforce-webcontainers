@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ProcessExit, settleExit } from '../../src/node/processExit.js';
+import { ProcessExit, queueCallback, settleExit } from '../../src/node/processExit.js';
 import { kernelWith, readAll } from './helpers.js';
 
 /** The handler `settleExit` hangs on a promise, captured instead of run by a real rejection. */
@@ -25,6 +25,32 @@ describe('settleExit', () => {
     expect(() => handle(new ProcessExit(0))).not.toThrow();
     const failure = new Error('real failure');
     expect(() => handle(failure)).toThrowError(failure);
+  });
+});
+
+describe('a builtin callback into user code', () => {
+  it('regression: queueCallback settles an async callback that ends the process', async () => {
+    queueCallback(async () => {
+      await null;
+      throw new ProcessExit(0);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20)); // an escaped rejection fails the run
+  });
+
+  it('regression: an async errorMonitor listener that ends the process is not an unhandled rejection', async () => {
+    const kernel = kernelWith({
+      'index.js': `
+        const { EventEmitter, errorMonitor } = require('events');
+        const bus = new EventEmitter();
+        bus.on(errorMonitor, async () => { await null; process.exit(0); });
+        bus.on('error', () => {});
+        setTimeout(() => bus.emit('error', new Error('x')), 5);
+      `,
+    });
+    const proc = kernel.run('node', ['index.js']);
+    const [code] = await Promise.all([proc.wait(), readAll(proc.combinedOutput)]);
+    expect(code).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
 });
 

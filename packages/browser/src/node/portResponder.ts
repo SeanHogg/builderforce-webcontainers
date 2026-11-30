@@ -144,7 +144,7 @@ export interface PortResponder {
 
 /** One per service-worker channel (request ids are unique within a channel). */
 export function createPortResponder(host: ProcessHost, options?: PortResponderOptions): PortResponder {
-  const streaming = new Map<number, () => void>();
+  const streaming = new Map<number, { stop: () => void; post: (reply: WireReply, transfer: Transferable[]) => void }>();
   return {
     async serve(request, post, caller) {
       const { reqId } = request;
@@ -155,9 +155,9 @@ export function createPortResponder(host: ProcessHost, options?: PortResponderOp
         return post({ type: 'response', reqId, status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE }, body: String(error instanceof Error ? error.message : error) }, []);
       }
       post({ type: 'response', reqId, status: opened.status, headers: opened.headers, body: null, streaming: true }, []);
-      streaming.set(
-        reqId,
-        drainBody(opened.body, {
+      streaming.set(reqId, {
+        post,
+        stop: drainBody(opened.body, {
           chunk(data) {
             const buffer = transferable(data);
             post({ type: 'chunk', reqId, data: buffer }, [buffer]);
@@ -167,14 +167,18 @@ export function createPortResponder(host: ProcessHost, options?: PortResponderOp
             post(error ? { type: 'end', reqId, error } : { type: 'end', reqId }, []);
           },
         }),
-      );
+      });
     },
     cancel(reqId) {
-      streaming.get(reqId)?.();
+      streaming.get(reqId)?.stop();
       streaming.delete(reqId);
     },
     dispose() {
-      for (const stop of streaming.values()) stop();
+      // Tell the worker's side the stream is over, or its preview (an EventSource) waits on a body that never ends.
+      for (const [reqId, { stop, post }] of streaming) {
+        stop();
+        post({ type: 'end', reqId, error: 'detached' }, []);
+      }
       streaming.clear();
     },
   };
