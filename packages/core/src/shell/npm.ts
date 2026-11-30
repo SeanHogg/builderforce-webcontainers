@@ -8,6 +8,7 @@
 import { join } from '../paths.js';
 import { installPackages, type InstallOptions } from '../installer/install.js';
 import { readNpmConfig } from '../installer/npmrc.js';
+import { configValue } from '../installer/configValue.js';
 import type { PackageJson } from '../installer/spec.js';
 import { binDirectories, findExecutable } from '../system/commands.js';
 import { findPackageScope } from '../node/resolve.js';
@@ -198,6 +199,15 @@ export async function npmCommand(ctx: CommandContext, shell: Shell, input: JobIn
     case 'exec':
     case 'x':
       return npxCommand({ ...ctx, args: rest.filter((a) => a !== '--') }, shell, input);
+    case 'config': {
+      const value = operands[0] === 'get' && operands[1] ? configValue(operands[1], { env: ctx.env, registry: ctx.system.registry }) : undefined;
+      if (value === undefined) {
+        ctx.io.stderr('npm error Only `npm config get registry` is supported\n');
+        return 1;
+      }
+      ctx.io.stdout(`${value}\n`);
+      return 0;
+    }
     case 'help':
     case '-h':
     case '--help':

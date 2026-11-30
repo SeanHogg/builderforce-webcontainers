@@ -2,13 +2,15 @@
  * `execSync`, `execFileSync` and `spawnSync`, as Node returns and throws them,
  * over `System.spawnSync` (system/syncSpawn.ts: the host runs the child through
  * the asynchronous spawn while this process blocks on a SharedArrayBuffer).
+ * A few pure queries are answered in-process (syncAnswers.ts), isolated or not.
  * Without a `spawnSync` on the system the host is not cross-origin isolated and
- * every call throws `SyncChildUnavailableError`: isolation is never required.
+ * every other call throws `SyncChildUnavailableError`: isolation is never required.
  */
 import { Buffer } from './buffer.js';
 import { childEnv, invocationOf, quote } from './childInvocation.js';
 import type { ChildProcessDeps } from './childProcess.js';
 import { ERRNO } from './fs/stats.js';
+import { answerSync } from './syncAnswers.js';
 import type { SyncSpawnOutcome } from '../system/syncSpawn.js';
 
 export const SYNC_CHILD_DOC = 'README.md#synchronous-child-processes';
@@ -60,6 +62,8 @@ const stdioOf = (options: SyncOptions, fd: 0 | 1 | 2): unknown => (Array.isArray
 
 export function createSyncChild(deps: ChildProcessDeps) {
   function run(api: string, command: string, args: string[], options: SyncOptions) {
+    const answer = answerSync([command, ...args].join(' '), { env: childEnv(options, deps.env), registry: deps.system.registry });
+    if (answer !== undefined) return { outcome: { status: 0, signal: null, stdout: new TextEncoder().encode(answer), stderr: new Uint8Array(0) } as SyncSpawnOutcome, failure: undefined };
     const spawnSync = deps.system.spawnSync;
     if (!spawnSync) throw new SyncChildUnavailableError(api);
     const [file, argv] = invocationOf(command, args, options);

@@ -54,11 +54,16 @@ export class ServerResponse extends OutgoingHeaders {
     return this;
   }
   override flushHeaders(): void {
-    this.sendHead();
+    this._implicitHeader();
   }
-  /** Node internals that middleware (compression, on-headers) patch around: send the head now; is it out yet? */
+  /**
+   * The head goes out through `this.writeHead`, as in Node (`_implicitHeader() { this.writeHead(this.statusCode) }`),
+   * so a `writeHead` that middleware replaced runs: `on-headers` hooks (compression decides whether to compress, and
+   * only then hands `drain` listeners it was holding back to the response) fire on a `flushHeaders()` or a first
+   * `write()` exactly as they do on an explicit `writeHead`.
+   */
   _implicitHeader(): void {
-    this.sendHead();
+    if (!this.headWritten) this.writeHead(this.statusCode);
   }
   get _header(): boolean {
     return this.headersSent;
@@ -71,14 +76,14 @@ export class ServerResponse extends OutgoingHeaders {
   detachSocket(): void {}
 
   override _write(chunk: Uint8Array, _encoding: string, callback: () => void): void {
-    this.sendHead();
+    this._implicitHeader();
     // Backpressure: the write completes when the body has room, so `write()` returns false and 'drain' follows, as in Node.
     if (!this.hungUp && this.req.method !== 'HEAD' && !NO_BODY.has(this.statusCode)) this.sink.chunk(new Uint8Array(chunk), callback);
     else callback();
   }
 
   override _final(callback: () => void): void {
-    this.sendHead();
+    this._implicitHeader();
     if (!this.hungUp) this.sink.end();
     callback();
   }
