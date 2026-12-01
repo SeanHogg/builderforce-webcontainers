@@ -17,6 +17,7 @@ import { createProblemsPanel } from './problemsPanel.js';
 import { createServicesPanel, type ServicesPanelActions } from './servicesPanel.js';
 
 export function createLauncherView(container: HTMLElement, labels: LauncherLabels, actions: ServicesPanelActions) {
+  let readRuntime: (() => string[]) | undefined;
   const header = createHeaderBar(labels);
   const preview = createPreviewPanel(labels);
   // "Copy diagnostics" reads every panel's state at the moment of the click.
@@ -28,6 +29,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
       userAgent: navigator.userAgent,
       ...header.snapshot(),
       ...(summary ? { summary } : {}),
+      runtime: readRuntime?.(),
       services: services.current(),
       problems: messages,
       logs: logs.allLines(),
@@ -71,7 +73,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
     logs.setServices(list.map((service) => service.id));
   }
 
-  return { header, preview, logs, services, problems, update };
+  return { header, preview, logs, services, problems, update, setRuntimeDiagnostics(read: () => string[]) { readRuntime = read; } };
 }
 
 export type LauncherView = ReturnType<typeof createLauncherView>;

@@ -9,6 +9,7 @@
 import type { ApplicationRuntime, ServiceLogEntry } from '../../app/types.js';
 import { DEFAULT_LAUNCHER_LABELS, formatLabel, resolveLabels, type LauncherLabels } from '../labels.js';
 import type { LaunchInfo } from '../protocol.js';
+import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
 import { planLaunch } from './launchPlan.js';
@@ -55,6 +56,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.header.setStatus(labels.bootingRuntime);
   const { runtime, application } = await bootApplication(plan, info, snapshot, { ...runtimeDeps, hostRelay: client.hostRelay() });
   hold.application = application;
+  view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
   const refresh = () => view.update(application.listServices());
   application.onStateChange(refresh);
   application.onError(refresh);

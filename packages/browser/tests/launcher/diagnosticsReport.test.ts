@@ -1,6 +1,6 @@
 /** The launcher page's "Copy diagnostics" report: everything the page holds, as plain text. */
 import { describe, expect, it } from 'vitest';
-import { buildDiagnosticsReport, type DiagnosticsState } from '../../src/launcher/page/diagnosticsReport.js';
+import { buildDiagnosticsReport, launcherRuntimeDiagnostics, type DiagnosticsState } from '../../src/launcher/page/diagnosticsReport.js';
 
 const base = (): DiagnosticsState => ({
   now: new Date('2026-11-21T09:00:00.000Z'),
@@ -74,4 +74,21 @@ describe('buildDiagnosticsReport', () => {
     expect(report).toContain('Production: yes');
     expect(report).toContain('Summary: builderforce.json has errors, so nothing was started.');
   });
+});
+
+it('copies current resource counts and only the active application shield summaries', () => {
+  const runtime = {
+    listProcesses: () => [{ ports: [8000] }, { ports: [8000, 8001] }],
+    diagnostics: () => ({ cdn: { requests: 11, errors: 1 }, cache: 'warm' }),
+    security: () => ({ events: (scope: { applicationId: string }) => {
+      expect(scope).toEqual({ applicationId: 'app-7' });
+      return [{ occurredAt: 7, context: { serviceId: 'api' }, ruleId: 'egress', reasonCode: 'origin', action: 'block', evidence: 'SECRET_EVIDENCE' }];
+    } }),
+  } as unknown as Parameters<typeof launcherRuntimeDiagnostics>[0];
+  const report = buildDiagnosticsReport({ ...base(), runtime: launcherRuntimeDiagnostics(runtime, 'app-7') });
+  expect(report).toContain('Processes: 2');
+  expect(report).toContain('Listening ports: 2');
+  expect(report).toContain('Package CDN requests: 11 (errors: 1)');
+  expect(report).toContain('7 api egress origin block');
+  expect(report).not.toContain('SECRET_EVIDENCE');
 });
