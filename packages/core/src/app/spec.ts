@@ -40,6 +40,8 @@ export interface DatabaseSpec {
   provider: string;
   /** Data outlives the application (kept outside the project files). */
   persistent: boolean;
+  /** Optional in-memory byte budget for the Redis-compatible server, in MiB. */
+  maxMemoryMb?: number;
   /** Database name. Default: the service id. */
   name?: string;
   /** Default `postgres`. */
@@ -77,7 +79,7 @@ export interface ServiceSpec {
   /** Required for `database` services. */
   database?: DatabaseSpec;
   /** Host-delivered resources this service uses. Not `dependsOn` — nothing to wait for. Browser-runtime seam only. */
-  resourceUses?: readonly { id: string; type: 'ai' | 'connection' | 'object-storage'; models?: readonly string[] }[];
+  resourceUses?: readonly { id: string; type: 'ai' | 'connection' | 'object-storage' | 'queue'; models?: readonly string[] }[];
 }
 
 /** One ingress route: requests whose path starts with `path` go to `serviceId`'s port. */

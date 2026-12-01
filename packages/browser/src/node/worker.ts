@@ -14,12 +14,13 @@ import { createWorkerProcess } from './workerProcess.js';
 import { createCacheStoragePackageCache } from '../packageCache.js';
 import type { HostToWorker } from './protocol.js';
 import { createDatabaseWorker } from '../database/databaseWorker.js';
+import { createValkeyWorker, type ValkeyMessage } from '../database/valkey/worker.js';
 import { isDatabaseOpen, type ToDatabase } from '../database/databaseProtocol.js';
 import { deletePgliteStorage, pgliteFrom } from '../database/pgliteLoader.js';
 
 interface WorkerScope {
   postMessage(message: unknown, transfer?: Transferable[]): void;
-  addEventListener(type: 'message', listener: (event: { data: HostToWorker | ToDatabase }) => void): void;
+  addEventListener(type: 'message', listener: (event: { data: HostToWorker | ToDatabase | ValkeyMessage }) => void): void;
   addEventListener(type: 'error', listener: (event: { error: unknown; message: string; preventDefault(): void }) => void): void;
   addEventListener(type: 'unhandledrejection', listener: (event: { reason: unknown; preventDefault(): void }) => void): void;
 }
@@ -63,6 +64,6 @@ const startDatabase = () =>
   });
 
 scope.addEventListener('message', (event) => {
-  receive ??= (isDatabaseOpen(event.data) ? startDatabase() : startProcess()).receive as (message: never) => void;
+  receive ??= (event.data.type === 'valkey-open' ? createValkeyWorker() : isDatabaseOpen(event.data) ? startDatabase() : startProcess()).receive as (message: never) => void;
   receive(event.data as never);
 });

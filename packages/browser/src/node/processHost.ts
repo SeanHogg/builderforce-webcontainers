@@ -71,7 +71,7 @@ import { DevHandoffs } from './devHandoffs.js';
 
 /** The part of `Worker` the host uses — a real Worker, or an in-thread fake in tests. */
 export interface WorkerLike {
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   onmessage: ((event: { data: unknown }) => void) | null;
   onerror?: ((event: { message?: string }) => void) | null;
   terminate(): void;

@@ -1,0 +1,20 @@
+vado
+
+This project includes packages/wasm/valkey/valkey.wasm, a WebAssembly build of
+Valkey (https://github.com/valkey-io/valkey), Copyright (c) 2024-present, Valkey
+contributors, and Copyright (c) 2006-2020, Redis Ltd., made with valkey-wasm
+(https://github.com/michaelkremenetsky/valkey-wasm), Copyright (c) 2026-present,
+Michael Kremenetsky. Both are licensed under the BSD 3-Clause License; see
+packages/wasm/LICENSE. packages/wasm/valkey/patches/ lists the changes made for
+this build.
+
+The packages/wasm/ directory, which builds that module from upstream Valkey, is
+derived from valkey-wasm: the WASI shims in packages/wasm/wasi/, the build
+scripts and the patches. It is licensed under the BSD 3-Clause License; see
+packages/wasm/LICENSE.
+
+It also includes packages/wasm/redis/redis.wasm, a WebAssembly build of Redis
+8.12.0 (https://github.com/redis/redis), Copyright (c) Redis Ltd., distributed
+under the GNU Affero General Public License v3 (one of Redis 8's three licenses);
+see packages/wasm/redis/LICENSE.txt and packages/wasm/redis/README.md, which says
+where its source is.

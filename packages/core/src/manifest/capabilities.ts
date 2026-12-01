@@ -25,8 +25,8 @@ const CLOUD_ONLY_MODULES = 'Infrastructure modules are applied only by a custome
 
 export const RESOURCE_CAPABILITIES: Readonly<Record<ResourceType, CapabilityRow>> = {
   postgres: { browser: yes('pglite'), cloudflare: yes('neon'), aws: yes('rds'), azure: yes('azure-postgres'), gcp: yes('cloud-sql') },
-  redis: { browser: LATER('Redis'), cloudflare: yes('upstash'), aws: yes('elasticache'), azure: yes('azure-cache'), gcp: yes('memorystore') },
-  queue: { browser: LATER('A queue'), cloudflare: yes('cloudflare-queues'), aws: yes('sqs'), azure: yes('service-bus'), gcp: yes('pubsub') },
+  redis: { browser: yes('valkey'), cloudflare: yes('upstash'), aws: yes('elasticache'), azure: yes('azure-cache'), gcp: yes('memorystore') },
+  queue: { browser: yes('valkey'), cloudflare: yes('cloudflare-queues'), aws: yes('sqs'), azure: yes('service-bus'), gcp: yes('pubsub') },
   'object-storage': { browser: yes('indexeddb-s3'), cloudflare: yes('r2'), aws: yes('s3'), azure: yes('blob-storage'), gcp: yes('gcs') },
   mail: { browser: LATER('The mail catcher'), cloudflare: yes('connection'), aws: yes('connection'), azure: yes('connection'), gcp: yes('connection') },
   graph: {

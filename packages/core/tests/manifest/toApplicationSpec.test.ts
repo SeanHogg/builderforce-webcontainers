@@ -61,14 +61,18 @@ describe('toApplicationSpec', () => {
     expect(issues).toContainEqual(expect.objectContaining({ code: 'debug-in-production', severity: 'error' }));
   });
 
-  it('declines redis in the browser with the capability reason, and the app still runs', () => {
+  it('maps a Redis queue to its durable database and keeps unsupported queue engines explicit', () => {
     const manifest = reactNodePostgres();
     manifest.resources!.cache = { type: 'redis' };
-    manifest.services!.api!.uses = ['db', 'cache'];
+    manifest.resources!.tasks = { type: 'queue', engine: 'redis', on: 'cache' };
+    manifest.resources!.external = { type: 'queue', engine: 'native' };
+    manifest.services!.api!.uses = ['db', 'tasks'];
     const { spec, declined } = toApplicationSpec(manifest, 'local', { projectId });
-    expect(declined).toEqual([{ id: 'cache', reason: expect.stringContaining('arrives in a later release') }]);
+    expect(declined).toEqual([{ id: 'external', reason: expect.stringContaining('Redis queues') }]);
     expect(spec).not.toBeNull();
-    expect(spec!.services.map((service) => service.id)).not.toContain('cache');
+    expect(spec!.services.find(service => service.id === 'cache')).toMatchObject({ runtime: 'valkey', database: { engine: 'redis', persistent: true } });
+    expect(spec!.services.find(service => service.id === 'api')?.dependsOn).toContain('cache');
+    expect(serviceEnv(spec!, 'api').TASKS_QUEUE).toBe('tasks');
   });
 
   it('never hands a frontend database credentials, even when it uses the database', () => {
@@ -87,11 +91,11 @@ describe('toApplicationSpec', () => {
     expect(spec!.services.find((service) => service.id === 'db')?.port).toBe(5433);
   });
 
-  it('runs the design example in the browser: postgres hosted, the rest declined, jobs a warning', () => {
+  it('runs the design example with Postgres, Redis, queues and S3, and reports its remaining unsupported capabilities', () => {
     const { manifest } = parseManifest(DESIGN_EXAMPLE_JSON);
     const { spec, declined, issues } = toApplicationSpec(manifest!, 'local', { projectId });
     expect(spec).not.toBeNull();
-    expect(declined.map((entry) => entry.id)).toEqual(['cache', 'tasks', 'files', 'mail']);
+    expect(declined.map((entry) => entry.id)).toEqual(['mail']);
     expect(issues.map((issue) => [issue.code, issue.severity, issue.path])).toEqual([
       ['jobs-not-run', 'warning', 'jobs.nightly'],
       ['jobs-not-run', 'warning', 'jobs.poll'],

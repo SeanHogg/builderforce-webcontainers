@@ -13,7 +13,9 @@
 // Worker, an Express app) can serve them straight from the installed package
 // without copying files.
 import { build } from 'esbuild';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+await mkdir('dist/database/valkey/vendor', { recursive: true });
+await copyFile('src/database/valkey/vendor/engine.js', 'dist/database/valkey/vendor/engine.js');
 
 async function bundle(entry) {
   const result = await build({
