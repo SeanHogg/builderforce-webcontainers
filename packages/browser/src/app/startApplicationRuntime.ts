@@ -20,6 +20,7 @@ import {
 import { hashAlgorithm } from '@seanhogg/builderforce-webcontainers-core';
 import { applicationDiagnostics } from './appDiagnostics.js';
 import { startAiGateway } from './aiGateway.js';
+import { bindObjectStorage } from './objectStorage.js';
 import { messageOf } from './asyncHelpers.js';
 import { ServiceFailure } from './awaitReadiness.js';
 import { createListeners } from './listeners.js';
@@ -89,7 +90,9 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     return baseUrl ? { baseUrl } : undefined;
   };
 
+  let storage: ReturnType<typeof bindObjectStorage>;
   try {
+    storage = bindObjectStorage(spec, applicationId, listenHttp);
     for (const id of graph.startOrder) {
       // Start order: every dependency is created before its dependents.
       const dependencies = graph.dependenciesOf(id).map((dependency) => services.get(dependency)!);
@@ -97,7 +100,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
         id,
         superviseService({
           spec: spec.services.find((service) => service.id === id)!,
-          env: serviceEnv(spec, id, { databaseCredentials, aiEndpoint }),
+          env: { ...storage.environment.get(id), ...serviceEnv(spec, id, { databaseCredentials, aiEndpoint }) },
           registry,
           logs,
           onStateChange: (change) => stateChanges.emit(change),
@@ -115,6 +118,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       );
     }
   } catch (error) {
+    storage!?.close();
     gateway?.close();
     throw error;
   }
@@ -132,6 +136,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
   /** The spec's ingress routes, in force on the application's preview origins while it runs (W11). */
   let unregisterIngress: (() => void) | undefined;
   const register = () => {
+    storage.open();
     gateway?.open(); // a stop() closed the port; reopen it (same port, same env) before any service starts
     unregisterGraph ??= portPolicy.register(applicationId, spec);
     if (spec.ingress?.routes.length) unregisterIngress ??= options.runtime.registerIngress?.(applicationId, spec);
@@ -141,6 +146,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     unregisterIngress?.();
     unregisterIngress = undefined;
     for (const id of graph.stopOrder) await service(id).stop();
+    storage.close();
     gateway?.close(); // this handle's ports only; start() reopens them on the same port numbers
     // Another handle can own this name after a rejected start or a completed stop.
     if (named && (!registeredGraph || registeredGraph !== unregisterGraph)) return;

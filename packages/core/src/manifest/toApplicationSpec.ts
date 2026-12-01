@@ -68,10 +68,13 @@ function applicationService(id: string, service: ManifestService, environment: R
   const usedDatabases = (service.uses ?? []).filter((use) => databaseIds.has(use));
   const dependsOn = [...new Set([...(service.dependsOn ?? []), ...usedDatabases])];
   // Host-delivered uses (`ai`, `connection`) ride on `resourceUses` — the browser seam `serviceEnv` and the port policy read.
-  const resourceUses = (service.uses ?? []).flatMap((use) => {
+  const resourceUses = (service.uses ?? []).flatMap<NonNullable<ServiceSpec['resourceUses']>[number]>((use) => {
     const resource = resources[use];
+    if (environment.target === 'browser' && resource?.type === 'object-storage') {
+      return [{ id: use, type: resource.type }];
+    }
     if (!resource || !HOST_DELIVERED.has(resource.type)) return [];
-    const entry: { id: string; type: 'ai' | 'connection'; models?: readonly string[] } = { id: use, type: resource.type as 'ai' | 'connection' };
+    const entry: NonNullable<ServiceSpec['resourceUses']>[number] = { id: use, type: resource.type as 'ai' | 'connection' };
     if (resource.type === 'ai' && resource.models) entry.models = [...resource.models];
     return [entry];
   });
@@ -137,7 +140,7 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
     if (resource.type === 'postgres' && defaultPort !== undefined && capability.provider) {
       specServices.push(databaseService(id, resource, capability.provider, freePort(defaultPort, takenPorts)));
       databaseIds.add(id);
-    } else if (!HOST_DELIVERED.has(resource.type)) {
+    } else if (!HOST_DELIVERED.has(resource.type) && !(resource.type === 'object-storage' && environment.target === 'browser')) {
       // Host-delivered resources (vault connections, the AI gateway) reach services through the host; anything else hosted is the deployment's to provision.
       declined.push({ id, reason: `"${resource.type}" resources on ${environment.target} are provisioned by its deployment, not run by the application runtime.` });
     }
