@@ -38,8 +38,10 @@ class ChannelEnd implements ByteChannel {
    * in order, once one attaches. Anything arriving while it is non-empty or draining queues
    * behind it, so order holds across a reader that comes and goes.
    */
-  private backlog: Uint8Array[] = [];
+  private backlog: Array<{ bytes: Uint8Array; credited: boolean }> = [];
   private backlogBytes = 0;
+  /** Backlogged bytes the writer was already credited for before this end went manual; `consumed` pays this down first. */
+  private precredited = 0;
   private draining = false;
   /** The far end hung up (`closeHeard`); listeners are told (`closeDelivered`) only once the backlog is drained. */
   private closeHeard = false;
@@ -58,7 +60,10 @@ class ChannelEnd implements ByteChannel {
   }
 
   manualFlowControl(): void {
+    if (this.manual) return;
     this.manual = true;
+    // Bytes already backlogged were credited when taken in; the reader's own `consumed` for them must not credit again.
+    this.precredited = this.backlog.reduce((sum, entry) => sum + (entry.credited ? entry.bytes.byteLength : 0), 0);
   }
 
   close(): void {
@@ -72,9 +77,9 @@ class ChannelEnd implements ByteChannel {
     });
   }
 
-  private deliver(bytes: Uint8Array): void {
+  private deliver(bytes: Uint8Array, credited = false): void {
     for (const listener of [...this.data]) listener(bytes);
-    if (!this.manual) this.consumed(bytes.byteLength);
+    if (!this.manual && !credited) this.consumed(bytes.byteLength);
   }
 
   private receive(bytes: Uint8Array): void {
@@ -83,11 +88,17 @@ class ChannelEnd implements ByteChannel {
     if (this.backlogBytes + bytes.byteLength > limit) {
       this.backlog = [];
       this.backlogBytes = 0;
+      this.precredited = 0;
       (this.options.onOverflow ?? ((m) => console.error(m)))(`byte channel: no reader for more than ${limit} bytes; closing the connection`);
       this.close();
       return;
     }
-    this.backlog.push(bytes);
+    // Deliberate trade-off: an end with no reader yet acknowledges bytes into its backlog (like a
+    // socket receive buffer), so a writer is not stalled by a late reader. Past the cap the channel
+    // closes via onOverflow rather than silently dropping data.
+    const credited = !this.manual;
+    if (credited) this.consumed(bytes.byteLength);
+    this.backlog.push({ bytes, credited });
     this.backlogBytes += bytes.byteLength;
   }
 
@@ -97,9 +108,9 @@ class ChannelEnd implements ByteChannel {
     this.draining = true;
     queueMicrotask(() => {
       while (this.backlog.length && this.data.size) {
-        const bytes = this.backlog.shift()!;
+        const { bytes, credited } = this.backlog.shift()!;
         this.backlogBytes -= bytes.byteLength;
-        this.deliver(bytes);
+        this.deliver(bytes, credited);
       }
       this.draining = false;
       this.deliverClose();
@@ -123,6 +134,11 @@ class ChannelEnd implements ByteChannel {
   }
 
   consumed(bytes: number): void {
+    if (bytes > 0 && this.precredited > 0) {
+      const paid = Math.min(bytes, this.precredited);
+      this.precredited -= paid;
+      bytes -= paid;
+    }
     if (this.closed || bytes <= 0) return;
     queueMicrotask(() => {
       for (const listener of this.peer.credits) listener(bytes);

@@ -113,7 +113,8 @@ describe('lintProject', () => {
   it('reports a file the linter throws on, and carries on with the rest', async () => {
     const verify = vi.fn((_t: string, _c: unknown, o: { filename: string }) => {
       if (o.filename === 'src/a.ts') throw new Error('parser crashed');
-      return [message()];
+      // Only the source files carry the finding; the project's own eslint.config.js (linted too, as ESLint does) is clean.
+      return o.filename.startsWith('src/') ? [message()] : [];
     });
     const result = await lintProject(project({ ...CONFIG, 'src/a.ts': 'x', 'src/b.ts': 'y' }), { linter: { verify } });
     expect(result.diagnostics.map((d) => [d.file, d.message])).toEqual([

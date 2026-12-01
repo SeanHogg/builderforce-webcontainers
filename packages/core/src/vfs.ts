@@ -137,8 +137,8 @@ export class VirtualFileSystem {
     if (key === '/') return;
     const existed = this.base.hasDir(key);
     const promoted = existed && !this.base.isExplicit(key);
-    this.base.markExplicit(key);
     this.ensureDir(key);
+    this.base.markExplicit(key);
     if (existed) {
       if (promoted) this.emit({ type: 'mkdir', path: key, promoted: true }, true);
       return;
@@ -156,8 +156,8 @@ export class VirtualFileSystem {
       const key = normalizePath(dir);
       if (key === '/') continue;
       if (this.base.hasFile(key)) throw new Error(`EEXIST: file already exists, mkdir '${key}'`);
-      this.base.markExplicit(key);
       this.ensureDir(key);
+      this.base.markExplicit(key);
     }
     const now = Date.now();
     for (const [path, contents] of files) {
@@ -213,6 +213,7 @@ export class VirtualFileSystem {
     if (!this.exists(source)) throw new Error(`ENOENT: no such file or directory, rename '${source}' -> '${target}'`);
     if (this.exists(target)) throw new Error(`EEXIST: file already exists, rename '${source}' -> '${target}'`);
     if (target.startsWith(source + '/')) throw new Error(`EINVAL: cannot move '${source}' into itself`);
+    this.assertNoFileAncestor(target); // before anything is removed: a failed move leaves the source intact
     if (this.base.hasFile(source)) {
       const contents = this.content(source)!;
       this.removeFile(source);
@@ -312,11 +313,18 @@ export class VirtualFileSystem {
     this.children.get(parent)!.add(key.slice(key.lastIndexOf('/') + 1));
   }
 
+  /** Throws ENOTDIR when a file sits on `key`'s ancestor path (what `ensureDir` would hit), without changing anything. */
+  private assertNoFileAncestor(key: string): void {
+    for (let dir = dirname(key); dir !== '/'; dir = dirname(dir)) {
+      if (this.base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
+    }
+  }
+
   private ensureDir(dir: string): void {
     if (this.base.entriesOf(dir)) return;
     if (this.base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
+    this.link(dir); // throws on a file ancestor before anything is recorded
     this.children.set(dir, new Set());
-    this.link(dir);
   }
 
   /** Detach `key` from its parent, pruning implicit ancestors left empty. */

@@ -39,7 +39,7 @@ describe('sync child processes: registry query', () => {
 
   it('regression: `npm config get registry` works through execSync on a host that is not cross-origin isolated (Next 15 failed with "Failed to get registry" and never served a page)', () => {
     const api = createSyncChild(deps({}));
-    expect(api.execSync('npm config get registry --no-workspaces', { env: { PATH: '/bin' } }).toString().trim()).toBe(DEFAULT_CONFIG_REGISTRY);
+    expect(api.execSync('npm config get registry --no-workspaces', { env: { PATH: '/bin' } })?.toString().trim()).toBe(DEFAULT_CONFIG_REGISTRY);
     expect(api.execSync('npm config get registry', { encoding: 'utf8' })).toBe(DEFAULT_CONFIG_REGISTRY + '\n');
   });
 

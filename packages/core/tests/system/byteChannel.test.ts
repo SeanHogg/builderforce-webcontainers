@@ -122,4 +122,56 @@ describe('byte channel', () => {
     await tick();
     expect(seen).toEqual([]);
   });
+
+  it('regression: a writer is credited for bytes held for a reader that has not attached, and not twice when it does', async () => {
+    const [a, b] = createChannelPair();
+    const credits: number[] = [];
+    a.onConsumed((n) => credits.push(n));
+    a.send(new Uint8Array(5));
+    await tick();
+    expect(credits).toEqual([5]);
+    b.onData(() => {});
+    await tick();
+    expect(credits).toEqual([5]);
+  });
+
+  it('regression: bytes backlogged on a default end, then manualFlowControl() and consumed(n), credit the writer once', async () => {
+    const [a, b] = createChannelPair();
+    const credits: number[] = [];
+    a.onConsumed((n) => credits.push(n));
+    a.send(new Uint8Array(5));
+    a.send(new Uint8Array(3));
+    await tick();
+    expect(credits).toEqual([5, 3]);
+    b.manualFlowControl();
+    b.onData((d) => b.consumed(d.length));
+    await tick();
+    expect(credits.reduce((x, y) => x + y, 0)).toBe(8);
+  });
+
+  it('regression: once the precredited bytes are paid down, consumed() credits normally', async () => {
+    const [a, b] = createChannelPair();
+    const credits: number[] = [];
+    a.onConsumed((n) => credits.push(n));
+    a.send(new Uint8Array(5));
+    await tick();
+    b.manualFlowControl();
+    b.consumed(3);
+    b.consumed(4); // 2 left of the precredit, 2 genuinely new
+    await tick();
+    expect(credits).toEqual([5, 2]);
+  });
+
+  it('regression: overflowing a backlog of credited entries closes via onOverflow and credits nothing more', async () => {
+    const reports: string[] = [];
+    const [a, b] = createChannelPair({ maxBacklogBytes: 4, onOverflow: (m) => reports.push(m) });
+    const credits: number[] = [];
+    a.onConsumed((n) => credits.push(n));
+    a.send(new Uint8Array(3));
+    a.send(new Uint8Array(3));
+    await tick();
+    expect(reports).toHaveLength(1);
+    expect(b.closed).toBe(true);
+    expect(credits).toEqual([3]);
+  });
 });
