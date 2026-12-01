@@ -8,10 +8,26 @@
  * the launch, whatever language the page speaks. Every line goes through the
  * shield's `scrubCredentials`, and the report opens by saying to review it.
  */
+import type { PreviewRuntime } from '../../runtimeOptions.js';
 import type { ServiceSnapshot } from '../../app/types.js';
 import { scrubCredentials } from '../../security/securityEvent.js';
 import type { LaunchHeader, PlanMessage } from './launchPlan.js';
 import type { LogLine } from './logBuffer.js';
+
+export function launcherRuntimeDiagnostics(runtime: Pick<PreviewRuntime, 'listProcesses' | 'security' | 'diagnostics'>, applicationId: string): string[] {
+  // Each launcher page owns one runtime. Never include process arguments, request URLs or raw shield evidence.
+  const processes = runtime.listProcesses();
+  const { cdn, cache } = runtime.diagnostics();
+  return [
+    '## Runtime resources',
+    `Processes: ${processes.length}`,
+    `Listening ports: ${new Set(processes.flatMap(process => process.ports)).size}`,
+    `Package CDN requests: ${cdn.requests} (errors: ${cdn.errors})`,
+    `Cache: ${cache}`,
+    ...section('Security events', runtime.security().events({ applicationId }).map(event =>
+      `- ${event.occurredAt} ${event.context.serviceId} ${event.ruleId} ${event.reasonCode} ${event.action}`), '(none)'),
+  ];
+}
 
 export interface DiagnosticsState {
   /** When the report was taken. */
@@ -24,6 +40,7 @@ export interface DiagnosticsState {
   status: { text: string; tone: 'busy' | 'ok' | 'error' };
   /** The issues panel's summary (a blocked launch's reason), when shown. */
   summary?: string;
+  runtime?: string[];
   services: readonly ServiceSnapshot[];
   problems: readonly PlanMessage[];
   logs: { lines: readonly LogLine[]; dropped: number };
@@ -65,6 +82,7 @@ export function buildDiagnosticsReport(state: DiagnosticsState): string {
     `Status: ${state.status.text}`,
     `Start error: ${state.status.tone === 'error' ? state.status.text : '(none)'}`,
   ];
+  if (state.runtime) lines.push('', ...state.runtime);
   if (state.summary) lines.push(`Summary: ${state.summary}`);
   lines.push(...section(`Services (${state.services.length})`, state.services.map(serviceLine), '(none)'));
   lines.push(...section(`Issues and declines (${state.problems.length})`, state.problems.map(problemLine), '(none)'));

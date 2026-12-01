@@ -6,7 +6,7 @@
  */
 import { esmShCdnFactory, withPinnedDependencies } from '@seanhogg/builderforce-webcontainers-core';
 import {
-  createDotnetProvider, createNodeProvider, createPgliteProvider, createPhpProvider, createPythonProvider, createRustProvider, startApplicationRuntime,
+  createDotnetProvider, createNodeProvider, createPgliteProvider, createValkeyProvider, createPhpProvider, createPythonProvider, createRustProvider, startApplicationRuntime,
   type PhpHostOptions,
 } from '../../app.js';
 import { startPreviewRuntime } from '../../host.js';
@@ -24,6 +24,7 @@ export const runtimeDeps: BootDeps = {
   providers: (runtime) => [
     createNodeProvider(runtime),
     createPgliteProvider(runtime),
+    createValkeyProvider(runtime),
     // No training: the launcher boots without `python.training`, so the provider declines training services with its reason.
     createPythonProvider(runtime, { fs: runtime.fs, training: runtime.pythonTraining }),
     createPhpProvider(runtime, { fs: runtime.fs, php: PHP_OPTIONS, platform: runtime.phpPlatform }),

@@ -21,6 +21,7 @@ export const CREDENTIAL_POLICY: Readonly<Record<ServiceRole, { databaseCredentia
 /** Connection URL scheme per database engine; an engine not listed gets no URL. */
 export const DATABASE_URL_SCHEMES: Readonly<Record<string, string>> = {
   postgres: 'postgres',
+  redis: 'redis',
   postgresql: 'postgres',
   mysql: 'mysql',
   mongodb: 'mongodb',
@@ -87,6 +88,10 @@ export function databaseName(service: ServiceSpec, database: DatabaseSpec): stri
 export function databaseUrl(service: ServiceSpec, database: DatabaseSpec, credential?: DatabaseCredential): string | undefined {
   const scheme = DATABASE_URL_SCHEMES[database.engine.toLowerCase()];
   if (!scheme || service.port === undefined) return undefined;
+  if (database.engine === 'redis') {
+    if (!credential) return undefined;
+    return `redis://${encodeURIComponent(credential.user)}:${encodeURIComponent(credential.password)}@localhost:${service.port}/0`;
+  }
   const defaults = DATABASE_PROVIDER_DEFAULTS[database.provider] ?? {};
   const user = encodeURIComponent(credential?.user ?? database.user ?? 'postgres');
   const password = credential ? credential.password : (database.password ?? (defaults.passwordless ? undefined : 'postgres'));
@@ -118,7 +123,7 @@ function generatedDatabaseUrls(spec: ApplicationSpec): Set<string> {
 /** The app-wide env minus anything that carries database credentials (`DATABASE_URL`, `*_DATABASE_URL`, or a generated connection URL under any name). */
 export function withoutDatabaseCredentials(env: Record<string, string>, spec: ApplicationSpec): Record<string, string> {
   const generated = generatedDatabaseUrls(spec);
-  return Object.fromEntries(Object.entries(env).filter(([name, value]) => name !== 'DATABASE_URL' && !name.endsWith('_DATABASE_URL') && !generated.has(value)));
+  return Object.fromEntries(Object.entries(env).filter(([name, value]) => !/(^|_)(DATABASE|REDIS)_URL$/.test(name) && !generated.has(value)));
 }
 
 /** The full environment for `serviceId`. Throws for an id the spec does not have. */
@@ -135,16 +140,24 @@ export function serviceEnv(spec: ApplicationSpec, serviceId: string, options: Se
 
   if (receivesDatabaseCredentials(service)) {
     const urls: string[] = [];
+    const caches: string[] = [];
     for (const dependency of service.dependsOn ?? []) {
       const database = spec.services.find((candidate) => candidate.id === dependency && candidate.type === 'database');
       if (!database?.database || !mayConnectToDatabase(service, database)) continue;
       const url = databaseUrl(database, database.database, options.databaseCredentials?.(database, service));
       if (!url) continue;
+      if (database.database.engine === 'redis') {
+        env[`${envName(database.id)}_REDIS_URL`] = url;
+        caches.push(url);
+        continue;
+      }
       env[`${envName(database.id)}_DATABASE_URL`] = url;
       urls.push(url);
     }
     // The conventional name, when it is unambiguous.
     if (urls.length === 1) env.DATABASE_URL = urls[0]!;
+    if (caches.length === 1) env.REDIS_URL = caches[0]!;
+    for (const use of service.resourceUses ?? []) if (use.type === 'queue') env[envName(use.id) + '_QUEUE'] = use.id;
   }
 
   // Host-delivered AI: base URLs only, same credential policy as databases. Never a key, never Authorization material.
