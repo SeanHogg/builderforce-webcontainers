@@ -4,6 +4,16 @@ import type { PackReader } from './vfs/packReader.js';
 
 export type FileContent = string | Uint8Array;
 
+/**
+ * Throws ENOTDIR when a file sits on `key`'s ancestor path (what `ensureDir` would hit), without
+ * changing anything. A module function, not a method: it is not part of the file system's surface.
+ */
+function assertNoFileAncestor(base: MountedBase, key: string): void {
+  for (let dir = dirname(key); dir !== '/'; dir = dirname(dir)) {
+    if (base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
+  }
+}
+
 /** A flat `{ 'src/main.tsx': '...' }` map: path → contents. */
 export type FlatFiles = Record<string, FileContent>;
 
@@ -213,7 +223,7 @@ export class VirtualFileSystem {
     if (!this.exists(source)) throw new Error(`ENOENT: no such file or directory, rename '${source}' -> '${target}'`);
     if (this.exists(target)) throw new Error(`EEXIST: file already exists, rename '${source}' -> '${target}'`);
     if (target.startsWith(source + '/')) throw new Error(`EINVAL: cannot move '${source}' into itself`);
-    this.assertNoFileAncestor(target); // before anything is removed: a failed move leaves the source intact
+    assertNoFileAncestor(this.base, target); // before anything is removed: a failed move leaves the source intact
     if (this.base.hasFile(source)) {
       const contents = this.content(source)!;
       this.removeFile(source);
@@ -311,13 +321,6 @@ export class VirtualFileSystem {
     const parent = dirname(key);
     this.ensureDir(parent);
     this.children.get(parent)!.add(key.slice(key.lastIndexOf('/') + 1));
-  }
-
-  /** Throws ENOTDIR when a file sits on `key`'s ancestor path (what `ensureDir` would hit), without changing anything. */
-  private assertNoFileAncestor(key: string): void {
-    for (let dir = dirname(key); dir !== '/'; dir = dirname(dir)) {
-      if (this.base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
-    }
   }
 
   private ensureDir(dir: string): void {
