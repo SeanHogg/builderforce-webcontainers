@@ -1,5 +1,6 @@
 // The local launcher (`bfwc-launch` / createLocalLauncher), run from the BUILT package in Node and driven by a real browser.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -61,6 +62,108 @@ const manifest = (extra: Record<string, unknown> = {}) =>
 const SERVER = `require('http').createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end('<h1 id="page">launched app</h1>'); }).listen(3000);`;
 
 test.describe('11 Launcher', () => {
+  test('recovers a Redis queue message acknowledged through the API after a renderer crash', async ({ page, context }) => {
+    if (process.env.BFWC_VALIDATE_DEBUG === '1') {
+      page.on('console', message => console.log('[launcher]', message.text().slice(0, 240)));
+      page.on('pageerror', error => console.log('[launcher]', error.message));
+    }
+    const browserPackage = join(DIST, '..');
+    const require = createRequire(join(browserPackage, 'package.json'));
+    // Pin the same native Valkey and SQL.js bytes used by the production loader.
+    await context.route('**/packages/wasm/valkey/valkey.wasm', route => route.fulfill({
+      contentType: 'application/wasm', body: readFileSync(join(browserPackage, 'src/database/valkey/vendor/valkey.wasm')),
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+    await context.route('**/sql.js@1.14.1/dist/sql-asm.js', route => route.fulfill({
+      contentType: 'application/javascript', body: readFileSync(require.resolve('sql.js/dist/sql-asm.js')),
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+    const { launcher } = await launch({
+      'builderforce.json': manifest({
+        resources: { cache: { type: 'redis', persistent: true }, tasks: { type: 'queue', engine: 'redis', on: 'cache' } },
+        services: {
+          api: { runtime: 'node', command: 'node api.js', port: 3001, uses: ['tasks'] },
+          web: { runtime: 'node', command: 'node server.js', port: 3000, role: 'frontend', dependsOn: ['api'] },
+        },
+        ingress: { routes: [{ path: '/api', service: 'api' }, { path: '/', service: 'web' }] },
+      }),
+      'server.js': SERVER,
+      // Send two pipelined RESP2 commands with the database login supplied to this service.
+      'api.js': `const net = require('net'), http = require('http');
+        const frame = args => '*' + args.length + '\\r\\n' + args.map(x => '$' + Buffer.byteLength(x) + '\\r\\n' + x + '\\r\\n').join('');
+        http.createServer((req,res) => {
+          // The launcher itself may GET a service root. Only a request to the
+          // queue endpoint may mutate the list, including its destructive pop.
+          if (req.method !== 'POST' || !['/api/tasks', '/api/tasks/pop', '/tasks', '/tasks/pop'].includes(req.url)) {
+            res.end('ready'); return;
+          }
+          const target = new URL(process.env.REDIS_URL);
+          const socket = net.connect(Number(target.port), 'localhost');
+          socket.once('connect', () => { socket.write(frame(['AUTH', target.username, target.password]) +
+            frame(req.url.endsWith('/pop') ? ['LPOP', process.env.TASKS_QUEUE] : ['RPUSH', process.env.TASKS_QUEUE, 'durable job'])); });
+          let result = '';
+          socket.on('data', data => {
+            result += data.toString();
+            if (result.endsWith(':1\\r\\n') || result.endsWith('durable job\\r\\n') || result.endsWith('$-1\\r\\n') || result.split('\\r\\n').some(line => line.startsWith('-'))) {
+              socket.end(); res.end(result);
+            }
+          });
+          socket.once('error', err => { res.writeHead(500); res.end(String(err)); });
+        }).listen(3001);`,
+    });
+    await page.goto(launcher.url);
+    const body = (p: Page) => p.frameLocator('iframe').first().locator('body');
+    await expect(body(page)).toContainText('launched app');
+    expect(await body(page).evaluate(async () => (await fetch('/api/tasks', { method: 'POST' })).text())).toBe('+OK\r\n:1\r\n');
+    if (process.env.BFWC_VALIDATE_DEBUG === '1') console.log('Redis databases', await page.evaluate(async () => (await indexedDB.databases()).map(entry => entry.name)));
+    const devtools = await context.newCDPSession(page);
+    const crashed = page.waitForEvent('crash');
+    void devtools.send('Page.crash').catch(() => undefined);
+    await crashed;
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(launcher.url);
+    await expect(body(reopened)).toContainText('launched app');
+    expect(await body(reopened).evaluate(async () => (await fetch('/api/tasks/pop', { method: 'POST' })).text())).toBe('+OK\r\n$11\r\ndurable job\r\n');
+  });
+
+  test('recovers a manifest bucket write through the API after forced renderer termination', async ({ page, context }) => {
+    const { launcher } = await launch({
+      'builderforce.json': manifest({
+        resources: { files: { type: 'object-storage' } },
+        services: {
+          api: { runtime: 'node', command: 'node api.js', port: 3001, uses: ['files'] },
+          web: { runtime: 'node', command: 'node server.js', port: 3000, role: 'frontend', dependsOn: ['api'] },
+        },
+        ingress: { routes: [{ path: '/api', service: 'api' }, { path: '/', service: 'web' }] },
+      }),
+      'server.js': SERVER,
+      'api.js': `const http = require('http');
+        http.createServer(async (req,res) => {
+          try {
+            const method = req.method;
+            const remote = await fetch(process.env.S3_ENDPOINT + '/' + process.env.FILES_BUCKET + '/saved', {
+              method, ...(method === 'PUT' ? {body: 'durable bytes'} : {})
+            });
+            res.writeHead(remote.status); res.end(await remote.text());
+          } catch (e) { res.writeHead(500); res.end(String(e)); }
+        }).listen(3001);`,
+    });
+    await page.goto(launcher.url);
+    const body = (p: Page) => p.frameLocator('iframe').first().locator('body');
+    await expect(body(page)).toContainText('launched app');
+    expect(await body(page).evaluate(async () => (await fetch('/api/object', { method: 'PUT' })).status)).toBe(200);
+    const devtools = await context.newCDPSession(page);
+    const crashed = page.waitForEvent('crash');
+    void devtools.send('Page.crash').catch(() => undefined);
+    await crashed;
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(launcher.url);
+    await expect(body(reopened)).toContainText('launched app');
+    expect(await body(reopened).evaluate(async () => (await fetch('/api/object')).text())).toBe('durable bytes');
+  });
+
   test('runs the manifest in the browser: setup steps run and report, then the app starts and renders', async ({ page }) => {
     const { launcher, reports } = await launch({ 'builderforce.json': manifest({ setup: ['node setup.js'] }), 'server.js': SERVER, 'setup.js': `console.log('SETUP-STEP-RAN');` });
     page.on('console', (m) => process.env.BFWC_VALIDATE_DEBUG === '1' && console.log(`[launcher.console.${m.type()}] ${m.text().slice(0, 300)}`));
