@@ -24,8 +24,8 @@ importers:
   packages/browser:
     dependencies:
       '@seanhogg/builderforce-local-inference':
-        specifier: ^2026.11.3
-        version: 2026.11.3(@seanhogg/builderforce-memory-engine@2026.10.67)
+        specifier: ^2026.11.4
+        version: 2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.67)
       '@seanhogg/builderforce-memory':
         specifier: ^2026.10.95
         version: 2026.10.95(@seanhogg/builderforce-memory-engine@2026.10.67)
@@ -835,8 +835,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@seanhogg/builderforce-local-inference@2026.11.3':
-    resolution: {integrity: sha512-JKnPaiJGVAVPEYyu8+ZAyMEr/5zo4n8/aS6sDInO2pkR9wAimv8szIfeVobQMSLEtJ4w7UXEAMewejWK3DMebQ==}
+  '@seanhogg/builderforce-local-inference@2026.11.4':
+    resolution: {integrity: sha512-+dltB0CEE3zdWVxvrQ48uHMMs4ujPmqsuEPeKcTSJAeIHDIKVwoaClnMRvB6XACCyt/Fakx5kvqMR7QBXejEHg==}
 
   '@seanhogg/builderforce-memory-engine@2026.10.67':
     resolution: {integrity: sha512-ITrY5vSsrpyrKDoSpXNmFhA+VpwsM323cSX4JP/3ipLMZ+oy9wn5LpmtvEWIQNYrvx6MYjEenjtzvk2YfJgvVg==}
@@ -2390,7 +2390,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.64.0':
     optional: true
 
-  '@seanhogg/builderforce-local-inference@2026.11.3(@seanhogg/builderforce-memory-engine@2026.10.67)':
+  '@seanhogg/builderforce-local-inference@2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.67)':
     dependencies:
       '@seanhogg/builderforce-memory': 2026.10.95(@seanhogg/builderforce-memory-engine@2026.10.67)
     transitivePeerDependencies:
