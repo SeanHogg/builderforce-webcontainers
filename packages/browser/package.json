@@ -142,7 +142,7 @@
     "@vue/compiler-sfc": "^3.5.0",
     "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.0.0",
-    "ioredis": "5.8.2",
+    "ioredis": "6.1.0",
     "jsdom": "26.1.0",
     "pg": "^8.23.1",
     "pyodide": "314.0.7",
