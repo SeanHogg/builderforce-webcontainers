@@ -120,6 +120,20 @@ removeBuilt(hostOut);
 run('dotnet', ['build', 'BfwcDotnetHost.csproj', '-c', 'Release', '-nologo', '-v:q', '-p:RestoreLockedMode=true', `-p:NpgsqlDll=${npgsqlDll}`, '-o', hostOut], { cwd: hostDir });
 const framework = join(hostOut, 'wwwroot', '_framework');
 if (!existsSync(join(framework, 'dotnet.js'))) throw new Error(`No dotnet.js in ${framework}: the browser-wasm build did not produce a bundle.`);
+// Mono checks its embedded integrity values before starting any application. A valid
+// bundle manifest cannot compensate for a copied DLL disagreeing with Mono's config.
+const loader = readFileSync(join(framework, 'dotnet.js'), 'utf8');
+const bootJson = loader.match(/\/\*json-start\*\/([\s\S]*?)\/\*json-end\*\//)?.[1];
+if (!bootJson) throw new Error('Missing embedded .NET boot configuration.');
+const { resources } = JSON.parse(bootJson);
+for (const group of Object.values(resources).filter(Array.isArray)) {
+  for (const asset of group) {
+    const bytes = readFileSync(join(framework, asset.name));
+    if (asset.hash && asset.hash !== `sha256-${createHash('sha256').update(bytes).digest('base64')}`) {
+      throw new Error(`The .NET boot configuration hash disagrees with ${asset.name}.`);
+    }
+  }
+}
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'refs'), { recursive: true });

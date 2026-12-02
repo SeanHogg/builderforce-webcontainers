@@ -39,6 +39,9 @@
          Kestrel's assemblies (transports included) stay: WebApplication's defaults configure Kestrel's options. -->
     <AspNetCoreAssembly Include="$(AspNetCoreSharedDir)Microsoft.AspNetCore*.dll;$(AspNetCoreSharedDir)Microsoft.Extensions*.dll;$(AspNetCoreSharedDir)Microsoft.Net.Http.Headers.dll;$(AspNetCoreSharedDir)Microsoft.JSInterop.dll;$(AspNetCoreSharedDir)System.*.dll"
                         Exclude="$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components*.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.SignalR*.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Http.Connections*.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Identity.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Server.HttpSys.dll;$(AspNetCoreSharedDir)System.Diagnostics.EventLog.Messages.dll" />
+    <!-- MVC and Kestrel reference these six assemblies indirectly. The WASM SDK otherwise
+         copies the referring assembly under their filenames while hashing the dependencies. -->
+    <AspNetCoreAssembly Include="$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Authorization.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Endpoints.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Forms.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Web.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Server.HttpSys.dll" />
     <!-- Each one referenced explicitly: as dependencies of one another they get mislabelled boot entries. -->
     <Reference Include="@(AspNetCoreAssembly)" Private="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
