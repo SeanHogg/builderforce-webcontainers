@@ -129,7 +129,7 @@
     "@seanhogg/builderforce-webcontainers-core": "workspace:^",
     "drizzle-orm": "^0.45.4",
     "esbuild-wasm": "^0.24.0",
-    "node-forge": "^1.4.3",
+    "node-forge": "^1.4.4",
     "workers-qb": "1.16.0"
   },
   "devDependencies": {
@@ -140,7 +140,7 @@
     "@types/node": "^20.19.0",
     "@types/node-forge": "^1.3.14",
     "@vue/compiler-sfc": "^3.5.0",
-    "esbuild": "^0.24.0",
+    "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.0.0",
     "ioredis": "5.8.2",
     "jsdom": "26.1.0",
@@ -150,6 +150,7 @@
     "svelte": "^5.0.0",
     "typescript": "5.9.3",
     "typescript-7": "npm:typescript@^7.0.2",
-    "vitest": "^2.1.0"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }
