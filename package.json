@@ -30,7 +30,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "rimraf": "^5.0.0",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "typescript-7": "npm:typescript@^7.0.2"
   },
   "pnpm": {
