@@ -100,10 +100,17 @@ describe('planLaunch', () => {
   });
 
   it('a resource the browser cannot host is a decline, and the app still runs without it', () => {
-    const plan = planLaunch(info({ version: 1, resources: { cache: { type: 'redis' }, db: { type: 'postgres' } }, services: { web } }), labels);
+    const plan = planLaunch(info({ version: 1, resources: { mailbox: { type: 'mail' }, db: { type: 'postgres' } }, services: { web } }), labels);
     expect(plan.kind).toBe('ready');
-    expect(plan.messages).toContainEqual(expect.objectContaining({ kind: 'declined', subject: 'cache', severity: 'warning' }));
+    expect(plan.messages).toContainEqual(expect.objectContaining({ kind: 'declined', subject: 'mailbox', severity: 'warning' }));
     if (plan.kind === 'ready') expect(plan.spec.services.map((service) => service.id).sort()).toEqual(['db', 'web']);
+  });
+
+  it('regression: Redis is hosted in the browser by Valkey, so it plans as a service and is never declined', () => {
+    const plan = planLaunch(info({ version: 1, resources: { cache: { type: 'redis' } }, services: { web } }), labels);
+    expect(plan.kind).toBe('ready');
+    expect(plan.messages.some((message) => message.kind === 'declined' && message.subject === 'cache')).toBe(false);
+    if (plan.kind === 'ready') expect(plan.spec.services.map((service) => service.id).sort()).toEqual(['cache', 'web']);
   });
 
   it('.NET without the runtime bundle: blocked, each .NET service declined with the reason; with it: ready', () => {
