@@ -51,7 +51,7 @@ shell line, the local launcher page has a "Copy diagnostics" button (labels
 `copyDiagnostics`, `copyDiagnosticsDone`, `copyDiagnosticsFailed`), and
 credential redaction (`scrubString` and the diagnostics report) catches `*_TOKEN=`, `*_PASSWORD=`, JSON keys and
 `Authorization` headers of any scheme. See
-[What's new in 2026.11.31](../../CHANGELOG.md#whats-new-in-20261131).
+[What's new in 2026.11.32](../../CHANGELOG.md#whats-new-in-20261132).
 
 ### Preview origin headers
 

@@ -5,6 +5,13 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.32
+
+- **ASP.NET apps boot in the browser again.** MVC and Kestrel load six framework assemblies indirectly, and the
+  WebAssembly SDK was writing the wrong file under their names, so boot failed its integrity check. The runtime now
+  references them directly. The build also checks every boot asset against the hash it is announced with, so a
+  mismatched .NET bundle fails the release instead of reaching your app.
+
 ## What's new in 2026.11.31
 
 2026.11.30 was published from a release commit cut on an older base and carried only process-tree cancellation.
