@@ -84,7 +84,7 @@
   "devDependencies": {
     "@angular/common": "20.3.35",
     "@angular/compiler": "20.3.35",
-    "@angular/core": "20.3.35",
+    "@angular/core": "22.3.0",
     "@angular/platform-browser": "20.3.35",
     "@types/jsdom": "21.1.7",
     "@types/node": "^20",
