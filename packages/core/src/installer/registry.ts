@@ -167,6 +167,8 @@ export class RegistryClient {
       let response: Awaited<ReturnType<FetchLike>>;
       try {
         response = await this.options.fetch(url, { headers, signal: this.options.signal });
+        // Fetch resolves at headers. A connection can still reset while reading the body.
+        if (response.ok) return new Uint8Array(await response.arrayBuffer());
       } catch (error) {
         if (this.options.signal?.aborted) throw error;
         lastError = error; // network blip: retry once
@@ -174,8 +176,7 @@ export class RegistryClient {
       }
       if (response.status === 404 && packageName) throw new Error(`Package "${packageName}" was not found in ${registry}.`);
       if ((response.status === 401 || response.status === 403) && packageName) throw new Error(`${registry} refused "${packageName}" (HTTP ${response.status}). Add an auth token to .npmrc.`);
-      if (!response.ok) throw new Error(`GET ${url} failed with HTTP ${response.status}.`);
-      return new Uint8Array(await response.arrayBuffer());
+      throw new Error(`GET ${url} failed with HTTP ${response.status}.`);
     }
     throw new Error(`GET ${url} failed: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
   }
