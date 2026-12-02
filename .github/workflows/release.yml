@@ -1,22 +1,61 @@
+# Releases publish automatically on every push to main whose package versions are not yet on npm.
+# To release: bump the version in the packages' package.json and merge to main. CI publishes the
+# packages, then creates and pushes the annotated tag `v<packages/browser version>` itself — no human
+# tag push. (Tags pushed with GITHUB_TOKEN do not trigger workflows, which is intended: one flow only.)
+# A dispatch with `version` set is a .NET bundle backfill for an already-tagged version; it skips
+# detect/publish and runs only the .NET job.
 name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
         description: Publish the .NET runtime bundle for this already-tagged version (default — packages/browser's version)
         required: false
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  publish:
-    # Tag pushes only: a dispatch is a .NET bundle backfill, and must never publish main's untagged versions.
-    if: ${{ github.event_name == 'push' }}
+  # Cheap gate (no install/build): is any package version missing from npm? The Publish step's own
+  # per-package check stays the idempotent guard; this only decides whether to spend a build.
+  detect:
+    # A dispatch with a version is a .NET backfill — nothing to detect or publish.
+    if: ${{ inputs.version == '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      publish: ${{ steps.detect.outputs.publish }}
+      version: ${{ steps.detect.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is any package version unpublished
+        id: detect
+        run: |
+          publish=false
+          for dir in packages/core packages/browser; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if [ "$(npm view "$name@$version" version 2>/dev/null)" != "$version" ]; then
+              echo "$name@$version is not on npm"
+              publish=true
+            fi
+          done
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./packages/browser/package.json').version")" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: detect
+    # Skipped on a .NET backfill dispatch (detect is skipped) and when every version is already on npm.
+    if: ${{ needs.detect.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -62,6 +101,20 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # CI owns the release tag (the .NET job checks out `v<version>`). Skipped if it already exists.
+      - name: Tag the release
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            echo "v$VERSION already exists on origin — skipping"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "v$VERSION" -m "v$VERSION" "${{ github.sha }}"
+            git push origin "refs/tags/v$VERSION"
+          fi
+
   # The .NET runtime bundle (~73 MiB: Mono browser-wasm, the host program, ASP.NET Core, Roslyn, Npgsql,
   # reference packs) is not part of the browser package. It is published on its own as
   # DOTNET_BUNDLE.npmPackage (dotnetBundle.ts) at the browser package's exact version — the immutable source a
@@ -71,9 +124,10 @@ jobs:
   # already has is skipped — npm never takes a version twice, so a version's bytes never change.
   publish-dotnet-runtime:
     name: Publish the .NET runtime bundle
-    needs: publish
-    # A tag push runs after the packages publish; a backfill dispatch skips `publish` (see its `if`).
-    if: ${{ always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    needs: [detect, publish]
+    # A push runs after the packages publish and the tag exists; a backfill dispatch skips detect/publish.
+    # When nothing needed publishing, the npm check in "Which version" skips an already-published bundle.
+    if: ${{ always() && (needs.detect.result == 'success' || needs.detect.result == 'skipped') && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

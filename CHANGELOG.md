@@ -5,7 +5,18 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
-## Unreleased
+## What's new in 2026.11.31
+
+2026.11.30 was published from a release commit cut on an older base and carried only process-tree cancellation.
+2026.11.31 is everything on `main` since 2026.11.29, including that cancellation.
+
+- **Manifest Redis runs real Valkey.** A manifest's Redis service and the durable queues built on it now run Valkey on
+  private browser service ports, so queue state survives a crash and is recovered on restart.
+- **Manifest services get private S3 object storage.** Buckets are provisioned per application with strict IndexedDB
+  durability: a write is acknowledged only once it is stored.
+- **Launcher diagnostics show what is running.** The launcher report includes running resource counts and the shield
+  events scoped to the application.
+- **Cancelling a process cancels its whole tree.** Child processes stop with their parent (released as 2026.11.30).
 
 **Breaking: `./ml` no longer owns inference, memory or model-store code.** Each capability has one owner; import it
 from there. `@seanhogg/builderforce-local-inference` is now a dependency of `packages/browser`.
