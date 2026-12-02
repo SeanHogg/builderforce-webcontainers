@@ -148,7 +148,7 @@
     "pyodide": "314.0.7",
     "sql.js": "1.14.1",
     "svelte": "^5.0.0",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "typescript-7": "npm:typescript@^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
