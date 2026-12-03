@@ -83,9 +83,10 @@ this egress.
   Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <host>
   X-Content-Type-Options: nosniff
   Origin-Agent-Cluster: ?1
-  Cache-Control: no-store
+  Cache-Control: no-store, no-transform
   ```
 
+  (`no-transform` keeps an edge, such as Cloudflare Web Analytics auto-injection or Rocket Loader, from rewriting the relay document and adding a script the CSP refuses.)
   (`script-src` may name the inline script's `sha256-…` hash instead of `'unsafe-inline'`.)
   `frame-ancestors` must be your app's origin only. The relay refuses to run
   unframed, and the service worker takes attaches only from it as a nested frame.

@@ -80,6 +80,8 @@ const directive = (name: string, ...sources: readonly string[]) => [name, ...sou
 const unique = (...lists: ReadonlyArray<readonly string[]>) => [...new Set(lists.flat())];
 const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' } as const;
 const AGENT_CLUSTER = { 'Origin-Agent-Cluster': '?1' } as const;
+/** `relay.html`'s `Cache-Control`: never cached, and never rewritten by an edge (see `relay(...)`). */
+const RELAY_CACHE = 'no-store, no-transform';
 
 /** CSP violation reporting: the `report-to` group every reporting policy names, and the `Reporting-Endpoints` value declaring it. */
 export interface PreviewCspReporting {
@@ -201,9 +203,13 @@ export function previewHeaders(profile: PreviewHeaderProfile) {
   const embed = profile.embed ?? {};
   const reportingEndpoints: HeaderSet = profile.reporting ? { 'Reporting-Endpoints': profile.reporting.endpoints } : {};
   return {
-    /** `relay.html`: framed only by `frameAncestors`, never cached (a deploy reaches the next boot). */
+    /**
+     * `relay.html`: framed only by `frameAncestors`, never cached (a deploy reaches the next boot).
+     * `no-transform` keeps an edge (Cloudflare Web Analytics auto-injection, Rocket Loader, etc.) from
+     * rewriting the relay document and adding a script its CSP must refuse.
+     */
     relay(frameAncestors: readonly string[]): HeaderSet {
-      return { ...embed, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': relayCsp(frameAncestors), ...NOSNIFF, ...AGENT_CLUSTER, 'Cache-Control': 'no-store' };
+      return { ...embed, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': relayCsp(frameAncestors), ...NOSNIFF, ...AGENT_CLUSTER, 'Cache-Control': RELAY_CACHE };
     },
     /** `sw.js`: browsers re-check a service worker script on navigation, so never let a cache answer for it. */
     serviceWorker(cdn: readonly string[] = []): HeaderSet {

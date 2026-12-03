@@ -55,7 +55,7 @@ describe('the Builderforce API profile (what previewOriginHeaders.ts serves toda
       'Content-Security-Policy': relayCsp(APP),
       'X-Content-Type-Options': 'nosniff',
       'Origin-Agent-Cluster': '?1',
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-transform',
     });
     expect(Object.keys(headers)).toEqual(['Cross-Origin-Embedder-Policy', 'Cross-Origin-Resource-Policy', 'Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options', 'Origin-Agent-Cluster', 'Cache-Control']);
   });
@@ -103,5 +103,14 @@ describe('the local launcher profile', () => {
     expect(LAUNCHER.document('k.localhost:4000', ['https://localhost:4000'])['Content-Security-Policy']).toBe(
       previewDocumentCsp({ host: 'k.localhost:4000', frameAncestors: ['https://localhost:4000'] }),
     );
+  });
+
+  it('regression: relay.html opts out of edge HTML rewriting (Cloudflare beacon blocked by relay CSP)', () => {
+    const API_STYLE = previewHeaders({ scriptType: 'text/javascript', workerScriptCache: 'public, max-age=300' });
+    for (const profile of [API_STYLE, LAUNCHER]) {
+      const cache = profile.relay(['https://localhost:4000'])['Cache-Control'];
+      expect(cache).toContain('no-transform');
+      expect(cache).toContain('no-store');
+    }
   });
 });
