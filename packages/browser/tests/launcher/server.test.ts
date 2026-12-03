@@ -267,7 +267,7 @@ describe('createLocalLauncher: runtime files and their headers', () => {
       expect(relay.headers['content-security-policy']).toBe(
         `default-src 'none'; script-src 'unsafe-inline'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors https://localhost:${port}`,
       );
-      expect(relay.headers['cache-control']).toBe('no-store');
+      expect(relay.headers['cache-control']).toBe('no-store, no-transform');
       expect(relay.headers['x-content-type-options']).toBe('nosniff');
       expect(relay.headers['origin-agent-cluster']).toBe('?1');
     }
