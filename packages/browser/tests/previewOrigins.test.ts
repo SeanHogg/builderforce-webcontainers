@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { PreviewShieldError, previewOriginKey, previewOriginTemplate } from '../src/previewOrigin.js';
 import { createShieldTelemetry, type SecurityEvent } from '../src/security.js';
 import { createPreviewOrigins, type PreviewOriginsOptions } from '../src/previewOrigins.js';
@@ -33,7 +33,7 @@ type Extra = Pick<PreviewOriginsOptions, 'sharedPreviewOrigin' | 'previewEgress'
 
 function origins(options: { previewOrigin?: typeof TEMPLATE; workerPolicy?: string | ((applicationId: string) => string | undefined); runtimeId?: string } & Extra = {}) {
   const shared = fakeTransport('https://preview.example.com');
-  const opened: Array<{ url: string; fake: ReturnType<typeof fakeTransport>; detach: ReturnType<typeof vi.fn> }> = [];
+  const opened: Array<{ url: string; fake: ReturnType<typeof fakeTransport>; detach: Mock<() => void> }> = [];
   const events: SecurityEvent[] = [];
   const set = createPreviewOrigins({
     shared: shared.transport,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { LIB_DIR } from './checkFetch.js';
 import { typecheckProject, type TypecheckResult } from '../src/check/typecheck.js';
 import { formatDiagnostic } from '../src/check/diagnostics.js';
 import { TypeStore, libBaseUrlFor } from '../src/check/typeStore.js';
@@ -15,8 +15,6 @@ import { ambientShim } from '../src/check/shims.js';
  * serves for that version), and a tiny esm.sh stand-in serves package types
  * with the `X-TypeScript-Types` header and redirects the real one uses.
  */
-// `typescript` resolves to lib/typescript.js, beside the lib.*.d.ts files.
-const LIB_DIR = dirname(createRequire(import.meta.url).resolve('typescript'));
 const LIB_BASE = libBaseUrlFor(ts.version);
 
 const REACT_INDEX = `export as namespace React;

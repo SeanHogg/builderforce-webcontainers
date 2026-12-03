@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { LIB_DIR } from './checkFetch.js';
 import { VirtualFileSystem } from '../src/vfs.js';
 import { angularDiagnostics, ANGULAR_DIAGNOSTIC } from '../src/check/angular.js';
 import { formatDiagnostic } from '../src/check/diagnostics.js';
@@ -231,7 +231,6 @@ export class App {
 
 describe('typecheckProject with Angular diagnostics', () => {
   // Libs from the installed typescript package; every package is untyped (checked as any).
-  const LIB_DIR = dirname(createRequire(import.meta.url).resolve('typescript'));
   const LIB_BASE = libBaseUrlFor(ts.version);
   const fetchLibs: FetchLike = async (url) => {
     let body = '';

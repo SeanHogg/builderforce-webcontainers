@@ -11,7 +11,9 @@ import { typecheckProject, type TypecheckOptions, type TypecheckResult } from '.
  * files come from the installed `typescript` package (what jsDelivr serves for
  * that version) and every other URL is a 404, so a package is simply untyped.
  */
-const LIB_DIR = dirname(createRequire(import.meta.url).resolve('typescript'));
+// `typescript` is the `@typescript/typescript6` shim, which re-exports `@typescript/old`: the lib.*.d.ts files sit beside that one.
+const shimRequire = createRequire(createRequire(import.meta.url).resolve('typescript'));
+export const LIB_DIR = dirname(shimRequire.resolve('@typescript/old'));
 const LIB_BASE = libBaseUrlFor(ts.version);
 
 export const libFetch: FetchLike = async (url) => {
