@@ -76,6 +76,8 @@ describe('APP_MANIFEST_SCHEMA_V1', () => {
     expect(withChange((m) => (m.environments.prod.debug = true))).not.toEqual([]);
     expect(withChange((m) => (m.environments.local.target = 'heroku'))).not.toEqual([]);
     expect(withChange((m) => delete m.services.web.command)).not.toEqual([]);
+    expect(withChange((m) => (m.services.api.enabled = 'no'))).not.toEqual([]);
+    expect(withChange((m) => (m.services.api.enabled = false))).toEqual([]);
   });
 
   it('accepts agents declared by role and refuses a model key or an unknown trigger', () => {

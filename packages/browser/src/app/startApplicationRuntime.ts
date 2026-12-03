@@ -76,6 +76,11 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     return resolution.ok ? resolution.provider.databaseCredentials?.(database, client) : undefined;
   };
 
+  const databaseHttpEndpoint = (database: ServiceSpec, client: ServiceSpec) => {
+    const resolution = registry.resolve(database);
+    return resolution.ok ? resolution.provider.databaseHttpEndpoint?.(database, client) : undefined;
+  };
+
   // The runtime the application runs on: ends its attributed processes, holds its port graph.
   const processes = options.processes ?? options.runtime;
   const portPolicy = options.portPolicy ?? options.runtime.portPolicy;
@@ -100,7 +105,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
         id,
         superviseService({
           spec: spec.services.find((service) => service.id === id)!,
-          env: { ...storage.environment.get(id), ...serviceEnv(spec, id, { databaseCredentials, aiEndpoint }) },
+          env: { ...storage.environment.get(id), ...serviceEnv(spec, id, { databaseCredentials, databaseHttpEndpoint, aiEndpoint }) },
           registry,
           logs,
           onStateChange: (change) => stateChanges.emit(change),

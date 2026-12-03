@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { serviceEnv } from '../../src/app/serviceEnv.js';
 import { validateSpec } from '../../src/app/validateSpec.js';
-import { parseManifest, toApplicationSpec, type AppManifest, type ManifestService } from '../../src/manifest/index.js';
+import { describeManifestIssue, parseManifest, toApplicationSpec, type AppManifest, type ManifestService } from '../../src/manifest/index.js';
 import { DESIGN_EXAMPLE_JSON, reactNodePostgres } from './fixtures.js';
 
 const projectId = 'proj-1';
 
 describe('toApplicationSpec', () => {
+  it("carries a Postgres resource's extensions to its database service", () => {
+    const manifest = reactNodePostgres();
+    (manifest.resources!.db as { extensions?: string[] }).extensions = ['vector'];
+    const { spec, issues } = toApplicationSpec(manifest, 'local', { projectId });
+    expect(issues).toEqual([]);
+    expect(spec!.services.find((service) => service.id === 'db')!.database).toMatchObject({ extensions: ['vector'] });
+  });
+
   it('maps react + node + postgres to a spec that passes validateSpec', () => {
     const { spec, declined, issues, environment } = toApplicationSpec(reactNodePostgres(), 'local', { projectId });
     expect(issues).toEqual([]);
@@ -110,6 +118,65 @@ describe('toApplicationSpec', () => {
     manifest.environments!.local!.overrides = { services: { api: { port: 9000 } } };
     const { spec } = toApplicationSpec(manifest, 'local', { projectId });
     expect(spec!.services.find((service) => service.id === 'api')?.port).toBe(9000);
+  });
+
+  describe('enabled: false', () => {
+    const disabling = (services: Record<string, Partial<ManifestService>>) => {
+      const manifest = reactNodePostgres();
+      manifest.environments!.local!.overrides = { services };
+      return manifest;
+    };
+
+    it('removes a service an override turns off, with nothing declined, and leaves the base manifest alone', () => {
+      const manifest = disabling({ api: { enabled: false } });
+      manifest.services!.web!.dependsOn = [];
+      const { spec, declined, issues } = toApplicationSpec(manifest, 'local', { projectId });
+      expect(issues).toEqual([]);
+      expect(declined).toEqual([]);
+      expect(spec!.services.map((service) => service.id)).not.toContain('api');
+      expect(spec!.services.map((service) => service.id)).toContain('web');
+      expect(manifest.services!.api!.enabled).toBeUndefined();
+      expect(toApplicationSpec(reactNodePostgres(), 'local', { projectId }).spec!.services.map((service) => service.id)).toContain('api');
+    });
+
+    it('is an error when a service, route or job still names the disabled one', () => {
+      const manifest = disabling({ api: { enabled: false } });
+      manifest.ingress = { routes: [{ path: '/api', service: 'api' }] };
+      manifest.jobs = { tick: { schedule: '* * * * *', run: { service: 'api', command: 'npm run tick' } } };
+      const { spec, issues } = toApplicationSpec(manifest, 'local', { projectId });
+      expect(spec).toBeNull();
+      const paths = issues.filter((issue) => issue.code === 'disabled-service').map((issue) => issue.path);
+      expect(paths).toEqual(['services.web.dependsOn', 'ingress.routes.0.service', 'jobs.tick.run.service']);
+      expect(describeManifestIssue(issues.find((issue) => issue.code === 'disabled-service')!)).toContain('turns off');
+    });
+
+    it('lets an override turn a base-disabled service back on', () => {
+      const manifest = reactNodePostgres();
+      manifest.services!.api!.enabled = false;
+      manifest.services!.web!.dependsOn = [];
+      expect(toApplicationSpec(manifest, 'local', { projectId }).spec!.services.map((service) => service.id)).not.toContain('api');
+      manifest.environments!.local!.overrides = { services: { api: { enabled: true } } };
+      expect(toApplicationSpec(manifest, 'local', { projectId }).spec!.services.map((service) => service.id)).toContain('api');
+    });
+
+    it('maps to a spec with no services when every service is off (validateSpec has no empty-spec rule)', () => {
+      const manifest: AppManifest = {
+        version: 1,
+        services: { app: { runtime: 'node', command: 'node x.js', port: 3000 } },
+        environments: { local: { target: 'browser', tier: 'non-production', overrides: { services: { app: { enabled: false } } } } },
+      };
+      const { spec, issues } = toApplicationSpec(manifest, 'local', { projectId });
+      expect(issues).toEqual([]);
+      expect(spec!.services).toEqual([]);
+    });
+
+    it('is refused when it is not a boolean', () => {
+      const { issues } = toApplicationSpec(disabling({}), 'local', { projectId });
+      const manifest = reactNodePostgres();
+      (manifest.services!.api as unknown as Record<string, unknown>).enabled = 'no';
+      expect(issues).toEqual([]);
+      expect(toApplicationSpec(manifest, 'local', { projectId }).issues).toContainEqual(expect.objectContaining({ path: 'services.api.enabled' }));
+    });
   });
 
   it('passes validateSpec issues through', () => {

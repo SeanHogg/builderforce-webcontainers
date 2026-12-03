@@ -108,7 +108,7 @@ function databaseService(id: string, resource: ResourceSpec & { type: 'postgres'
     type: 'database',
     runtime: provider,
     port,
-    database: { engine: 'postgres', provider, persistent: resource.persistent ?? false, ...(resource.name ? { name: resource.name } : {}) },
+    database: { engine: 'postgres', provider, persistent: resource.persistent ?? false, ...(resource.name ? { name: resource.name } : {}), ...(resource.extensions?.length ? { extensions: [...resource.extensions] } : {}) },
   };
 }
 
@@ -116,6 +116,21 @@ function specIssue(issue: ReturnType<typeof validateSpec>[number]): ManifestIssu
   if (issue.code.startsWith('ingress-')) return manifestIssue('spec', 'ingress', { spec: issue });
   const serviceId = 'serviceId' in issue ? issue.serviceId : undefined;
   return manifestIssue('spec', serviceId ? `services.${serviceId}` : 'services', { spec: issue });
+}
+
+/** An error for each `dependsOn`, ingress route and job that still names a service the environment turned off. */
+function disabledServiceIssues(resolved: AppManifest, active: Array<[string, ManifestService]>, disabled: Set<string>): ManifestIssue[] {
+  if (disabled.size === 0) return [];
+  const issues: ManifestIssue[] = [];
+  const check = (path: string, id: unknown) => {
+    if (typeof id === 'string' && disabled.has(id)) issues.push(manifestIssue('disabled-service', path, { value: id }));
+  };
+  for (const [id, service] of active) for (const dependency of service.dependsOn ?? []) check(`services.${id}.dependsOn`, dependency);
+  (resolved.ingress?.routes ?? []).forEach((route, index) => check(`ingress.routes.${index}.service`, route.service));
+  for (const [id, job] of Object.entries(isRecord(resolved.jobs) ? resolved.jobs : {})) {
+    check(`jobs.${id}.${job.run ? 'run' : 'invoke'}.service`, (job.run ?? job.invoke)?.service);
+  }
+  return issues;
 }
 
 /** `envName`'s environment of `manifest` as an `ApplicationSpec`, with what was declined and every issue. */
@@ -130,10 +145,14 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
 
   const resources = resolved.resources ?? {};
   const services = resolved.services ?? {};
+  // A service the environment turned off is not run, so it is not declined either: the app is judged without it.
+  const active = Object.entries(services).filter(([, service]) => service.enabled !== false);
+  const disabled = new Set(Object.keys(services).filter((id) => services[id]!.enabled === false));
+  issues.push(...disabledServiceIssues(resolved, active, disabled));
   const declined: DeclinedResource[] = [];
   const specServices: ServiceSpec[] = [];
   const databaseIds = new Set<string>();
-  const takenPorts = new Set(Object.values(services).flatMap((service) => (service.port === undefined ? [] : [service.port])));
+  const takenPorts = new Set(active.flatMap(([, service]) => (service.port === undefined ? [] : [service.port])));
 
   for (const [id, resource] of Object.entries(resources)) {
     const capability = resourceCapability(resource.type, environment.target);
@@ -165,7 +184,7 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
     }
   }
 
-  for (const [id, service] of Object.entries(services)) specServices.push(applicationService(id, service, environment, databaseIds, resources, issues));
+  for (const [id, service] of active) specServices.push(applicationService(id, service, environment, databaseIds, resources, issues));
 
   const jobs = isRecord(resolved.jobs) ? Object.keys(resolved.jobs) : [];
   for (const [id, job] of Object.entries(resolved.jobs ?? {})) issues.push(...jobCommandIssues(id, job, services, environment.target));

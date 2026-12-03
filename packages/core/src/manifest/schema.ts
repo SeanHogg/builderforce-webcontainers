@@ -119,6 +119,7 @@ export const APP_MANIFEST_SCHEMA_V1 = {
         restart: { enum: ['never', 'on-failure', 'always'] },
         env: { type: 'object', additionalProperties: { type: 'string' } },
         availability,
+        enabled: { type: 'boolean' },
         scale: {
           type: 'object',
           properties: { min: { type: 'integer', minimum: 0 }, max: { type: 'integer', minimum: 0 }, metric: { enum: ['concurrency', 'cpu', 'requests'] } },

@@ -14,6 +14,8 @@ export interface DatabaseOpenMessage {
   relaxedDurability?: boolean;
   /** Where the Worker imports PGlite from (an ES module URL). */
   pgliteUrl?: string;
+  /** Postgres extensions to open the engine with (`vector`). */
+  extensions?: readonly string[];
   /** Cut off a connection that holds the engine idle (in a transaction) this long. 0 = never. */
   idleInTransactionTimeoutMs?: number;
 }

@@ -78,6 +78,8 @@ export interface RuntimeProvider {
    * `client` may not connect. `serviceEnv` puts them in the client's URL.
    */
   databaseCredentials?(database: ServiceSpec, client: ServiceSpec): DatabaseCredential | undefined;
+  /** For a database this provider runs: the SQL-over-HTTP URL it serves for `client` (`DATABASE_HTTP_URL`), or undefined when it serves none. */
+  databaseHttpEndpoint?(database: ServiceSpec, client: ServiceSpec): { url: string } | undefined;
 }
 
 export type ProviderResolution = { ok: true; provider: RuntimeProvider } | { ok: false; reason: string };

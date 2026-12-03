@@ -11,9 +11,13 @@ export interface ParsedSpec {
   registryName: string;
   /** A semver range or a dist-tag. `''` when none was given. */
   range: string;
+  /** A local directory dependency (`link:` or `file:`): the path as written, relative to the declaring package. */
+  local?: string;
 }
 
 const UNSUPPORTED = /^(?:git\+|git:|github:|gitlab:|bitbucket:|file:|link:|https?:|workspace:)/;
+/** `link:../lib` and `file:../lib`; a `file:` tarball (`.tgz`) is not a directory. */
+const LOCAL_DIRECTORY = /^(?:link|file):(?!.*\.(?:tgz|tar\.gz)$)(.+)$/;
 
 /** Split `name@range` (the CLI form). */
 export function parseInstallSpec(spec: string): ParsedSpec {
@@ -30,8 +34,10 @@ export function parseDependency(name: string, range: string): ParsedSpec {
     const inner = parseInstallSpec(range.slice(4));
     return { name, registryName: inner.registryName, range: inner.range };
   }
+  const local = LOCAL_DIRECTORY.exec(range.trim());
+  if (local) return { name, registryName: name, range: '', local: local[1]!.trim() };
   if (UNSUPPORTED.test(range) || /^[^@/\s]+\/[^@/\s]+(#.*)?$/.test(range)) {
-    throw new Error(`"${name}@${range}": only registry packages are supported (not git, file or URL dependencies).`);
+    throw new Error(`"${name}@${range}": only registry packages are supported (not git, tarball or URL dependencies).`);
   }
   return { name, registryName: name, range: range.trim() };
 }

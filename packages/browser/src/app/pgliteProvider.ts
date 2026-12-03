@@ -20,7 +20,8 @@
  * origin's other tabs proxy to that tab. `query` readiness is `SELECT 1`.
  */
 import { readinessOf, type Acceptance, type RuntimeProvider, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
-import type { ConnectionHandler, SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
+import { PLATFORM_CONTEXT, type ConnectionHandler, type HttpHandler, type SecurityContext, type UpgradeHandler } from '@seanhogg/builderforce-webcontainers-core';
+import { createNeonGateway } from '../database/neonHttpGateway.js';
 import { DatabaseCredentials, databaseAuthenticator, type RandomSource } from '../database/databaseCredentials.js';
 import type { WorkerLike } from '../node/processHost.js';
 import { startDatabaseHost, type DatabaseHost } from '../database/databaseHost.js';
@@ -33,6 +34,8 @@ import { signalExitCode } from '@seanhogg/builderforce-webcontainers-core';
 export interface DatabaseServiceHost {
   /** Serve raw TCP on a virtual port, owned by `owner` (the database service's identity) — the port policy lets only its declared dependents reach it. */
   listenTcp(port: number, accept: ConnectionHandler, owner?: SecurityContext): { port: number; close(): void };
+  /** `listenTcp` that also answers HTTP and WebSocket upgrades on the port. Without it, no SQL-over-HTTP gateway (no `DATABASE_HTTP_URL`). */
+  listenService?(port: number, handlers: { connection: ConnectionHandler; http: HttpHandler; upgrade: UpgradeHandler }, owner: SecurityContext): { port: number; close(): void };
   /** A database Worker on the host origin — never the preview origin. */
   createDatabaseWorker(): WorkerLike;
   /** The runtime's Security Shield telemetry: refused connections are reported to it. */
@@ -103,6 +106,8 @@ export function createPgliteProvider(host: DatabaseServiceHost, options: PgliteP
     id: 'pglite',
     accepts: acceptsPgliteService,
     databaseCredentials: (database, client) => (acceptsPgliteService(database).ok ? credentials.issue(database, client) : undefined),
+    // The gateway shares the database's own port (known before any service starts): `http://localhost:<port>/sql`, `/v2` for the WebSocket.
+    databaseHttpEndpoint: (database, client) => (host.listenService && acceptsPgliteService(database).ok && credentials.issuedTo(database, client.id) ? { url: `http://localhost:${database.port}/sql` } : undefined),
     async start(service, context) {
       const projectId = context.env.BUILDERFORCE_PROJECT_ID ?? 'project';
       const output = lineStream();
@@ -111,7 +116,10 @@ export function createPgliteProvider(host: DatabaseServiceHost, options: PgliteP
       try {
         database = await startDatabaseHost({
           createWorker: () => host.createDatabaseWorker(),
-          listen: (port, accept, owner) => host.listenTcp(port, accept, owner),
+          listen: (port, accept, owner, web) =>
+            web && host.listenService && owner ? host.listenService(port, { connection: accept, ...web }, owner) : host.listenTcp(port, accept, owner),
+          // An HTTP request is admitted as the platform would be; the port policy already limits who can reach the port, and the login is checked either way.
+          web: (connect) => createNeonGateway({ connect: () => connect(PLATFORM_CONTEXT) }),
           owner: context.security,
           authenticate: databaseAuthenticator(credentials, service),
           onRefused: (reason, caller, detail) => {
@@ -122,6 +130,7 @@ export function createPgliteProvider(host: DatabaseServiceHost, options: PgliteP
           dataDir: service.database!.persistent ? pgliteDataDir(projectId, service.id) : 'memory://',
           relaxedDurability: options.relaxedDurability,
           pgliteUrl: options.pgliteUrl,
+          extensions: service.database!.extensions,
           idleInTransactionTimeoutMs: options.idleInTransactionTimeoutMs,
           closeTimeoutMs: options.closeTimeoutMs,
           locks: options.locks,

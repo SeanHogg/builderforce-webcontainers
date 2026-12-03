@@ -11,6 +11,7 @@ import type {
   DevServer,
   FileTree,
   HttpHandler,
+  UpgradeHandler,
   HttpRequestData,
   HttpResponseData,
   PackageCdnFactory,
@@ -319,6 +320,13 @@ export interface PreviewRuntime {
    * never reachable by a dependent or the platform. Throws `EADDRINUSE`.
    */
   listenHttp(port: number, handler: HttpHandler, owner?: SecurityContext): { port: number; close(): void };
+  /**
+   * `listenTcp` that also answers HTTP and WebSocket upgrades on the same port
+   * (a database's SQL-over-HTTP gateway beside its wire gateway): the port
+   * policy decides per caller, and the port is never announced as a preview
+   * server. Throws `EADDRINUSE`.
+   */
+  listenService(port: number, handlers: { connection: ConnectionHandler; http: HttpHandler; upgrade: UpgradeHandler }, owner: SecurityContext): { port: number; close(): void };
   /** Open a raw TCP connection to whatever listens on `port`; undefined when nothing does (or `caller`, default the platform, may not reach it). */
   connect(port: number, caller?: SecurityContext): ByteChannel | undefined;
   /** The runtime's port policy: pass it as `startApplicationRuntime`'s `portPolicy`, so each application's `dependsOn` graph is in force while it runs. */

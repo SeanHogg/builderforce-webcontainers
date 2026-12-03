@@ -17,9 +17,23 @@ export interface PGliteLike {
   close(): Promise<void>;
 }
 
+/** The pgvector build for PGlite `PGLITE_VERSION` (PGlite 0.5 does not bundle it; each pgvector release pairs with one PGlite). */
+export const PGLITE_PGVECTOR_VERSION = '0.0.17';
+
+/**
+ * The Postgres extensions this loader can open PGlite with, by manifest name
+ * (`POSTGRES_EXTENSIONS` in core): the ES module that exports the extension under
+ * that name. Adding an extension is one entry here and one in core's list.
+ */
+export const PGLITE_EXTENSIONS: Readonly<Record<string, string>> = {
+  vector: `https://cdn.jsdelivr.net/npm/@electric-sql/pglite-pgvector@${PGLITE_PGVECTOR_VERSION}/dist/index.js`,
+};
+
 export interface PGliteOpenOptions {
   /** `idb://<name>` or `memory://`. */
   dataDir: string;
+  /** Extensions to load (`PGLITE_EXTENSIONS` names). */
+  extensions?: readonly string[];
   relaxedDurability?: boolean;
   /** A data directory to start from (an `export()`'s tarball). */
   loadDataDir?: Blob;
@@ -28,11 +42,21 @@ export interface PGliteOpenOptions {
 export type OpenPGlite = (options: PGliteOpenOptions) => Promise<PGliteLike>;
 
 /** Open PGlite from the ES module at `url`. */
-export function pgliteFrom(url: string = DEFAULT_PGLITE_URL): OpenPGlite {
-  return async (options) => {
-    const module = (await import(/* @vite-ignore */ url)) as { PGlite: { create(options: PGliteOpenOptions): Promise<PGliteLike> } };
-    return module.PGlite.create(options);
+export function pgliteFrom(url: string = DEFAULT_PGLITE_URL, extensionUrls: Readonly<Record<string, string>> = PGLITE_EXTENSIONS): OpenPGlite {
+  return async ({ extensions = [], ...options }) => {
+    const module = (await import(/* @vite-ignore */ url)) as { PGlite: { create(options: Omit<PGliteOpenOptions, 'extensions'> & { extensions?: Record<string, unknown> }): Promise<PGliteLike> } };
+    const loaded = await Promise.all(extensions.map(async (name) => [name, await loadExtension(name, extensionUrls)] as const));
+    return module.PGlite.create(loaded.length ? { ...options, extensions: Object.fromEntries(loaded) } : options);
   };
+}
+
+/** The extension `name`, imported from its module in `urls`. */
+async function loadExtension(name: string, urls: Readonly<Record<string, string>>): Promise<unknown> {
+  const url = urls[name];
+  if (!url) throw new Error(`PGlite has no "${name}" extension here. Available: ${Object.keys(urls).join(', ')}.`);
+  const module = (await import(/* @vite-ignore */ url)) as Record<string, unknown>;
+  if (module[name] === undefined) throw new Error(`The PGlite "${name}" extension module does not export "${name}".`);
+  return module[name];
 }
 
 /** PGlite names a persistent data directory's IndexedDB database `/pglite/<name>`. */

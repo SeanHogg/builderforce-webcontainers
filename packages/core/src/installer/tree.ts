@@ -49,8 +49,8 @@ interface Edge extends Dependency {
 
 export interface ResolveTreeOptions {
   root: PackageJson;
-  /** Choose a manifest for a spec (lockfile first, then the registry). */
-  pick(spec: ParsedSpec): Promise<PackageManifest>;
+  /** Choose a manifest for a spec (lockfile first, then the registry). `owner` is the package declaring it; the root has none. */
+  pick(spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest>;
   /** Warm caches for a spec about to be picked; lets fetches overlap. */
   prefetch?(spec: ParsedSpec): void;
   /** Leave devDependencies out (`--omit=dev`). */
@@ -116,16 +116,16 @@ function dependenciesOf(m: PackageJson | PackageManifest, isRoot: boolean, produ
 }
 
 /** A native-binary package's wasm twin when one fits the range (`wasmBuilds.ts`), else the package itself. */
-async function pickPreferringWasm(options: ResolveTreeOptions, spec: ParsedSpec): Promise<PackageManifest> {
-  const twin = wasmBuildOf(spec);
+async function pickPreferringWasm(options: ResolveTreeOptions, spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> {
+  const twin = spec.local ? undefined : wasmBuildOf(spec);
   if (twin) {
     try {
-      return await options.pick(twin);
+      return await options.pick(twin, owner);
     } catch {
       // no twin release for this range: the original package, as written
     }
   }
-  return options.pick(spec);
+  return options.pick(spec, owner);
 }
 
 /** Does `version` satisfy the edge's range? A dist-tag never "matches" without a pick. */
@@ -177,7 +177,7 @@ export async function resolveTree(options: ResolveTreeOptions): Promise<Map<stri
       try {
         const spec = parseDependency(dep.name, dep.range);
         specs.set(dep.name, spec);
-        options.prefetch?.(spec);
+        if (!spec.local) options.prefetch?.(spec);
       } catch (error) {
         if (dep.type !== 'optional') throw error;
         options.warn(`skipped optional ${dep.name}: ${(error as Error).message}`);
@@ -206,7 +206,7 @@ export async function resolveTree(options: ResolveTreeOptions): Promise<Map<stri
 
       let manifest: PackageManifest;
       try {
-        manifest = await pickPreferringWasm(options, spec);
+        manifest = await pickPreferringWasm(options, spec, location ? nodes.get(location) : undefined);
       } catch (error) {
         if (dep.type !== 'optional') throw error;
         if (!dep.implied) options.warn(`skipped optional ${dep.name}: ${(error as Error).message}`);

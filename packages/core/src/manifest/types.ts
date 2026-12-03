@@ -135,7 +135,7 @@ export interface ScaleSpec {
 }
 
 export interface ManifestService {
-  /** The runtime provider that starts it: `node`, `python`, `php`, `dotnet`, `rust`. */
+  /** The runtime provider that starts it: `node`, `python`, `php`, `dotnet`, `rust`, `workers`. */
   runtime: string;
   /** Project-relative directory. Default `/`. */
   root?: string;
@@ -162,6 +162,8 @@ export interface ManifestService {
   env?: Record<string, string>;
   availability?: Availability;
   scale?: ScaleSpec;
+  /** Default true. An environment's override can turn a service off; a disabled service is not run there. */
+  enabled?: boolean;
 }
 
 // ---------------------------------------------------------------------------

@@ -126,6 +126,17 @@ describe('validateManifest', () => {
     expect(codes((m) => delete m.services.api.command)).toContain('missing-field');
   });
 
+  it('refuses a Postgres extension the runtime cannot load, naming the ones it can', () => {
+    const issues = issuesAfter((m) => (m.resources.db.extensions = ['vector', 'postgis']));
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'invalid-value', path: 'resources.db.extensions', value: 'postgis', detail: 'Use one of: vector.' }));
+    expect(issues.filter((issue) => issue.value === 'vector')).toEqual([]);
+  });
+
+  it('accepts only ${UPPER_SNAKE} references in a service env', () => {
+    expect(codes((m) => (m.services.api.env = { URL: '${DATABASE_URL}', TWO: '${A}:${B}' }))).toEqual([]);
+    expect(issuesAfter((m) => (m.services.api.env = { URL: '${database_url}' }))).toContainEqual(expect.objectContaining({ code: 'invalid-value', path: 'services.api.env.URL' }));
+  });
+
   it('describes every issue in one line', () => {
     const issues = issuesAfter((m) => {
       m.services.api.port = 0;

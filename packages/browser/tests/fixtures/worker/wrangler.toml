@@ -1,0 +1,25 @@
+name = "fixture"
+main = "src/index.js"
+
+[vars]
+GREETING = "from toml"
+OVERRIDDEN = "from toml"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "fixture-kv"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "fixture-bucket"
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[durable_objects.bindings]]
+name = "SANDBOX"
+class_name = "Sandbox"
+
+[triggers]
+crons = ["* * * * *"]

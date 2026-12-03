@@ -21,9 +21,15 @@ import { host } from './helpers.js';
 
 export { collect } from './helpers.js';
 
-const openPGlite: OpenPGlite = async (options) => {
+/** The npm PGlite extensions by `PGLITE_EXTENSIONS` name (the real loader imports them beside a CDN URL; tests import the installed build). */
+const installedExtensions: Record<string, () => Promise<unknown>> = {
+  vector: async () => (await import('@electric-sql/pglite-pgvector')).vector,
+};
+
+const openPGlite: OpenPGlite = async ({ extensions = [], ...options }) => {
   const { PGlite } = await import('@electric-sql/pglite');
-  return (await PGlite.create(options)) as unknown as PGliteLike;
+  const loaded = await Promise.all(extensions.map(async (name) => [name, await installedExtensions[name]!()] as const));
+  return (await PGlite.create({ ...options, extensions: Object.fromEntries(loaded) } as never)) as unknown as PGliteLike;
 };
 
 /** A database Worker in this thread, with structured-clone messaging like the real thing. */
@@ -63,6 +69,7 @@ export function appHost(files: Record<string, string> = {}, createWorker?: Param
   const runtime = host(files, 2000, createWorker, kinds);
   const databases: DatabaseServiceHost = {
     listenTcp: (port, accept, owner) => runtime.processes.ports.listen(port, async () => ({ status: 502, headers: {}, body: new ReadableStream() }), undefined, accept, owner),
+    listenService: (port, { connection, http, upgrade }, owner) => runtime.processes.ports.listen(port, http, upgrade, connection, owner),
     createDatabaseWorker: fakeDatabaseWorker,
   };
   return { ...runtime, databases };

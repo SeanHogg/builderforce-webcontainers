@@ -4,7 +4,7 @@
  * the lifecycle state machine, per-service environment, restart policy and the
  * `RuntimeProvider` port. The browser package's `./app` subpath runs it.
  */
-export { readinessOf, restartPolicyOf, roleOf, ingressTable, ingressPathKey } from './spec.js';
+export { readinessOf, restartPolicyOf, roleOf, ingressTable, ingressPathKey, POSTGRES_EXTENSIONS } from './spec.js';
 export type { ApplicationSpec, DatabaseSpec, IngressPortRoute, ApplicationIngressRoute, ApplicationIngress, ReadinessKind, ReadinessSpec, RestartPolicy, ServiceRole, ServiceSpec, ServiceType } from './spec.js';
 export { validateSpec, assertValidSpec, describeIssue, ApplicationSpecError } from './validateSpec.js';
 export type { SpecIssue, SpecIssueCode } from './validateSpec.js';
@@ -12,7 +12,7 @@ export { serviceGraph } from './serviceGraph.js';
 export type { ServiceGraph } from './serviceGraph.js';
 export { createLifecycle, canTransition, IllegalTransitionError, SERVICE_TRANSITIONS, ACTIVE_STATES } from './lifecycle.js';
 export type { ServiceLifecycle, ServiceState, StateChange } from './lifecycle.js';
-export { serviceEnv, serviceMap, databaseUrl, databaseName, envName, receivesDatabaseCredentials, mayConnectToDatabase, withoutDatabaseCredentials, CREDENTIAL_POLICY, DATABASE_URL_SCHEMES, DATABASE_PROVIDER_DEFAULTS } from './serviceEnv.js';
+export { serviceEnv, serviceMap, databaseUrl, databaseName, envName, receivesDatabaseCredentials, mayConnectToDatabase, withoutDatabaseCredentials, interpolateEnv, hasMalformedReference, CREDENTIAL_POLICY, DATABASE_URL_SCHEMES, DATABASE_PROVIDER_DEFAULTS } from './serviceEnv.js';
 export type { DatabaseCredential, ServiceEnvOptions } from './serviceEnv.js';
 export { ServiceGraphPolicy } from './servicePortPolicy.js';
 export { restartDecision, DEFAULT_RESTART_LIMITS } from './restartPolicy.js';

@@ -45,6 +45,9 @@ function backend(type: string, ...parts: Array<Uint8Array | string | number>): U
   return out;
 }
 
+/** Any typed message (`type`, int32 length, body): the frontend's `Parse`/`Bind`/`Execute` as well as the backend's. */
+export const typedMessage = backend;
+
 export const authenticationOk = () => backend('R', 0);
 /** Ask for the password in clear (over the runtime's in-memory virtual socket, never a network). */
 export const authenticationCleartextPassword = () => backend('R', 3);

@@ -13,7 +13,7 @@ import { NUXT_DECLINED_REASON, type RuntimeProcess, type ServerAddress } from '@
 export const NODE_DECLINED_COMMANDS: Readonly<Record<string, string>> = {
   docker: 'Docker cannot run in the browser runtime.',
   'docker-compose': 'Docker cannot run in the browser runtime.',
-  wrangler: '`wrangler dev` needs workerd (Miniflare), which cannot run in the browser runtime.',
+  wrangler: '`wrangler dev` needs workerd (Miniflare), which cannot run in the browser runtime. Give the service "runtime": "workers" to run the Worker without it.',
   miniflare: 'Miniflare needs workerd, which cannot run in the browser runtime.',
   nuxt: NUXT_DECLINED_REASON,
   nuxi: NUXT_DECLINED_REASON,

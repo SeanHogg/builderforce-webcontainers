@@ -46,7 +46,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
 
   const start = (loadDataDir?: Blob): Promise<PGliteLike> => {
     const startedAt = Date.now();
-    const opening = open({ dataDir: settings.dataDir, relaxedDurability: settings.relaxedDurability, loadDataDir });
+    const opening = open({ dataDir: settings.dataDir, extensions: settings.extensions, relaxedDurability: settings.relaxedDurability, loadDataDir });
     db = opening;
     return opening.then((instance) => {
       log(`PGlite ready (${settings.dataDir}) in ${Date.now() - startedAt}ms.`);
@@ -64,7 +64,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
   const check = async (data: Blob) => {
     let scratch: PGliteLike | undefined;
     try {
-      scratch = await open({ dataDir: 'memory://', loadDataDir: data });
+      scratch = await open({ dataDir: 'memory://', extensions: settings.extensions, loadDataDir: data });
       await scratch.query('SELECT 1');
     } catch (error) {
       throw new Error(`Not a usable database snapshot: ${messageOf(error)}`);

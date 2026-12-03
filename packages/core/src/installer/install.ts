@@ -223,7 +223,32 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   const locked = lockedManifests(lock);
 
   const picks = new Map<string, Promise<PackageManifest>>();
-  const pick = (spec: ParsedSpec): Promise<PackageManifest> => {
+  /** A `link:` / `file:` directory: its package.json is read from disk, relative to the package that declares it. */
+  const pickLocal = (spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
+    const label = `"${spec.name}@link:${spec.local}"`;
+    const from = owner ? owner.manifest.localDir : base;
+    if (!from) return Promise.reject(new Error(`${label}: a registry package cannot depend on a local directory.`));
+    const dir = join(from, spec.local!);
+    if (dir === base) return Promise.reject(new Error(`${label}: points back at the project itself.`));
+    const local = readJson<PackageJson>(fs, join(dir, 'package.json'));
+    if (!local) return Promise.reject(new Error(`${label}: no package.json at ${dir}.`));
+    return Promise.resolve({
+      name: spec.name,
+      version: local.version ?? '0.0.0',
+      dependencies: local.dependencies,
+      optionalDependencies: local.optionalDependencies,
+      peerDependencies: local.peerDependencies,
+      peerDependenciesMeta: local.peerDependenciesMeta as PackageManifest['peerDependenciesMeta'],
+      bin: local.bin,
+      os: local.os as string[] | undefined,
+      cpu: local.cpu as string[] | undefined,
+      engines: local.engines as Record<string, string> | undefined,
+      dist: { tarball: spec.local! },
+      localDir: dir,
+    });
+  };
+  const pick = (spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
+    if (spec.local) return pickLocal(spec, owner);
     const key = `${spec.registryName}@${spec.range}`;
     let pending = picks.get(key);
     if (!pending) {
@@ -263,11 +288,18 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     }
   }
 
-  const missing = [...tree.values()].filter((node) => !fs.isFile(join(base, node.location, 'package.json')));
+  // A local directory is copied again on every install (also under `ci`): its source may have changed.
+  const missing = [...tree.values()].filter((node) => node.manifest.localDir || !fs.isFile(join(base, node.location, 'package.json')));
   let fetched = 0;
   const shipped = new Map<string, string[]>();
   await pool(missing, options.concurrency ?? 8, async (node) => {
     signal?.throwIfAborted();
+    if (node.manifest.localDir) {
+      // The project's own source, not a registry download: the code scanner does not gate it.
+      copyLocalPackage(fs, node.manifest.localDir, join(base, node.location));
+      progress({ phase: 'fetch', package: `${node.name}@${node.manifest.version}`, done: ++fetched, total: missing.length });
+      return;
+    }
     const paths = await unpackTarball(fs, join(base, node.location), await client.tarball(node.manifest), {
       scanner: options.scanner,
       onScanIncomplete: options.onScanIncomplete ?? 'warn',
@@ -353,6 +385,26 @@ export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uin
   for (const file of files) fs.writeFile(join(dir, file.path), file.content);
   fs.writeFile(join(dir, manifestFile.path), manifestFile.content);
   return [...files.map((file) => file.path), manifestFile.path]; // what the package ships (native-addon detection)
+}
+
+const LOCAL_SKIPPED = new Set(['node_modules', '.git']);
+
+/**
+ * Copy a local directory dependency into `dest`, as npm's `install-links` does: the package's own
+ * dependencies resolve through the normal tree. What an earlier copy left is replaced, but the
+ * `node_modules` the tree placed inside `dest` stays. package.json goes last, as in `unpackTarball`.
+ */
+function copyLocalPackage(fs: VirtualFileSystem, src: string, dest: string): void {
+  for (const name of fs.readdir(dest)) if (name !== 'node_modules') fs.rm(join(dest, name));
+  const walk = (from: string, to: string, top: boolean) => {
+    for (const { name, kind } of fs.entries(from)) {
+      if (LOCAL_SKIPPED.has(name) || (top && name === 'package.json')) continue;
+      if (kind === 'directory') walk(join(from, name), join(to, name), false);
+      else fs.writeFile(join(to, name), fs.readFile(join(from, name)) ?? '');
+    }
+  };
+  walk(src, dest, true);
+  fs.writeFile(join(dest, 'package.json'), fs.readFile(join(src, 'package.json')) ?? '{}');
 }
 
 /** Rebuild every `.bin` directory from the tree; returns the top-level bins. */

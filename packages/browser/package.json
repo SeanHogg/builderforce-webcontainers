@@ -1,6 +1,6 @@
 {
   "name": "@seanhogg/builderforce-webcontainers",
-  "version": "2026.11.32",
+  "version": "2026.11.33",
   "description": "BuilderForce WebContainers — browser runtime. Boots an in-browser dev server for a project held in memory and serves it to an iframe through a service worker. Open source, no COOP/COEP, no session caps.",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -130,11 +130,14 @@
     "drizzle-orm": "^0.45.4",
     "esbuild-wasm": "^0.24.0",
     "node-forge": "^1.4.4",
+    "smol-toml": "1.4.2",
     "workers-qb": "1.16.0"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1182.0",
     "@electric-sql/pglite": "^0.5.16",
+    "@electric-sql/pglite-pgvector": "0.0.17",
+    "@neondatabase/serverless": "0.10.4",
     "@php-wasm/node": "3.1.62",
     "@php-wasm/universal": "3.1.62",
     "@types/node": "^20.19.0",

@@ -19,6 +19,8 @@ export { createNodeProvider, acceptsNodeService, NODE_DECLINED_COMMANDS, NODE_RE
 export type { NodeProviderOptions } from './app/nodeProvider.js';
 export type { NodeServiceHost } from './app/nodeReadiness.js';
 export { createPgliteProvider, acceptsPgliteService, pgliteDataDir } from './app/pgliteProvider.js';
+export { createWorkersProvider, acceptsWorkersService, parseWorkersCommand, workerEntrySource } from './runtimes/workers/workersProvider.js';
+export type { WorkersProviderOptions, WorkersInvocation, WorkerRuntimeConfig } from './runtimes/workers/workersProvider.js';
 export { createValkeyProvider, acceptsValkeyService } from './app/valkeyProvider.js';
 export type { DatabaseServiceHost, PgliteProviderOptions } from './app/pgliteProvider.js';
 export { startDatabaseHost } from './database/databaseHost.js';

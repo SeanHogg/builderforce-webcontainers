@@ -5,6 +5,16 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.33
+
+- **Run a Cloudflare Worker, with its database, in the browser.** A new `workers` runtime runs a Worker project from its
+  `wrangler.toml` without workerd: KV, R2, Durable Objects (storage, alarms, WebSockets) and vars, with Containers
+  answering 503. The database port now also speaks Neon's SQL-over-HTTP protocol, so `@neondatabase/serverless` reaches
+  PGlite, and a backend gets `DATABASE_HTTP_URL` beside `DATABASE_URL`.
+- **Postgres extensions and env references.** A manifest Postgres resource's `extensions` (`vector`) now loads into
+  PGlite, and a service's `env` may reference variables it receives (`${DATABASE_URL}`); a frontend can never resolve a
+  credential through one.
+
 ## What's new in 2026.11.32
 
 - **ASP.NET apps boot in the browser again.** MVC and Kestrel load six framework assemblies indirectly, and the

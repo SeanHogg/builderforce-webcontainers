@@ -50,6 +50,8 @@ export interface PackageManifest {
   deprecated?: string;
   license?: string;
   dist: { tarball: string; integrity?: string; shasum?: string };
+  /** A `link:` / `file:` dependency: the absolute directory in the virtual file system it is copied from. */
+  localDir?: string;
 }
 
 export interface Packument {

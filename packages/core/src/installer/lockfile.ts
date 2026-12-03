@@ -49,6 +49,9 @@ export function parseLockfile(text: string | undefined): Lockfile | undefined {
   }
 }
 
+/** `resolved` of a `link:` / `file:` dependency. */
+export const LOCAL_RESOLVED = 'file:';
+
 const nameFromLocation = (location: string) => location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length);
 
 /** A locked entry as the manifest the resolver works with. */
@@ -76,7 +79,7 @@ export function lockEntryManifest(location: string, entry: LockEntry): PackageMa
 export function lockedManifests(lock: Lockfile | undefined): Map<string, PackageManifest[]> {
   const out = new Map<string, PackageManifest[]>();
   for (const [location, entry] of Object.entries(lock?.packages ?? {})) {
-    if (!location.includes('node_modules/')) continue;
+    if (!location.includes('node_modules/') || entry.resolved?.startsWith(LOCAL_RESOLVED)) continue; // a local directory is re-read from disk, never locked
     const manifest = lockEntryManifest(location, entry);
     if (!manifest) continue;
     const list = out.get(manifest.name) ?? [];
@@ -124,7 +127,7 @@ export function buildLockfile(pkg: PackageJson, tree: Map<string, ResolvedPackag
     const entry: LockEntry = {
       name: m.name !== node.name ? m.name : undefined,
       version: m.version,
-      resolved: m.dist.tarball,
+      resolved: m.localDir ? LOCAL_RESOLVED + m.dist.tarball : m.dist.tarball,
       integrity: m.dist.integrity,
       dev: node.dev || undefined,
       optional: node.optional || undefined,

@@ -29,6 +29,8 @@ export type ManifestIssueCode =
   | 'unknown-resource'
   /** `dependsOn`, a job or an ingress route names no service. */
   | 'unknown-service'
+  /** `dependsOn`, a job or an ingress route names a service this environment turned off (`enabled: false`). `value` is its id. */
+  | 'disabled-service'
   /** A `redis` queue's `on` does not name a `redis` resource. */
   | 'invalid-queue-host'
   | 'invalid-port'
@@ -135,6 +137,8 @@ export function describeManifestIssue(issue: ManifestIssue): string {
       return `${at} uses "${issue.value ?? '?'}", which is not a resource of this manifest.`;
     case 'unknown-service':
       return `${at} names "${issue.value ?? '?'}", which is not a service of this manifest.`;
+    case 'disabled-service':
+      return `${at} names "${issue.value ?? '?'}", which this environment turns off (enabled: false).`;
     case 'invalid-queue-host':
       return `${at}: a redis queue must name a redis resource in "on"${issue.value ? `, not "${issue.value}"` : ''}.`;
     case 'invalid-port':

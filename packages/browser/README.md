@@ -658,6 +658,29 @@ await app.database('db').import(backup);            // or .reset() to empty
   Locks (`navigator.locks`): without it they are refused with
   `DatabaseCoordinationError` rather than risk two owners writing the same files
   (a BroadcastChannel claim cannot tell a frozen tab from a gone one).
+- **Extensions.** `database.extensions: ['vector']` (a manifest Postgres resource's
+  `extensions`) opens PGlite with those extensions, so `CREATE EXTENSION vector`
+  works. Only the names in `POSTGRES_EXTENSIONS` (`vector`) are accepted; the
+  manifest refuses any other, naming the allowed ones. A loader for a new one is an
+  entry in `PGLITE_EXTENSIONS` and one in core's list. `vector` is the separate
+  `@electric-sql/pglite-pgvector` package (pinned to the build that pairs with `PGLITE_VERSION`), imported
+  from jsDelivr like PGlite itself.
+- **SQL over HTTP (`DATABASE_HTTP_URL`).** A Cloudflare Worker's
+  `@neondatabase/serverless` driver cannot speak the wire protocol, so the database
+  port also answers Neon's SQL-over-HTTP protocol: `POST /sql` (one query, or a
+  `{queries}` batch run as one transaction) and `GET /v2` (a WebSocket carrying the
+  wire protocol, for `Pool` transactions). A backend that depends on the database
+  gets `DATABASE_HTTP_URL=http://localhost:<port>/sql` beside `DATABASE_URL`
+  (`<DB>_DATABASE_HTTP_URL` for each); a frontend never does. Point the driver at
+  it with `neonConfig.fetchEndpoint`. Each request carries its login in
+  `Neon-Connection-String` and is admitted by the same generated logins and
+  database name as a wire connection (a bad one is a 401); who can reach the port
+  is the service graph's call, as for the wire port. Values are Postgres's text form.
+- **`${NAME}` in a service's `env`.** A value may reference another variable of the
+  same environment — `NEON_DATABASE_URL: "${DATABASE_URL}"` — resolved against what
+  the service itself receives, so a frontend's `${DATABASE_URL}` is unset and fails
+  the launch (`Service "web": env X references unset ${DATABASE_URL}`) instead of
+  leaking a credential. Only `${UPPER_SNAKE}` is accepted.
 - **PGlite itself** is imported by the database Worker at run time from
   `pgliteUrl` (default: the pinned build on jsDelivr, `DEFAULT_PGLITE_URL`), so
   neither the page nor the process Worker bundle carries Postgres.
@@ -1094,6 +1117,41 @@ The .NET process Worker script itself ships in this package
   added as a source: `previewHeaders(profile).workerScript(['https://<preview host>/dotnet/'])`
   for `dotnet-worker.js`. The local launcher does this, and it answers CORS
   only to its own preview origins.
+
+### Cloudflare Workers
+
+A service with `runtime: 'workers'` runs a Cloudflare Worker without workerd. It
+is a Worker project: `wrangler.toml` in the service's `root` names `main` and the
+bindings. The runtime bundles `main` with esbuild-wasm (the `workerd`/`worker`
+package conditions, tsconfig `paths`, `cloudflare:workers` and
+`@cloudflare/containers` replaced by shims, Node built-ins left to the runtime)
+and runs the bundle as a Node process that turns each request into
+`worker.fetch(request, env, ctx)`. Readiness, `port` and `restart` are a Node
+service's, so `{ "readiness": { "http": "/health" } }` works as usual.
+
+```jsonc
+"api": { "runtime": "workers", "root": "/api", "command": "wrangler dev --generate-secret JWT_SECRET",
+         "port": 8787, "role": "backend", "readiness": { "http": "/health" }, "uses": ["db"] }
+```
+
+The command is `wrangler dev` with the flags this runtime knows: `--config <file>`,
+`--generate-secret NAME` (repeatable; a random 32-byte hex value for a variable
+nothing else supplied, new each launch, never logged or stored) and `--crons`
+(fire the `[triggers]` crons on a timer; off by default, and
+`POST /__scheduled?cron=<expression>` runs `scheduled()` any time).
+
+| Binding | Support |
+|---|---|
+| `[vars]`, `.dev.vars`, the service's env | Layered in that order; the service's env wins. |
+| KV | `get` (text, json, arrayBuffer, stream), `getWithMetadata`, `put` (expiration, metadata), `delete`, `list`. |
+| R2 | `put`, `get`, `head`, `delete`, `list` (prefix, cursor, delimiter). |
+| Durable Objects | `idFromName`/`idFromString`/`newUniqueId`/`get`, `fetch` and RPC methods; `state.storage` (get/put/delete/list/alarms; `transaction` has no rollback), `blockConcurrencyWhile`, the WebSocket hibernation API, `WebSocketPair` and `Response({ status: 101, webSocket })`. |
+| Containers (`@cloudflare/containers`) | **Not supported.** The Worker loads, a `Container` class exists, and every call that would reach a container answers `503 {"error":"Containers are not available in the WebContainer."}`. |
+| Queues, D1, Hyperdrive, service bindings, Workers AI | Not provided; the binding is unset in `env`. |
+
+KV, R2 and Durable Object data lives under `/.bfwc/workers/<service>/` in the
+project's files, so it survives a restart of the service. `wrangler` as a *Node*
+command is still declined; the reason points here.
 
 ### Rust
 

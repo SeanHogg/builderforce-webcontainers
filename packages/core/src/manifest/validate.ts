@@ -5,6 +5,8 @@
  * produced `ApplicationSpec` can tell (readiness that needs a port, dependency
  * cycles) is left to `validateSpec`, which `toApplicationSpec` runs.
  */
+import { POSTGRES_EXTENSIONS } from '../app/spec.js';
+import { hasMalformedReference } from '../app/serviceEnv.js';
 import { BUILTIN_CAPABILITIES } from '../capabilities/agents.js';
 import type { CapabilityRegistry } from '../capabilities/registry.js';
 import { validateAgents, validateCapabilities } from './agents.js';
@@ -43,7 +45,9 @@ function validateResources(resources: Record<string, unknown>, issues: Issues): 
     if (type === 'postgres' || type === 'redis') checkType(entry.persistent, 'boolean', `${path}.persistent`, issues);
     switch (type) {
       case 'postgres':
-        stringArray(entry.extensions, `${path}.extensions`, issues);
+        for (const extension of stringArray(entry.extensions, `${path}.extensions`, issues)) {
+          if (!POSTGRES_EXTENSIONS.includes(extension)) issues.push(manifestIssue('invalid-value', `${path}.extensions`, { value: extension, detail: `Use one of: ${POSTGRES_EXTENSIONS.join(', ')}.` }));
+        }
         checkType(entry.name, 'string', `${path}.name`, issues);
         break;
       case 'redis':
@@ -124,9 +128,14 @@ function validateServices(services: Record<string, unknown>, resources: Record<s
     checkEnum(entry.restart, RESTARTS, `${path}.restart`, issues);
     if (entry.env !== undefined && !(isRecord(entry.env) && Object.values(entry.env).every((value) => typeof value === 'string'))) {
       issues.push(manifestIssue('invalid-value', `${path}.env`, { detail: 'Expected an object of string values.' }));
+    } else {
+      for (const [name, value] of Object.entries(entry.env ?? {}) as Array<[string, string]>) {
+        if (hasMalformedReference(value)) issues.push(manifestIssue('invalid-value', `${path}.env.${name}`, { value, detail: 'Reference another variable as ${UPPER_SNAKE_NAME}.' }));
+      }
     }
     checkEnum(entry.availability, AVAILABILITIES, `${path}.availability`, issues);
     validateScale(entry.scale, `${path}.scale`, issues);
+    checkType(entry.enabled, 'boolean', `${path}.enabled`, issues);
   }
   for (const [port, owners] of portOwners) {
     if (owners.length > 1) issues.push(manifestIssue('duplicate-port', 'services', { value: String(port), detail: `Claimed by ${owners.join(', ')}.` }));

@@ -6,8 +6,10 @@
  *   3. the service's identity: `BUILDERFORCE_SERVICE`, `BUILDERFORCE_PROJECT_ID`, `PORT`;
  *   4. database connection URLs for the databases it depends on, when its role
  *      may hold credentials (`CREDENTIAL_POLICY`): `<DB>_DATABASE_URL` for each,
- *      and `DATABASE_URL` only when it depends on exactly one database;
- *   5. the service's own `env`.
+ *      and `DATABASE_URL` only when it depends on exactly one database; the same
+ *      for the SQL-over-HTTP endpoint (`<DB>_DATABASE_HTTP_URL`, `DATABASE_HTTP_URL`);
+ *   5. the service's own `env`, where `${NAME}` is replaced by layers 1-4 of this
+ *      same environment — so a frontend can never read a credential through it.
  * App code sees only localhost addresses — never worker ids or preview URLs.
  */
 import { roleOf, type ApplicationSpec, type DatabaseSpec, type ServiceRole, type ServiceSpec } from './spec.js';
@@ -72,6 +74,39 @@ export interface ServiceEnvOptions {
    * browser runtime fills this; a frontend gets nothing.
    */
   aiEndpoint?(resourceId: string, client: ServiceSpec): { baseUrl: string } | undefined;
+  /**
+   * The Neon-compatible SQL-over-HTTP endpoint (`http://localhost:<port>`, the
+   * connection string's credentials in each request) the database's provider
+   * serves for `client`, for drivers that cannot speak the wire protocol (a
+   * Cloudflare Worker's). Same credential policy as `databaseCredentials`.
+   */
+  databaseHttpEndpoint?(database: ServiceSpec, client: ServiceSpec): { url: string } | undefined;
+}
+
+/** `${NAME}`: a reference to another variable of the same environment. */
+const REFERENCE = /\$\{([A-Z0-9_]+)\}/g;
+
+/** Does `value` hold a `${` that is not a well-formed `${UPPER_SNAKE}` reference? */
+export function hasMalformedReference(value: string): boolean {
+  return value.replace(REFERENCE, '').includes('${');
+}
+
+/**
+ * `own` with every `${NAME}` replaced from `computed`. Throws on a name
+ * `computed` does not hold: an unset reference fails the launch loudly instead
+ * of starting the service with an empty value.
+ */
+export function interpolateEnv(own: Record<string, string>, computed: Record<string, string>, serviceId = ''): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(own).map(([key, value]) => [
+      key,
+      value.replace(REFERENCE, (_match, name: string) => {
+        const resolved = computed[name];
+        if (resolved === undefined) throw new Error(`Service "${serviceId}": env ${key} references unset \${${name}}`);
+        return resolved;
+      }),
+    ]),
+  );
 }
 
 /** The database name a database service owns: the spec's `name`, else the provider's default, else the service id. */
@@ -120,10 +155,10 @@ function generatedDatabaseUrls(spec: ApplicationSpec): Set<string> {
   return urls;
 }
 
-/** The app-wide env minus anything that carries database credentials (`DATABASE_URL`, `*_DATABASE_URL`, or a generated connection URL under any name). */
+/** The app-wide env minus anything that carries database credentials (`DATABASE_URL`, `*_DATABASE_URL`, `*_DATABASE_HTTP_URL`, or a generated connection URL under any name). */
 export function withoutDatabaseCredentials(env: Record<string, string>, spec: ApplicationSpec): Record<string, string> {
   const generated = generatedDatabaseUrls(spec);
-  return Object.fromEntries(Object.entries(env).filter(([name, value]) => !/(^|_)(DATABASE|REDIS)_URL$/.test(name) && !generated.has(value)));
+  return Object.fromEntries(Object.entries(env).filter(([name, value]) => !/(^|_)(DATABASE|REDIS)(_HTTP)?_URL$/.test(name) && !generated.has(value)));
 }
 
 /** The full environment for `serviceId`. Throws for an id the spec does not have. */
@@ -140,6 +175,7 @@ export function serviceEnv(spec: ApplicationSpec, serviceId: string, options: Se
 
   if (receivesDatabaseCredentials(service)) {
     const urls: string[] = [];
+    const httpUrls: string[] = [];
     const caches: string[] = [];
     for (const dependency of service.dependsOn ?? []) {
       const database = spec.services.find((candidate) => candidate.id === dependency && candidate.type === 'database');
@@ -153,9 +189,15 @@ export function serviceEnv(spec: ApplicationSpec, serviceId: string, options: Se
       }
       env[`${envName(database.id)}_DATABASE_URL`] = url;
       urls.push(url);
+      const http = options.databaseHttpEndpoint?.(database, service);
+      if (http) {
+        env[`${envName(database.id)}_DATABASE_HTTP_URL`] = http.url;
+        httpUrls.push(http.url);
+      }
     }
     // The conventional name, when it is unambiguous.
     if (urls.length === 1) env.DATABASE_URL = urls[0]!;
+    if (httpUrls.length === 1) env.DATABASE_HTTP_URL = httpUrls[0]!;
     if (caches.length === 1) env.REDIS_URL = caches[0]!;
     for (const use of service.resourceUses ?? []) if (use.type === 'queue') env[envName(use.id) + '_QUEUE'] = use.id;
   }
@@ -174,5 +216,5 @@ export function serviceEnv(spec: ApplicationSpec, serviceId: string, options: Se
     // The conventional name, when it is unambiguous.
     if (bases.length === 1) env.AI_BASE_URL = bases[0]!;
   }
-  return { ...env, ...service.env };
+  return { ...env, ...interpolateEnv(service.env ?? {}, env, service.id) };
 }

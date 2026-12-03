@@ -15,7 +15,7 @@
  * connection is authenticated here, against this tab's logins and the caller
  * the port registry names, before it is relayed (pgAuthentication.ts).
  */
-import type { ByteChannel, ConnectionHandler, SecurityContext, ShieldReasonCode } from '@seanhogg/builderforce-webcontainers-core';
+import { createChannelPair, type ByteChannel, type ConnectionHandler, type HttpHandler, type UpgradeHandler, type SecurityContext, type ShieldReasonCode } from '@seanhogg/builderforce-webcontainers-core';
 import { authenticateConnection, type ConnectionAuthenticator } from './pgAuthentication.js';
 import type { DatabaseControl } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { WorkerLike } from '../node/processHost.js';
@@ -25,11 +25,22 @@ import { createLinkMux, workerLink } from './databaseLink.js';
 import { claimDatabase, type DatabaseOwnership, type LockManagerLike } from './databaseLeadership.js';
 import { followerLink, newTabId, serveFollowerTabs, type ChannelFactory } from './databaseTabs.js';
 
+/** What a database serves over HTTP beside its wire port. */
+export interface DatabaseWeb {
+  http: HttpHandler;
+  upgrade: UpgradeHandler;
+}
+
 export interface DatabaseHostOptions {
   /** The database Worker, started on the host origin (`PreviewRuntime.createDatabaseWorker`). */
   createWorker(): WorkerLike;
-  /** Put a raw-TCP listener on the runtime's virtual network (`PreviewRuntime.listenTcp`), owned by `owner`; throws `EADDRINUSE`. */
-  listen(port: number, accept: ConnectionHandler, owner?: SecurityContext): { port: number; close(): void };
+  /**
+   * Put a raw-TCP listener on the runtime's virtual network (`PreviewRuntime.listenTcp`), owned by `owner`; throws `EADDRINUSE`.
+   * With `web`, the same port also answers HTTP and WebSocket upgrades (`PreviewRuntime.listenService`).
+   */
+  listen(port: number, accept: ConnectionHandler, owner?: SecurityContext, web?: DatabaseWeb): { port: number; close(): void };
+  /** The HTTP front of this database, built once its `connect` exists (the SQL-over-HTTP gateway). */
+  web?(connect: (caller?: SecurityContext) => ByteChannel): DatabaseWeb;
   port: number;
   /** Who owns the database's port: the (application, database service) the runtime minted. Omitted, the platform. */
   owner?: SecurityContext;
@@ -53,6 +64,8 @@ export interface DatabaseHostOptions {
   BroadcastChannel?: ChannelFactory;
   relaxedDurability?: boolean;
   pgliteUrl?: string;
+  /** Postgres extensions the engine opens with (`vector`). */
+  extensions?: readonly string[];
   /** Cut off a connection idle inside a transaction after this long (default 30000ms; 0 = never). */
   idleInTransactionTimeoutMs?: number;
   /** How long `close()` waits for PGlite to flush and close before terminating the Worker. Default 5000ms. */
@@ -69,6 +82,13 @@ export interface DatabaseHost extends DatabaseControl {
   readonly booted: Promise<void>;
   /** Run SQL with the engine to itself (between client transactions); resolves with the rows. */
   query<T = Record<string, unknown>>(sql: string): Promise<T[]>;
+  /**
+   * A wire connection opened from inside the page, admitted exactly like one
+   * dialled on the port (logins, the spec's database name): the HTTP gateway's
+   * way in. The returned end is the client's; `caller` is who the admission
+   * judges (page-side identity).
+   */
+  connect(caller?: SecurityContext): ByteChannel;
   /** Close every connection, close PGlite (flushed; `terminate()` after `closeTimeoutMs`), release the database; resolves once it is free to claim again. */
   close(): Promise<void>;
   /** Stop at once: terminate the Worker, release the database. PGlite does not get to flush. */
@@ -133,9 +153,14 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
     for (const pending of [...authenticating]) pending.cancel();
     authenticating.clear();
   };
+  const connect = (caller?: SecurityContext): ByteChannel => {
+    const [client, server] = createChannelPair();
+    accept(server, caller);
+    return client;
+  };
   let registration: { port: number; close(): void };
   try {
-    registration = options.listen(options.port, accept, options.owner);
+    registration = options.listen(options.port, accept, options.owner, options.web?.(connect));
   } catch (error) {
     ownership?.release();
     throw error;
@@ -189,7 +214,7 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
     const base = workerLink(worker);
     const mux = createLinkMux(base);
     attach(mux.subLink());
-    base.post({ type: 'database-open', dataDir: options.dataDir, relaxedDurability: options.relaxedDurability, pgliteUrl: options.pgliteUrl, idleInTransactionTimeoutMs: options.idleInTransactionTimeoutMs });
+    base.post({ type: 'database-open', dataDir: options.dataDir, relaxedDurability: options.relaxedDurability, pgliteUrl: options.pgliteUrl, extensions: options.extensions, idleInTransactionTimeoutMs: options.idleInTransactionTimeoutMs });
     if (persistent && Channel) tabs = serveFollowerTabs(Channel, key, tabId, mux);
   };
 
@@ -234,6 +259,7 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
     },
     booted: bootedPromise,
     closed,
+    connect,
     query: (sql) => call({ op: 'query', sql }) as Promise<never>,
     export: () => call({ op: 'export' }) as Promise<Blob>,
     import: async (data) => void (await call({ op: 'import', data })),

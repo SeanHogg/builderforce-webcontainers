@@ -48,7 +48,12 @@ export interface DatabaseSpec {
   user?: string;
   /** Default `postgres`. */
   password?: string;
+  /** Postgres extensions the engine loads at start-up, e.g. `vector` (`POSTGRES_EXTENSIONS`). */
+  extensions?: readonly string[];
 }
+
+/** The Postgres extensions a database provider can load; the manifest refuses any other. A provider registers its loader for each. */
+export const POSTGRES_EXTENSIONS: readonly string[] = ['vector'];
 
 export interface ServiceSpec {
   /** Unique within the application: `web`, `api`, `db`. */
