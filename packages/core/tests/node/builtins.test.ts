@@ -133,6 +133,24 @@ describe('node builtins', () => {
     ]);
   });
 
+  it("crypto: random bytes survive a guest that routes getRandomValues back to randomFillSync (esbuild's loader)", async () => {
+    const { output, code } = await runNode(
+      script(`
+        const crypto = require('crypto');
+        const target = globalThis.crypto;
+        const original = Object.getOwnPropertyDescriptor(target, 'getRandomValues');
+        Object.defineProperty(target, 'getRandomValues', { configurable: true, writable: true, value: (b) => crypto.randomFillSync(b) });
+        try {
+          console.log(crypto.randomBytes(8).length, crypto.randomFillSync(new Uint8Array(4)).length, target.getRandomValues(new Uint8Array(2)).length, typeof crypto.randomInt(10));
+        } finally {
+          if (original) Object.defineProperty(target, 'getRandomValues', original); else delete target.getRandomValues;
+        }
+      `),
+    );
+    expect(output).toBe('8 4 2 number\n');
+    expect(code).toBe(0);
+  });
+
   it('events, streams (pipeline, Transform, async iteration) and zlib', async () => {
     const { output } = await runNode(
       script(`

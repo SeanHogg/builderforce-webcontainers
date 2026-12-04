@@ -11,6 +11,7 @@
 import { CLOCK, ERRNO, Memory, attempt, guest, u64 } from './abi.js';
 import { createWasiFiles, type WasiFs } from './files.js';
 import { hostNow } from '../hostClock.js';
+import { hostRandomValues } from '../crypto.js';
 
 /** Every `wasi_snapshot_preview1` function: a module imports by name, so each must exist (ENOSYS when not implemented). */
 const WASI_FUNCTIONS = [
@@ -93,7 +94,7 @@ export function createWasiModule(deps: WasiDeps): { WASI: WasiHostConstructor } 
             // Filled outside the module's memory, which may be shared: getRandomValues rejects a view over it.
             for (let at = 0; at < length; at += 65536) {
               const chunk = new Uint8Array(Math.min(65536, length - at));
-              crypto.getRandomValues(chunk);
+              hostRandomValues(chunk);
               memory.bytes(buffer + at, chunk.length).set(chunk);
             }
           }),

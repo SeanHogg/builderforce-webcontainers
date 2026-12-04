@@ -9,6 +9,18 @@ import { hashAlgorithm, HASHES } from './hashes.js';
 import { Transform } from './stream/index.js';
 import { queueCallback } from './processExit.js';
 
+/**
+ * The host's WebCrypto, captured before any guest code runs. Guest code replaces `globalThis.crypto`'s methods
+ * (esbuild's loader sets `getRandomValues` to call `require('crypto').randomFillSync`), so looking them up later
+ * would call back into this module and never stop.
+ */
+const hostCrypto: Crypto | undefined = globalThis.crypto;
+const nativeGetRandomValues = hostCrypto?.getRandomValues;
+const nativeRandomUUID = hostCrypto?.randomUUID;
+
+/** The runtime's one source of randomness. */
+export const hostRandomValues = <T extends ArrayBufferView>(view: T): T => nativeGetRandomValues!.call(hostCrypto, view as never) as T;
+
 type Input = string | ArrayBufferView;
 
 const toBytes = (data: Input, encoding?: string): Uint8Array =>
@@ -116,7 +128,7 @@ function randomFill<T extends ArrayBufferView>(view: T): T {
   // Filled through an ArrayBuffer-backed scratch chunk: getRandomValues accepts only ArrayBuffer views, not a view over shared memory.
   for (let i = 0; i < bytes.length; i += 65536) {
     const chunk = new Uint8Array(Math.min(65536, bytes.length - i));
-    globalThis.crypto.getRandomValues(chunk);
+    hostRandomValues(chunk);
     bytes.set(chunk, i);
   }
   return view;
@@ -150,10 +162,10 @@ export function createCryptoModule(): Record<string, unknown> {
       randomFill(view);
       queueCallback(() => callback(null, view));
     },
-    randomUUID: () => globalThis.crypto.randomUUID(),
+    randomUUID: () => nativeRandomUUID!.call(hostCrypto),
     randomInt(min: number, max?: number | ((e: Error | null, n: number) => void), callback?: (e: Error | null, n: number) => void) {
       if (typeof max !== 'number') [callback, max, min] = [max as typeof callback, min, 0];
-      const value = min + Math.floor((globalThis.crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32) * (max - min));
+      const value = min + Math.floor((hostRandomValues(new Uint32Array(1))[0]! / 2 ** 32) * (max - min));
       if (callback) queueCallback(() => callback!(null, value));
       return value;
     },

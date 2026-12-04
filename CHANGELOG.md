@@ -5,6 +5,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.37
+
+- **`vite build` no longer overflows the stack in esbuild.** esbuild's loader routes `crypto.getRandomValues` to
+  `require('crypto').randomFillSync`, which called back into it until `RangeError: Maximum call stack size exceeded`.
+  The runtime now draws randomness from the host's own WebCrypto, captured before guest code runs.
+
 ## What's new in 2026.11.36
 
 - **`composer install` no longer hangs on a stalled download.** Each Packagist, dist and jsDelivr request in the PHP
