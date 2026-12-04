@@ -84,6 +84,8 @@ export interface LauncherLabels {
   declinedServices: string;
   dotnetDeclined: string;
   skippedFile: string;
+  /** The project-wide cap was reached. `{count}`, `{maxFiles}`, `{maxMegabytes}`. */
+  projectCapped: string;
   liveSyncStopped: string;
   missingToken: string;
   insecureLauncher: string;
@@ -151,6 +153,7 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   declinedServices: 'Some services cannot run in the browser, so nothing was started.',
   dotnetDeclined: 'The .NET runtime bundle is not available: {reason}',
   skippedFile: 'Not loaded (over a size cap, or outside the project): {path}',
+  projectCapped: '{count} more files not loaded: the project is over the launcher limit of {maxFiles} files or {maxMegabytes} MB. Launch the app folder itself rather than a parent folder.',
   liveSyncStopped: 'Live sync stopped: {message}',
   missingToken: 'This launch link has no token. Open the exact link the launcher printed.',
   insecureLauncher: 'This launcher serves plain http, and the runtime runs applications only on https preview origins. Start the launcher with https (the default).',

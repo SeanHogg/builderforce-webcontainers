@@ -14,6 +14,9 @@ export const LAUNCH_TOKEN_HEADER = 'x-bfwc-launch-token';
 /** The launch URL's fragment parameter carrying the token (a fragment never reaches a server log or a `Referer`). */
 export const LAUNCH_TOKEN_PARAM = 'token';
 
+/** The files request's query parameter naming a folder to read first; repeated, one per folder. */
+export const FILES_FIRST_PARAM = 'first';
+
 /** The launcher's API paths, on the host page's origin only. */
 export const LAUNCH_PATHS = {
   launch: '/__bf/launch.json',
@@ -165,8 +168,10 @@ export interface ProjectSnapshot {
   files: Record<string, string>;
   /** Every other file, base64. */
   binary: Record<string, string>;
-  /** Paths left out: over a cap, or a link resolving outside the project (never dropped silently). */
+  /** Paths left out: over the per-file cap, a link resolving outside the project, or changed while being read (never dropped silently). */
   skipped: string[];
+  /** Files not read because the project's file-count or total-size cap was reached (listed as a count, not one by one). */
+  capped: number;
 }
 
 /** One change `/__bf/changes` streams (a server-sent event's `data`, JSON). Exactly one of the payload fields is set. */

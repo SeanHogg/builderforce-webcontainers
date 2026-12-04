@@ -8,11 +8,11 @@
  */
 import type { ApplicationRuntime, ServiceLogEntry } from '../../app/types.js';
 import { DEFAULT_LAUNCHER_LABELS, formatLabel, resolveLabels, type LauncherLabels } from '../labels.js';
-import type { LauncherReport, LaunchInfo } from '../protocol.js';
+import { PROJECT_LIMITS, type LauncherReport, type LaunchInfo } from '../protocol.js';
 import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
-import { planLaunch } from './launchPlan.js';
+import { planLaunch, serviceRootsOf } from './launchPlan.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
 import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
@@ -62,8 +62,12 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
-  const snapshot = await client.files();
+  const snapshot = await client.files(serviceRootsOf(plan.spec));
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
+  if (snapshot.capped > 0) {
+    const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxMegabytes: PROJECT_LIMITS.maxTotalBytes / (1024 * 1024) };
+    view.problems.add({ severity: 'warning', kind: 'skipped', text: formatLabel(labels.projectCapped, { count: snapshot.capped, ...limits }) });
+  }
 
   view.header.setStatus(labels.bootingRuntime);
   const { runtime, application } = await bootApplication(plan, info, snapshot, { ...runtimeDeps, hostRelay: client.hostRelay() });

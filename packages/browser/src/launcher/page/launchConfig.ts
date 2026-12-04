@@ -6,7 +6,7 @@
  */
 import type { HostRelay } from '../../app/hostRelay.js';
 import { launcherHostRelay } from './aiRelay.js';
-import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { FILES_FIRST_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
 /** The token in a launch URL's fragment (`#token=…`), or null. */
 export function readLaunchToken(hash: string): string | null {
@@ -55,7 +55,8 @@ export interface ChangeHandlers {
 
 export interface LaunchClient {
   launch(): Promise<LaunchInfo>;
-  files(): Promise<ProjectSnapshot>;
+  /** The project tree, the `first` folders read before the rest. */
+  files(first?: readonly string[]): Promise<ProjectSnapshot>;
   /** Follow the change stream until `signal` aborts; resolves when it ends. */
   followChanges(handlers: ChangeHandlers, signal: AbortSignal): Promise<void>;
   /** The model relay through this launch's `/__bf/ai` (the token stays inside the client). */
@@ -73,7 +74,10 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
   }
   return {
     launch: () => getJson<LaunchInfo>(LAUNCH_PATHS.launch),
-    files: () => getJson<ProjectSnapshot>(LAUNCH_PATHS.files),
+    files(first = []) {
+      const query = new URLSearchParams(first.map((folder) => [FILES_FIRST_PARAM, folder])).toString();
+      return getJson<ProjectSnapshot>(query ? `${LAUNCH_PATHS.files}?${query}` : LAUNCH_PATHS.files);
+    },
     hostRelay: () => launcherHostRelay(token),
     async report(report) {
       const response = await fetchImpl(LAUNCH_PATHS.report, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report) });

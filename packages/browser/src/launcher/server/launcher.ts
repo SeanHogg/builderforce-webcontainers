@@ -214,7 +214,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         forwardAi: options.forwardAi,
         report: sink,
         launchInfo: buildInfo,
-        files: () => readProjectTree(root, options.limits, excluded),
+        files: (first) => readProjectTree(root, options.limits, excluded, first),
       });
     }
     return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), {

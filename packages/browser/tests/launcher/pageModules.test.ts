@@ -39,10 +39,10 @@ describe('createLaunchClient', () => {
     const fetchImpl = vi.fn(async (input: string, init?: { headers?: Record<string, string> }) => {
       seen.push(init?.headers);
       if (input === '/__bf/changes') return new Response(new Blob([body]).stream(), { status: 200 });
-      return new Response(JSON.stringify({ files: {}, binary: {}, skipped: [] }), { status: 200 });
+      return new Response(JSON.stringify({ files: {}, binary: {}, skipped: [], capped: 0 }), { status: 200 });
     });
     const client = createLaunchClient('tok-tok-tok-tok-tok', fetchImpl);
-    expect(await client.files()).toEqual({ files: {}, binary: {}, skipped: [] });
+    expect(await client.files()).toEqual({ files: {}, binary: {}, skipped: [], capped: 0 });
     const changes: unknown[] = [];
     const errors: string[] = [];
     await client.followChanges({ change: (change) => changes.push(change), error: (message) => errors.push(message) }, new AbortController().signal);

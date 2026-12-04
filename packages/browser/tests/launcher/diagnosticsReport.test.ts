@@ -76,6 +76,22 @@ describe('buildDiagnosticsReport', () => {
   });
 });
 
+it('lists the worst issues first and the latest log lines, counting what it leaves out', () => {
+  const skipped = Array.from({ length: 1_000 }, (_, i) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: `f${i}`, text: 'Not loaded' }));
+  const lines = Array.from({ length: 2_000 }, (_, i) => ({ serviceId: 'web', source: 'output' as const, text: `line ${i};` }));
+  const report = buildDiagnosticsReport({ ...base(), problems: [...skipped, { severity: 'error', kind: 'issue', text: 'boom' }], logs: { lines, dropped: 0 } });
+  expect(report).toContain('## Issues and declines (1001)\n- [error] boom\n');
+  expect(report).toContain('- … 801 more not listed (see the Issues panel)\n\n## Logs (500 of 2000 lines; 1500 earlier lines not included)\n[web] line 1500;');
+  expect(report).not.toContain('line 1499;');
+  expect(report).toContain('line 1999;');
+});
+
+it('keeps the project-capped summary ahead of per-file skips', () => {
+  const skipped = Array.from({ length: 1_000 }, (_, i) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: `f${i}`, text: 'Not loaded' }));
+  const report = buildDiagnosticsReport({ ...base(), problems: [...skipped, { severity: 'warning', kind: 'skipped', text: '20000 more files not loaded' }] });
+  expect(report).toContain('## Issues and declines (1001)\n- [skipped warning] 20000 more files not loaded\n');
+});
+
 it('copies current resource counts and only the active application shield summaries', () => {
   const runtime = {
     listProcesses: () => [{ ports: [8000] }, { ports: [8000, 8001] }],

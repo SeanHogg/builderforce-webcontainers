@@ -31,7 +31,7 @@ const PLAN: Extract<LaunchPlan, { kind: 'ready' }> = {
   messages: [],
 };
 
-const SNAPSHOT: ProjectSnapshot = { files: { 'server.js': 'listen()' }, binary: { 'a.bin': Buffer.from([0, 255, 7]).toString('base64') }, skipped: [] };
+const SNAPSHOT: ProjectSnapshot = { files: { 'server.js': 'listen()' }, binary: { 'a.bin': Buffer.from([0, 255, 7]).toString('base64') }, skipped: [], capped: 0 };
 
 function deps(overrides: Partial<BootDeps> = {}) {
   const runtime = { writeTree: vi.fn(), dispose: vi.fn(), fs: {} };
@@ -96,6 +96,6 @@ describe('bootApplication', () => {
   });
 
   it('snapshotTree keeps text as strings', () => {
-    expect(snapshotTree({ files: { 'a.txt': 'é' }, binary: {}, skipped: ['x'] })).toEqual({ 'a.txt': 'é' });
+    expect(snapshotTree({ files: { 'a.txt': 'é' }, binary: {}, skipped: ['x'], capped: 0 })).toEqual({ 'a.txt': 'é' });
   });
 });

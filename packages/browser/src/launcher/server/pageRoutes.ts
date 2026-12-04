@@ -6,7 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { LauncherLabels } from '../labels.js';
-import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { FILES_FIRST_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
@@ -14,6 +14,7 @@ import { PAGE_FILES, type LauncherAssets } from './launcherAssets.js';
 import { serveReport, type ReportSink } from './reportRoute.js';
 import { apiHeaders, pageHeaders, workerScriptHeaders } from './previewHeaders.js';
 import { previewPageAllowed, previewPageHtml, previewPageTarget } from './previewPage.js';
+import { parseFirstRoots } from './projectFiles.js';
 import type { ProjectWatch } from './projectWatch.js';
 
 export interface PageRouteContext {
@@ -21,7 +22,8 @@ export interface PageRouteContext {
   assets: LauncherAssets;
   token: string;
   launchInfo(): Promise<LaunchInfo>;
-  files(): Promise<ProjectSnapshot>;
+  /** The project tree, the `first` folders read before the rest. */
+  files(first: readonly string[]): Promise<ProjectSnapshot>;
   watch: ProjectWatch;
   /** Every open `/__bf/changes` stream, so `close()` can end them. */
   streams: Set<ServerResponse>;
@@ -77,8 +79,11 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
   switch (url.pathname) {
     case LAUNCH_PATHS.launch:
       return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.launchInfo()));
-    case LAUNCH_PATHS.files:
-      return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.files()));
+    case LAUNCH_PATHS.files: {
+      const first = parseFirstRoots(url.searchParams.getAll(FILES_FIRST_PARAM));
+      if (!first) return sendText(req, res, 400, apiHeaders('text/plain; charset=utf-8'), 'Bad files request.');
+      return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.files(first)));
+    }
     case LAUNCH_PATHS.changes:
       return serveChanges(req, res, context);
     default:

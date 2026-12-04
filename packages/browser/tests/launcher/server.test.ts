@@ -161,7 +161,7 @@ describe('createLocalLauncher: the /__bf API', () => {
     expect(await json<LaunchInfo>(missing.launcher, '/__bf/launch.json')).toMatchObject({ manifestText: null, manifestSource: 'missing' });
   });
 
-  it('files: text and binary, exclusions, and every cap listed in skipped', async () => {
+  it('files: text and binary, exclusions, and every cap reported', async () => {
     const { launcher } = await launch(
       {
         'builderforce.json': NODE_MANIFEST,
@@ -186,16 +186,26 @@ describe('createLocalLauncher: the /__bf API', () => {
     expect(all.some((path) => /node_modules|\.git|dist|\.next|bin|obj|vendor|__pycache__|\.venv/.test(path))).toBe(false);
     expect(tree.binary['img/logo.png']).toBe(Buffer.from([137, 80, 78, 71, 0, 1, 2]).toString('base64'));
     expect(tree.skipped).toContain('big.txt'); // over the per-file cap
-    // Three files fit the count cap (sorted walk: builderforce.json, img/logo.png, server.js); nothing else was dropped silently.
-    expect(all.length + tree.skipped.length).toBe(4);
+    // Three files fit the count cap (breadth-first walk: builderforce.json, server.js, img/logo.png); nothing else was dropped silently.
+    expect(all.length + tree.skipped.length + tree.capped).toBe(4);
     expect(all.length).toBe(3);
   });
 
-  it('files: past the total cap, the rest is listed in skipped', async () => {
+  it('files: past the total cap, the rest is counted in capped', async () => {
     const { launcher } = await launch({ 'a.txt': 'a'.repeat(60), 'b.txt': 'b'.repeat(60), 'c.txt': 'c' }, { limits: { maxFiles: 100, maxFileBytes: 1_000, maxTotalBytes: 100 } });
     const tree = await json<ProjectSnapshot>(launcher, '/__bf/files');
     expect(Object.keys(tree.files).sort()).toEqual(['a.txt', 'c.txt']);
-    expect(tree.skipped).toEqual(['b.txt']);
+    expect(tree.skipped).toEqual([]);
+    expect(tree.capped).toBe(1);
+  });
+
+  it('files: reads a `first` folder before the caps, refuses a crafted one, and needs the token', async () => {
+    const { launcher, page, port } = await launch({ 'a.txt': 'a', 'svc/wrangler.toml': 'name = "api"' }, { limits: { maxFiles: 1, maxFileBytes: 1_000, maxTotalBytes: 1_000 } });
+    const tree = await json<ProjectSnapshot>(launcher, '/__bf/files?first=%2Fsvc');
+    expect(Object.keys(tree.files)).toEqual(['svc/wrangler.toml']);
+    const auth = { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) };
+    expect((await get(port, page, '/__bf/files?first=..', auth)).status).toBe(400);
+    expect((await get(port, page, '/__bf/files?first=svc')).status).toBe(403);
   });
 
   it('files: refuses links that resolve outside the project', async () => {

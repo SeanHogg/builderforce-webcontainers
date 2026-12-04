@@ -1,9 +1,10 @@
 /**
- * The launcher page's "Copy diagnostics" text: everything the page shows, as one
+ * The launcher page's "Copy diagnostics" text: what the page shows, as one
  * plain-text report a person can paste into an issue — when and where, the
- * application and its environment, the launch status, each service, every issue
- * and decline, and every buffered log line (all services, whatever the log
- * filter shows). Pure: built from the page's own state, never the runtime's.
+ * application and its environment, the launch status, each service, the issues
+ * and declines (worst first, up to {@link REPORT_MAX_PROBLEMS}), and the latest
+ * {@link REPORT_MAX_LOG_LINES} log lines (all services, whatever the log
+ * filter shows). What is left out is counted. Pure: built from the page's own state, never the runtime's.
  * Its field names are fixed English on purpose: it is read by whoever debugs
  * the launch, whatever language the page speaks. Every line goes through the
  * shield's `scrubCredentials`, and the report opens by saying to review it.
@@ -13,6 +14,10 @@ import type { ServiceSnapshot } from '../../app/types.js';
 import { scrubCredentials } from '../../security/securityEvent.js';
 import type { LaunchHeader, PlanMessage } from './launchPlan.js';
 import type { LogLine } from './logBuffer.js';
+
+/** The most issues and log lines a report lists, so it stays small enough to paste. */
+export const REPORT_MAX_PROBLEMS = 200;
+export const REPORT_MAX_LOG_LINES = 500;
 
 export function launcherRuntimeDiagnostics(runtime: Pick<PreviewRuntime, 'listProcesses' | 'security' | 'diagnostics'>, applicationId: string): string[] {
   // Each launcher page owns one runtime. Never include process arguments, request URLs or raw shield evidence.
@@ -65,6 +70,29 @@ function problemLine(problem: PlanMessage): string {
   return `- [${kind}]${problem.subject ? ` ${problem.subject}:` : ''} ${problem.text}`;
 }
 
+/** Lower is listed first: what explains a failure must survive the cut. */
+function problemRank(problem: PlanMessage): number {
+  if (problem.kind === 'skipped' && problem.subject) return 4; // one file each; the subject-less "project capped" summary ranks as a warning
+  if (problem.severity === 'error') return 0;
+  if (problem.kind === 'declined') return 1;
+  return problem.severity === 'warning' ? 2 : 3;
+}
+
+function problemSection(problems: readonly PlanMessage[]): string[] {
+  const listed = [...problems].sort((a, b) => problemRank(a) - problemRank(b)).slice(0, REPORT_MAX_PROBLEMS).map(problemLine);
+  const cut = problems.length - listed.length;
+  if (cut > 0) listed.push(`- … ${cut} more not listed (see the Issues panel)`);
+  return section(`Issues and declines (${problems.length})`, listed, '(none)');
+}
+
+function logSection({ lines, dropped }: DiagnosticsState['logs']): string[] {
+  const listed = lines.slice(-REPORT_MAX_LOG_LINES);
+  let heading = `Logs (${lines.length} lines)`;
+  if (listed.length < lines.length) heading = `Logs (${listed.length} of ${lines.length + dropped} lines; ${lines.length + dropped - listed.length} earlier lines not included)`;
+  else if (dropped > 0) heading = `Logs (${lines.length} lines, ${dropped} earlier lines dropped)`;
+  return section(heading, listed.map((line) => `[${line.serviceId}]${line.source === 'runtime' ? ' (runtime)' : ''} ${line.text}`), '(no output)');
+}
+
 export function buildDiagnosticsReport(state: DiagnosticsState): string {
   const { header } = state;
   const lines = [
@@ -85,9 +113,8 @@ export function buildDiagnosticsReport(state: DiagnosticsState): string {
   if (state.runtime) lines.push('', ...state.runtime);
   if (state.summary) lines.push(`Summary: ${state.summary}`);
   lines.push(...section(`Services (${state.services.length})`, state.services.map(serviceLine), '(none)'));
-  lines.push(...section(`Issues and declines (${state.problems.length})`, state.problems.map(problemLine), '(none)'));
-  const logHead = state.logs.dropped > 0 ? `Logs (${state.logs.lines.length} lines, ${state.logs.dropped} earlier lines dropped)` : `Logs (${state.logs.lines.length} lines)`;
-  lines.push(...section(logHead, state.logs.lines.map((line) => `[${line.serviceId}]${line.source === 'runtime' ? ' (runtime)' : ''} ${line.text}`), '(no output)'));
+  lines.push(...problemSection(state.problems));
+  lines.push(...logSection(state.logs));
   // Every line, not just the logs: a URL with credentials can be in a service URL, an error or an issue.
   return `${lines.map(scrubCredentials).join('\n')}\n`;
 }

@@ -394,8 +394,9 @@ starts nothing. Chromium and Firefox resolve `*.localhost` to loopback themselve
 may not, so use Chromium or Firefox.
 
 **The project tree** skips `node_modules`, `.git`, `dist`, `.next`, `bin`, `obj`, `vendor`,
-`__pycache__` and `.venv`, caps at 5,000 files, 2 MB per file and 50 MB in all (anything
-left out is listed), never follows a link out of the project, and re-checks a file's real
+`__pycache__` and `.venv`, caps at 5,000 files, 2 MB per file and 50 MB in all. Each service's `root` folder is read first, then
+the rest breadth-first, so a large repository does not cut a service's own files (a file left out
+on its own account is listed; those past the file count or total are reported as one count), never follows a link out of the project, and re-checks a file's real
 path after reading it (a link swapped in meanwhile is dropped, listed as skipped). Changes
 stream from ONE recursive `fs.watch` of the project; a deleted directory removes everything
 under it in the runtime. The watch covers excluded directories too (their events are

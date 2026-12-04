@@ -6,7 +6,7 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readProjectChange } from '../../src/launcher/server/projectFiles.js';
+import { parseFirstRoots, readProjectChange, readProjectTree } from '../../src/launcher/server/projectFiles.js';
 import { readContained } from '../../src/shared/containedFile.js';
 import { tempProject } from './launcherHelpers.js';
 
@@ -44,6 +44,45 @@ describe('readContained', () => {
     expect(await readContained(root, join(root, 'big.txt'), { real: realpathSync(join(root, 'big.txt')) }, 10)).toBeNull();
     mkdirSync(join(root, 'dir'));
     expect(await readContained(root, join(root, 'dir'), { real: realpathSync(join(root, 'dir')) }, 1_000)).toBeNull();
+  });
+});
+
+describe('readProjectTree', () => {
+  it('counts the files past a project-wide cap instead of listing each, and still lists an oversize file', async () => {
+    const root = project({ 'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c', 'd.txt': 'd' });
+    const tree = await readProjectTree(root, { maxFiles: 2, maxFileBytes: 10, maxTotalBytes: 100 });
+    expect(Object.keys(tree.files)).toEqual(['a.txt', 'b.txt']);
+    expect(tree).toMatchObject({ capped: 2, skipped: [] });
+    writeFileSync(join(root, 'e.txt'), 'x'.repeat(50));
+    expect(await readProjectTree(root, { maxFiles: 2, maxFileBytes: 10, maxTotalBytes: 100 })).toMatchObject({ capped: 2, skipped: ['e.txt'] });
+  });
+});
+
+describe('readProjectTree order', () => {
+  const limits = { maxFiles: 2, maxFileBytes: 100, maxTotalBytes: 1_000 };
+
+  it('reads a first folder before the caps are used up', async () => {
+    const root = project({ 'a/1': '1', 'a/2': '2', 'a/3': '3', 'a/4': '4', 'a/5': '5', 'svc/wrangler.toml': 'name = "api"' });
+    const tree = await readProjectTree(root, limits, undefined, ['/svc', 'svc', 'missing', 'a/1', '..']);
+    expect(Object.keys(tree.files)).toEqual(['svc/wrangler.toml', 'a/1']);
+    expect(tree).toMatchObject({ capped: 4, skipped: [] });
+  });
+
+  it('reads breadth-first, and a folder inside a first folder only once', async () => {
+    const root = project({ 'a/deep/y': 'y', 'b/x': 'x', 'root.txt': 'r' });
+    expect(Object.keys((await readProjectTree(root)).files)).toEqual(['root.txt', 'b/x', 'a/deep/y']);
+    expect(Object.keys((await readProjectTree(root, undefined, undefined, ['a', 'a/deep'])).files)).toEqual(['a/deep/y', 'root.txt', 'b/x']);
+  });
+});
+
+describe('parseFirstRoots', () => {
+  it('normalizes project folders', () => {
+    expect(parseFirstRoots(['/api', 'web//app/', '/'])).toEqual(['api', 'web/app']);
+  });
+
+  it('refuses traversal, backslashes, drive letters, NUL, long values and too many', () => {
+    for (const value of ['..', 'a/../b', '.', 'a\\b', 'C:/x', '/C:/x', 'a\0', 'x'.repeat(257)]) expect(parseFirstRoots([value])).toBeNull();
+    expect(parseFirstRoots(Array.from({ length: 33 }, () => 'api'))).toBeNull();
   });
 });
 

@@ -5,6 +5,16 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.34
+
+- **A large repository no longer starts without a service's files.** The launcher reads each service's folder before the
+  rest of the project, then the rest breadth-first, so the file and size caps no longer drop an `api/wrangler.toml`.
+  `/__bf/files` takes the folders as repeated `first` parameters.
+- **"Copy diagnostics" stays small enough to paste.** The report lists up to 200 issues, worst first, and the latest 500
+  log lines, and counts what it leaves out.
+- **A project over the launcher's limits no longer floods the issue list.** Files past the file-count or total-size
+  cap are now one line with a count (`ProjectSnapshot.capped`). `skipped` lists only files left out for their own reason.
+
 ## What's new in 2026.11.33
 
 - **Run a Cloudflare Worker, with its database, in the browser.** A new `workers` runtime runs a Worker project from its

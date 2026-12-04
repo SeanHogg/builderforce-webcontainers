@@ -120,6 +120,11 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
   return { kind: 'ready', header, spec: result.spec, messages };
 }
 
+/** The service folders the launcher reads before the rest of the project, so its caps never cut a service's own files. */
+export function serviceRootsOf(spec: ApplicationSpec): string[] {
+  return [...new Set(spec.services.flatMap((s) => (s.root && s.root !== '/' ? [s.root] : [])))];
+}
+
 /** A service as the preview chooses among them. */
 export interface PreviewCandidate {
   id: string;
