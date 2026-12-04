@@ -51,11 +51,26 @@ export interface PackageSourceOptions {
   /** A URL prefix dist URLs are appended to (encoded), for hosts that proxy GitHub's zipballs. */
   distProxy?: string;
   fetch?: typeof fetch;
+  /** Per-request time limit and retry policy for transient failures. Default {@link FETCH_POLICY}. */
+  fetchPolicy?: FetchPolicy;
 }
 
 export const DEFAULT_REPOSITORY_URL = 'https://packagist.org/packages/{name}.json';
 export const JSDELIVR_GITHUB = 'https://cdn.jsdelivr.net/gh/';
 export const JSDELIVR_GITHUB_LISTING = 'https://data.jsdelivr.com/v1/packages/gh/';
+
+export interface FetchPolicy {
+  /** The time one attempt has, its response body included. */
+  timeoutMs: number;
+  attempts: number;
+  /** The wait after each failed attempt, when the answer gives no `Retry-After`. */
+  backoffMs: readonly number[];
+}
+
+/** Packagist and jsDelivr stall or rate-limit on cold CI runners: bound each request and retry transient answers. */
+export const FETCH_POLICY: FetchPolicy = { timeoutMs: 60_000, attempts: 3, backoffMs: [500, 2_000] };
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 425, 429, 500, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 10_000;
 
 /** Expand Composer v2's minified version list (each entry inherits the previous one's keys; `__unset` removes one). */
 export function expandMinified(versions: ReadonlyArray<Record<string, unknown>>): PackageVersion[] {
@@ -122,6 +137,39 @@ export function unpackDist(zip: Uint8Array): Map<string, Uint8Array> {
     files.set(path.slice(strip.length), typeof content === 'string' ? new TextEncoder().encode(content) : (content ?? new Uint8Array()));
   }
   return files;
+}
+
+const isTimeout = (error: unknown): boolean => error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+/** How long to wait after failed attempt `attempt` (from 0): the answer's `Retry-After` seconds (capped), else the policy's backoff. */
+function retryDelay(policy: FetchPolicy, attempt: number, response?: Response): number {
+  const after = Number.parseInt(response?.headers.get('retry-after') ?? '', 10);
+  if (after >= 0) return Math.min(after * 1000, MAX_RETRY_AFTER_MS);
+  return policy.backoffMs[attempt] ?? policy.backoffMs.at(-1) ?? 0;
+}
+
+/**
+ * `fetcher` with each attempt time-limited, and a timeout or a transient status
+ * tried again. Any other failure is thrown at once (a CORS refusal is a
+ * `TypeError`, and its jsDelivr fallback must not wait); the last attempt's
+ * answer is returned as it is.
+ */
+function resilientFetch(fetcher: typeof fetch, policy: FetchPolicy): typeof fetch {
+  return async (input, init) => {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt + 1 >= policy.attempts;
+      let response: Response | undefined;
+      try {
+        response = await fetcher(input, { ...init, signal: AbortSignal.timeout(policy.timeoutMs) });
+        if (last || !RETRYABLE_STATUS.has(response.status)) return response;
+        await response.body?.cancel();
+      } catch (error) {
+        if (!isTimeout(error)) throw error;
+        if (last) throw new Error(`GET ${String(input)}: no answer within ${policy.timeoutMs} ms after ${policy.attempts} attempts`, { cause: error });
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelay(policy, attempt, response)));
+    }
+  };
 }
 
 async function fetchOk(fetcher: typeof fetch, url: string): Promise<Response> {
@@ -206,7 +254,7 @@ async function githubFiles(fetcher: typeof fetch, owner: string, repo: string, r
 }
 
 export function createPackageSource(options: PackageSourceOptions = {}): PackageSource {
-  const fetcher = options.fetch ?? ((input, init) => fetch(input, init));
+  const fetcher = resilientFetch(options.fetch ?? ((input, init) => fetch(input, init)), options.fetchPolicy ?? FETCH_POLICY);
   const template = options.repositoryUrl ?? DEFAULT_REPOSITORY_URL;
   const cache = new Map<string, Promise<PackageVersion[] | undefined>>();
   return {
@@ -226,6 +274,8 @@ export function createPackageSource(options: PackageSourceOptions = {}): Package
           return versionsOf(name, JSON.parse(new TextDecoder().decode(await readCapped(response, MAX_RESPONSE_BYTES, `Package metadata for ${name}`))));
         })();
         cache.set(name, found);
+        // A failed lookup is not remembered: the next one asks again. The caller still receives the rejection.
+        found.catch(() => cache.delete(name));
       }
       return found;
     },

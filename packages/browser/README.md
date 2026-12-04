@@ -874,7 +874,9 @@ const app = startApplicationRuntime(
   `p2` answers are read too), dists are fetched as zips — through
   `php.composer.distProxy` (a URL prefix) when set, else directly, falling back
   for GitHub-hosted packages to jsDelivr's GitHub mirror at the same commit
-  (GitHub's zipballs do not answer browsers) — and `vendor/`, the autoloader
+  (GitHub's zipballs do not answer browsers). Each request has 60 s, and a
+  timeout or a transient status (408, 425, 429, 500, 502, 503, 504) is tried up
+  to three times, honouring `Retry-After` up to 10 s — and `vendor/`, the autoloader
   (PSR-4, PSR-0, class maps, `files`, `Composer\InstalledVersions`) and
   `composer.lock` are written into the project. A lock installs exactly what
   it locks; `update vendor/pkg` moves only the named packages (and what they

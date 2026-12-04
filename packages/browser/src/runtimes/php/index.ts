@@ -31,8 +31,8 @@ export { InvalidPackageName, checkPackageName, encodePackageName, validPackageNa
 export { lockText, requireArguments, runtimePackages, unsupportedRepositories } from './composer/lockFile.js';
 export type { ComposerJson, LockFile } from './composer/lockFile.js';
 export type { ComposerContext } from './composer/composerInstall.js';
-export { DIST_LIMITS, DistRefused, MAX_RESPONSE_BYTES, checkDistUrl, createPackageSource, expandMinified, githubRepository, readCapped, unpackDist, versionsOf, DEFAULT_REPOSITORY_URL } from './composer/packagist.js';
-export type { Autoload, PackageSource, PackageSourceOptions, PackageVersion } from './composer/packagist.js';
+export { DIST_LIMITS, DistRefused, MAX_RESPONSE_BYTES, checkDistUrl, createPackageSource, expandMinified, githubRepository, readCapped, unpackDist, versionsOf, DEFAULT_REPOSITORY_URL, FETCH_POLICY } from './composer/packagist.js';
+export type { Autoload, FetchPolicy, PackageSource, PackageSourceOptions, PackageVersion } from './composer/packagist.js';
 export { PGSQL_REASON, isPlatformPackage, platformShortfall } from './composer/platform.js';
 export type { Platform } from './composer/platform.js';
 export { ResolveError, pickVersion, rankVersions, resolvePackages, rootRequirements } from './composer/resolve.js';

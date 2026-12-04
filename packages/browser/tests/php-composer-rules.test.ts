@@ -232,3 +232,61 @@ describe('dist limits', () => {
     expect(requested.some((url) => url.startsWith('https://data.jsdelivr.com/'))).toBe(true);
   });
 });
+
+describe('slow and failing repositories', () => {
+  const fetchPolicy = { timeoutMs: 200, attempts: 3, backoffMs: [0, 0] };
+  const metadata = () => Response.json({ package: { versions: { '1.0.0': { version: '1.0.0' } } } });
+  const answering = (...answers: Array<() => Response>) => {
+    const requested: string[] = [];
+    const source = createPackageSource({
+      fetchPolicy,
+      fetch: async (url) => (requested.push(String(url)), (answers[requested.length - 1] ?? answers.at(-1)!)()),
+    });
+    return { source, requested };
+  };
+
+  it('tries a transient status again', async () => {
+    const { source, requested } = answering(() => new Response('busy', { status: 503 }), metadata);
+    await expect(source.versions('a/a')).resolves.toMatchObject([{ name: 'a/a', version: '1.0.0' }]);
+    expect(requested).toHaveLength(2);
+  });
+
+  it('gives up on a request that never answers, naming it', async () => {
+    let requests = 0;
+    const source = createPackageSource({
+      fetchPolicy,
+      fetch: (_url, init) => (requests++, new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))),
+    });
+    await expect(source.versions('a/a')).rejects.toThrow(/packages\/a\/a\.json: no answer within 200 ms after 3 attempts/);
+    expect(requests).toBe(3);
+  });
+
+  it('does not try a 404 again', async () => {
+    const { source, requested } = answering(() => new Response('', { status: 404 }));
+    await expect(source.versions('a/a')).resolves.toBeUndefined();
+    expect(requested).toHaveLength(1);
+  });
+
+  it('falls back to jsDelivr at once when a zip cannot be read (CORS)', async () => {
+    const requested: string[] = [];
+    const source = createPackageSource({
+      fetchPolicy,
+      fetch: async (url) => {
+        const href = String(url);
+        requested.push(href);
+        if (href.startsWith('https://api.github.com/')) throw new TypeError('Failed to fetch (CORS)');
+        return href.startsWith('https://data.jsdelivr.com/') ? Response.json({ files: [{ name: '/src/A.php' }] }) : new Response('<?php');
+      },
+    });
+    const files = await source.files({ name: 'a/a', version: '1.0.0', dist: { type: 'zip', url: 'https://api.github.com/repos/a/a/zipball/abc123', reference: 'abc123' } });
+    expect([...files.keys()]).toEqual(['src/A.php']);
+    expect(requested.filter((url) => url.startsWith('https://api.github.com/'))).toHaveLength(1);
+  });
+
+  it('does not remember a failed lookup', async () => {
+    const { source, requested } = answering(() => new Response('', { status: 403 }), metadata);
+    await expect(source.versions('a/a')).rejects.toThrow(/403/);
+    await expect(source.versions('a/a')).resolves.toHaveLength(1);
+    expect(requested).toHaveLength(2);
+  });
+});

@@ -5,6 +5,13 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.36
+
+- **`composer install` no longer hangs on a stalled download.** Each Packagist, dist and jsDelivr request in the PHP
+  runtime now has a time limit, and a timeout or a rate-limited or unavailable answer is tried again, up to three times.
+  A request that never answers fails the install with its URL.
+- **A failed package lookup is asked again.** It is no longer remembered for the rest of the session.
+
 ## What's new in 2026.11.34
 
 - **A large repository no longer starts without a service's files.** The launcher reads each service's folder before the
