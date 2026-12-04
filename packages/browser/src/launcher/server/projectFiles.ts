@@ -5,9 +5,13 @@
  * - Order: the service folders named in `first` load before the rest of the project, so a cap
  *   never cuts a service's own config or sources; each walk is breadth-first, the same order
  *   app detection reads in.
- * - Excluded directories ({@link EXCLUDED_DIRECTORIES}) are never read, wherever they sit.
+ * - Excluded directories ({@link EXCLUDED_DIRECTORIES}) are never read, wherever they sit; nor is any
+ *   subdirectory of the project-root manifest folder ({@link isManifestStateEntry}).
+ * - Sources before assets: files with an asset extension ({@link ASSET_EXTENSIONS}) are read after
+ *   every other file of the walk, so a cap cuts assets, never sources.
  * - Caps ({@link PROJECT_LIMITS}): files over the per-file size are listed in `skipped`;
  *   files past the file count or past the total are counted in `capped`. Neither is dropped silently.
+ *   Past the file count a file is counted from its directory entry alone (no filesystem call).
  * - Containment: every path is resolved (symlinks included) against the project's real
  *   path; one that lands outside it is refused (listed in `skipped`). A link to a
  *   directory is never followed (it could loop), and is listed too. The check is
@@ -16,6 +20,7 @@
  */
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { WORKSPACE_DIR } from '../../manifest/locate.js';
 import { containedFile, isInside, readContained } from '../../shared/containedFile.js';
 import { EXCLUDED_DIRECTORIES, PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
@@ -67,10 +72,42 @@ export function resolveExcludedDirectories(extra: readonly string[] = []): Reado
   return extra.length === 0 ? EXCLUDED : new Set([...EXCLUDED_DIRECTORIES, ...extra]);
 }
 
-/** Whether a project-relative path (`/`-separated) lies in an excluded directory. */
+/**
+ * Whether a project-relative path (`/`-separated) is inside a subdirectory of the project-root
+ * manifest folder (`.builderforce/cache/…`, `.builderforce/worktrees/…`): tool state, not source.
+ * Files directly in that folder (`builderforce.json`) are not. `isDirectory` says the path itself is
+ * a directory, so `.builderforce/cache` counts. Only the project root's folder: a nested `x/.builderforce/` does not.
+ */
+export function isManifestStateEntry(path: string, isDirectory: boolean): boolean {
+  const segments = path.split('/');
+  return segments[0] === WORKSPACE_DIR && (segments.length > 2 || (segments.length === 2 && isDirectory));
+}
+
+/** Whether a project-relative path (`/`-separated) lies in an excluded directory or in the manifest folder's state. */
 export function isExcludedPath(path: string, excluded: ReadonlySet<string> = EXCLUDED): boolean {
   const segments = path.split('/');
-  return segments.slice(0, -1).some((segment) => excluded.has(segment)) || excluded.has(segments[segments.length - 1] ?? '');
+  return isManifestStateEntry(path, false) || segments.slice(0, -1).some((segment) => excluded.has(segment)) || excluded.has(segments[segments.length - 1] ?? '');
+}
+
+/**
+ * Extensions (lower case, with the dot) of files that are assets, not sources: read after every
+ * source, so a cap cuts them first.
+ */
+export const ASSET_EXTENSIONS: ReadonlySet<string> = Object.freeze(
+  new Set([
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico', '.tif', '.tiff', '.heic',
+    '.mp3', '.wav', '.ogg', '.flac', '.aac', '.m4a', '.mp4', '.mov', '.webm', '.mkv', '.avi',
+    '.woff', '.woff2', '.ttf', '.otf', '.eot',
+    '.wasm',
+    '.zip', '.gz', '.tgz', '.tar', '.7z', '.rar', '.bz2', '.xz',
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  ]),
+);
+
+/** Whether a file name's extension marks an asset (case-insensitive; no extension is not an asset). */
+export function isAssetPath(name: string): boolean {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && ASSET_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
 
 /** A project-relative path from an OS one (`a\b` → `a/b`). */
@@ -97,10 +134,39 @@ export function encodeFile(bytes: Uint8Array): { content: string } | { base64: s
 export async function readProjectTree(root: string, limits: ProjectLimits = PROJECT_LIMITS, excluded: ReadonlySet<string> = EXCLUDED, first: readonly string[] = []): Promise<ProjectSnapshot> {
   const snapshot: ProjectSnapshot = { files: {}, binary: {}, skipped: [], capped: 0 };
   const visited = new Set<string>();
+  const deferred: { path: string; absolute: string }[] = [];
   let count = 0;
   let total = 0;
 
-  /** Add one directory's files to the snapshot and push its subdirectories onto `queue`. */
+  /** Check one file against containment and the caps, and add it to the snapshot. */
+  async function readFileEntry(path: string, absolute: string): Promise<void> {
+    const file = await containedFile(root, absolute);
+    if (file === null) return; // a dangling link: nothing to send
+    if (file === 'outside' || file === 'directory') {
+      snapshot.skipped.push(path);
+      return;
+    }
+    if (file.size > limits.maxFileBytes) {
+      snapshot.skipped.push(path);
+      return;
+    }
+    if (count >= limits.maxFiles || total + file.size > limits.maxTotalBytes) {
+      snapshot.capped++;
+      return;
+    }
+    const bytes = await readContained(root, absolute, file, Math.min(limits.maxFileBytes, limits.maxTotalBytes - total));
+    if (!bytes) {
+      snapshot.skipped.push(path); // it changed while being read (a link swapped in, a file replaced, grown past a cap)
+      return;
+    }
+    const encoded = encodeFile(bytes);
+    count++;
+    total += bytes.byteLength;
+    if ('content' in encoded) snapshot.files[path] = encoded.content;
+    else snapshot.binary[path] = encoded.base64;
+  }
+
+  /** Read one directory's source files, defer its assets to `deferred`, and push its subdirectories onto `queue`. */
   async function readDirectory(relativeDir: string, queue: string[]): Promise<void> {
     const directory = join(root, relativeDir);
     const entries = await readdir(directory, { withFileTypes: true });
@@ -109,35 +175,17 @@ export async function readProjectTree(root: string, limits: ProjectLimits = PROJ
       const absolute = join(directory, entry.name);
       const path = toProjectPath(relative(root, absolute));
       if (entry.isDirectory()) {
-        if (!excluded.has(entry.name)) queue.push(path);
+        if (!excluded.has(entry.name) && !isManifestStateEntry(path, true)) queue.push(path);
         continue;
       }
       if (!entry.isFile() && !entry.isSymbolicLink()) continue; // sockets, devices, FIFOs
       if (entry.isSymbolicLink() && excluded.has(entry.name)) continue;
-      const file = await containedFile(root, absolute);
-      if (file === null) continue; // a dangling link: nothing to send
-      if (file === 'outside' || file === 'directory') {
-        snapshot.skipped.push(path);
+      if (count >= limits.maxFiles) {
+        snapshot.capped++; // past the file cap nothing more is read: counted from the entry alone, no filesystem call
         continue;
       }
-      if (file.size > limits.maxFileBytes) {
-        snapshot.skipped.push(path);
-        continue;
-      }
-      if (count >= limits.maxFiles || total + file.size > limits.maxTotalBytes) {
-        snapshot.capped++;
-        continue;
-      }
-      const bytes = await readContained(root, absolute, file, Math.min(limits.maxFileBytes, limits.maxTotalBytes - total));
-      if (!bytes) {
-        snapshot.skipped.push(path); // it changed while being read (a link swapped in, a file replaced, grown past a cap)
-        continue;
-      }
-      const encoded = encodeFile(bytes);
-      count++;
-      total += bytes.byteLength;
-      if ('content' in encoded) snapshot.files[path] = encoded.content;
-      else snapshot.binary[path] = encoded.base64;
+      if (isAssetPath(entry.name)) deferred.push({ path, absolute });
+      else await readFileEntry(path, absolute);
     }
   }
 
@@ -150,10 +198,24 @@ export async function readProjectTree(root: string, limits: ProjectLimits = PROJ
     }
   }
 
+  /** Read the assets deferred by the walk just done, in walk order, under the same caps. */
+  async function flushAssets(): Promise<void> {
+    for (const { path, absolute } of deferred.splice(0)) {
+      if (count >= limits.maxFiles) snapshot.capped++;
+      else await readFileEntry(path, absolute);
+    }
+  }
+
+  // Each `first` root reads its sources, then its assets, before the next root and the rest of
+  // the project: a cap cuts assets before sources within a root, and later roots before earlier ones.
   for (const folder of first.map(normalizeRoot)) {
-    if (folder && !isExcludedPath(folder, excluded) && (await isUnlinkedDirectory(root, join(root, folder)))) await walk(folder);
+    if (folder && !isExcludedPath(folder, excluded) && !isManifestStateEntry(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
+      await walk(folder);
+      await flushAssets();
+    }
   }
   await walk('');
+  await flushAssets();
   return snapshot;
 }
 

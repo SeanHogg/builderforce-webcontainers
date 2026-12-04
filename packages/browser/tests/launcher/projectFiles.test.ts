@@ -3,10 +3,10 @@
  * whose path no longer resolves to what was checked is never sent, and a deleted
  * directory is one `deleted` change.
  */
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseFirstRoots, readProjectChange, readProjectTree } from '../../src/launcher/server/projectFiles.js';
+import { ASSET_EXTENSIONS, isAssetPath, isExcludedPath, isManifestStateEntry, parseFirstRoots, readProjectChange, readProjectTree } from '../../src/launcher/server/projectFiles.js';
 import { readContained } from '../../src/shared/containedFile.js';
 import { tempProject } from './launcherHelpers.js';
 
@@ -54,7 +54,73 @@ describe('readProjectTree', () => {
     expect(Object.keys(tree.files)).toEqual(['a.txt', 'b.txt']);
     expect(tree).toMatchObject({ capped: 2, skipped: [] });
     writeFileSync(join(root, 'e.txt'), 'x'.repeat(50));
-    expect(await readProjectTree(root, { maxFiles: 2, maxFileBytes: 10, maxTotalBytes: 100 })).toMatchObject({ capped: 2, skipped: ['e.txt'] });
+    // e.txt is oversize but past the file cap: counted from its directory entry alone (no stat), so capped, not skipped.
+    expect(await readProjectTree(root, { maxFiles: 2, maxFileBytes: 10, maxTotalBytes: 100 })).toMatchObject({ capped: 3, skipped: [] });
+  });
+
+  it('regression: the manifest folder keeps its files and never yields its subdirectories (cache, worktrees)', async () => {
+    const root = project({ '.builderforce/builderforce.json': '{}', '.builderforce/cache/a.txt': 'a', '.builderforce/worktrees/x/b.ts': 'b', 'src/a.ts': 'a' });
+    const tree = await readProjectTree(root);
+    expect(Object.keys(tree.files).sort()).toEqual(['.builderforce/builderforce.json', 'src/a.ts']);
+    expect(tree).toMatchObject({ capped: 0, skipped: [] });
+  });
+
+  it('regression: a nested .builderforce directory is an ordinary directory', async () => {
+    const root = project({ 'sub/.builderforce/cache/x.txt': 'x' });
+    expect(Object.keys((await readProjectTree(root)).files)).toEqual(['sub/.builderforce/cache/x.txt']);
+  });
+
+  it('regression: past the file cap a file is counted from its entry alone, with no containment check (an outside link is capped, not skipped)', async () => {
+    const root = project({ 'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c', 'd.txt': 'd', 'e.txt': 'e' });
+    const outside = project({ 'secret.txt': 'secret' });
+    let linked = true;
+    try {
+      symlinkSync(join(outside, 'secret.txt'), join(root, 'f-link.txt'), 'file');
+    } catch {
+      linked = false; // no symlink privilege: the plain count below still holds
+    }
+    const tree = await readProjectTree(root, { maxFiles: 2, maxFileBytes: 100, maxTotalBytes: 1_000 });
+    expect(Object.keys(tree.files)).toEqual(['a.txt', 'b.txt']);
+    expect(tree.capped).toBe(linked ? 4 : 3);
+    expect(tree.skipped).toEqual([]); // an outside link read through containedFile would be listed here
+  });
+
+  it('regression: sources are read before assets, so a total cap cuts the asset (public/big.png sorts before src/app.ts)', async () => {
+    const root = project({ 'public/big.png': 'p'.repeat(80), 'src/app.ts': 'app' });
+    const tree = await readProjectTree(root, { maxFiles: 100, maxFileBytes: 1_000, maxTotalBytes: 50 });
+    expect(Object.keys(tree.files)).toEqual(['src/app.ts']);
+    expect(tree).toMatchObject({ capped: 1, skipped: [] });
+  });
+
+  it('reads deferred assets after the sources, in walk order, when they fit', async () => {
+    const root = project({ 'a/x.png': 'x', 'b.ts': 'b', 'c/y.ts': 'y' });
+    expect(Object.keys((await readProjectTree(root)).files)).toEqual(['b.ts', 'c/y.ts', 'a/x.png']);
+  });
+});
+
+describe('isAssetPath', () => {
+  it('is case-insensitive, and a file without an extension is not an asset', () => {
+    for (const name of ['a.png', 'A.PNG', 'x.Wasm', 'doc.PdF', 'font.woff2', 'a.tar.gz']) expect(isAssetPath(name)).toBe(true);
+    for (const name of ['Makefile', 'a.ts', 'a.json', '.png', 'png']) expect(isAssetPath(name)).toBe(false);
+    expect(ASSET_EXTENSIONS.has('.png')).toBe(true);
+    expect(Object.isFrozen(ASSET_EXTENSIONS)).toBe(true);
+  });
+});
+
+describe('isExcludedPath manifest folder', () => {
+  it('regression: only subdirectories of the root .builderforce are excluded', () => {
+    expect(isExcludedPath('.builderforce/cache/a.txt')).toBe(true);
+    expect(isExcludedPath('.builderforce/worktrees/x/b.ts')).toBe(true);
+    expect(isExcludedPath('.builderforce/builderforce.json')).toBe(false);
+    expect(isExcludedPath('sub/.builderforce/cache/x')).toBe(false);
+    expect(isManifestStateEntry('.builderforce/cache', true)).toBe(true);
+    expect(isManifestStateEntry('.builderforce/builderforce.json', false)).toBe(false);
+  });
+
+  it('regression: a change under .builderforce/cache is not read, one to the manifest is', async () => {
+    const root = project({ '.builderforce/builderforce.json': '{}', '.builderforce/cache/a.txt': 'a' });
+    expect(await readProjectChange(root, '.builderforce/cache/a.txt')).toBeNull();
+    expect(await readProjectChange(root, '.builderforce/builderforce.json')).toEqual({ path: '.builderforce/builderforce.json', content: '{}' });
   });
 });
 
@@ -66,6 +132,19 @@ describe('readProjectTree order', () => {
     const tree = await readProjectTree(root, limits, undefined, ['/svc', 'svc', 'missing', 'a/1', '..']);
     expect(Object.keys(tree.files)).toEqual(['svc/wrangler.toml', 'a/1']);
     expect(tree).toMatchObject({ capped: 4, skipped: [] });
+  });
+
+  it('regression: a first root under the manifest folder is not walked', async () => {
+    const root = project({ '.builderforce/builderforce.json': '{}', '.builderforce/cache/a.txt': 'a', 'b.txt': 'b' });
+    const tree = await readProjectTree(root, undefined, undefined, ['.builderforce/cache']);
+    expect(Object.keys(tree.files).sort()).toEqual(['.builderforce/builderforce.json', 'b.txt']);
+  });
+
+  it('regression: a first root reads its own assets before the rest of the project, so a total cap cuts the rest', async () => {
+    const root = project({ 'other/a.ts': 'a'.repeat(50), 'svc/public/logo.png': 'p'.repeat(60), 'svc/src/main.ts': 'm' });
+    const tree = await readProjectTree(root, { maxFiles: 10, maxFileBytes: 100, maxTotalBytes: 70 }, undefined, ['svc']);
+    expect(Object.keys(tree.files).sort()).toEqual(['svc/public/logo.png', 'svc/src/main.ts']);
+    expect(tree.capped).toBe(1);
   });
 
   it('reads breadth-first, and a folder inside a first folder only once', async () => {

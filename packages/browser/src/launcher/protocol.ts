@@ -186,9 +186,9 @@ export interface ProjectChange {
 
 /** The caps `/__bf/files` (and each change) read under. */
 export const PROJECT_LIMITS = {
-  maxFiles: 5_000,
+  maxFiles: 30_000,
   maxFileBytes: 2 * 1024 * 1024,
-  maxTotalBytes: 50 * 1024 * 1024,
+  maxTotalBytes: 200 * 1024 * 1024,
 } as const;
 
 /** Directory names never read or watched, wherever they sit in the tree. */
