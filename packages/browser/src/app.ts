@@ -36,6 +36,8 @@ export * from './runtimes/php/index.js';
 export * from './runtimes/dotnet/index.js';
 // The Rust runtime: the `rust` provider, prebuilt wasm32-wasip1 modules on the WASI host, axum services, tokio-postgres over virtual TCP.
 export * from './runtimes/rust/index.js';
+// The mobile web runtimes: the web target of Expo and Capacitor apps; native commands are declined.
+export * from './runtimes/mobile/index.js';
 // What the interpreter runtimes share: paths against a directory (core's, re-exported: `./app` published it), hearing writes in an Emscripten FS without hooks.
 export { resolveFrom } from '@seanhogg/builderforce-webcontainers-core';
 export { trackWrappedFsWrites } from './runtimes/emscripten/wrappedFsWrites.js';

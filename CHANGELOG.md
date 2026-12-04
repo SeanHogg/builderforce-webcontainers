@@ -5,6 +5,13 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.38
+
+- **Mobile web runtimes: `expo` and `capacitor`.** `createMobileWebProvider(runtime, 'expo' | 'capacitor')` runs the web
+  target of a mobile app as a Node service; a direct `expo start` gets `--web`. Native commands (`expo run:android`,
+  `cap run`, `eas build`, `flutter`) are declined with a reason, so a host can use another target. Whether Metro runs in
+  the browser runtime has not been verified yet.
+
 ## What's new in 2026.11.37
 
 - **`vite build` no longer overflows the stack in esbuild.** esbuild's loader routes `crypto.getRandomValues` to
