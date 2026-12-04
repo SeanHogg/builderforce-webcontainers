@@ -1,0 +1,13 @@
+project: builderforce-webcontainers
+files: 915
+languages: ".ts:840, .mjs:13, .json:10, .cs:10, .md:8, .toml:6, .whl:6, (none):5"
+subProjects:
+  - (root)
+  - packages/browser
+  - packages/browser/dotnet-host
+  - packages/browser/rust-fixtures
+  - packages/browser/rust-fixtures/bfwc-wasi
+  - packages/browser/rust-fixtures/hello
+  - packages/browser/rust-fixtures/todo-service
+  - packages/browser/tests/fixtures/worker
+  - packages/core
