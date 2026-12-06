@@ -13,7 +13,7 @@
  * A subclass so it is accepted wherever a `VirtualFileSystem` is; every public
  * method is mapped (rootedFs.test.ts fails on one that is not).
  */
-import { VirtualFileSystem, type DirectoryEntry, type FileContent, type FlatFiles, type FsChange, type MountStats, type SeedContent, type WatchOptions } from './vfs.js';
+import { VirtualFileSystem, type DirectoryEntry, type FileContent, type FlatFiles, type FsChange, type HeldContent, type MountStats, type SeedContent, type WatchOptions } from './vfs.js';
 import type { PackReader } from './vfs/packReader.js';
 import { normalizePath } from './paths.js';
 import { pathBelow } from './pathContainment.js';
@@ -127,6 +127,10 @@ class RootedFileSystem extends VirtualFileSystem {
 
   override mountStats(): MountStats {
     return this.inner.mountStats();
+  }
+
+  override heldContent(): HeldContent {
+    return this.inner.heldContent();
   }
 
   override watch(listener: (change: FsChange) => void, options: WatchOptions = {}): () => void {

@@ -260,7 +260,7 @@ const PACKAGES: Record<string, FixturePackage> = {
 
 const version = (fs: VirtualFileSystem, location: string) => JSON.parse(fs.readText(`/${location}/package.json`) ?? 'null')?.version;
 
-const ENTRIES = [
+const ENTRIES: Parameters<typeof pnpmLockFor>[2] = [
   { name: 'a', version: '1.0.0', dependencies: { b: '1.0.0' } },
   { name: 'b', version: '1.0.0' },
   { name: 'x', version: '1.0.0' },

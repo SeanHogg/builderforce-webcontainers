@@ -5,7 +5,9 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
-## What's new in 2026.11.39
+## What's new in 2026.11.40
+
+(2026.11.39 was tagged but never published: its release failed its own checks.)
 
 - **A persistent database applies a large schema in seconds, not tens of minutes.** The database worker flushed
   to IndexedDB after every protocol message, so each statement inside a transaction paid a full flush (about 0.3s
