@@ -5,6 +5,18 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.42
+
+- **Edits saved while the launcher reads the project are no longer lost.** The launcher page now subscribes to
+  project changes before it requests the file snapshot, holds every change until the runtime has booted, and
+  applies the held changes last, so the newer content wins. Before, a file saved during the 1–2 minute read never
+  reached the runtime, and a service kept rebuilding old code on each restart. Held changes are coalesced to the
+  last state of each path. A change stream that doesn't open within 10s is reported and no longer blocks the
+  launch. (`followLiveSync`; `startLiveSync` was removed.)
+- **Startup in Builderforce.ai:** with 2026.11.41's prepared and cached bundles, an api-only launch is ready in
+  426s on a fresh browser profile and in 216s on the next launch in the same profile, which reuses the Worker
+  bundles and the database.
+
 ## What's new in 2026.11.41
 
 - **A large project no longer stops a service from starting.** Each process used to receive one blob holding the
