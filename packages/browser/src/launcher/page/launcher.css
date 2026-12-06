@@ -218,7 +218,14 @@ h2 { font-size: 1rem; }
 .bf-shown { color: var(--bf-accent); font-weight: 600; }
 @media (max-width: 560px) {
   .bf-steps { grid-template-columns: 1fr; }
-  .bf-folders .bf-folder-used { display: none; }
+  /* A folder row becomes a small card: name and count on one line, "Used by" wrapped under the name, the bar beneath. */
+  .bf-folders, .bf-folders tbody { display: block; }
+  .bf-folders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bf-folders tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--bf-border); }
+  .bf-folders td { display: block; padding: 0; border: 0; }
+  .bf-folders .bf-folder-n { width: auto; }
+  .bf-folders .bf-folder-used { grid-column: 1 / -1; grid-row: 2; color: var(--bf-muted); font-size: 0.8rem; }
+  .bf-folders .bf-folder-bar { grid-column: 1 / -1; grid-row: 3; width: auto; }
 }
 
 /* Preview switcher: one button per website, then the URL bar. */
@@ -230,6 +237,8 @@ h2 { font-size: 1rem; }
   gap: 8px;
   min-height: var(--bf-tap);
   max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 0 14px;
   border: 1px solid var(--bf-border);
   border-radius: var(--bf-radius);

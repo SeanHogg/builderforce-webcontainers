@@ -4,7 +4,10 @@
  * with its port and the default's tag, a not-serving website disabled with its state,
  * aria-pressed on the shown one, and the URL bar's reload / open-in-a-new-tab.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { packagePath } from './sourcePath.js';
 import type { ServiceSnapshot } from '../../src/app/types.js';
 import { DEFAULT_LAUNCHER_LABELS as labels, formatLabel } from '../../src/launcher/labels.js';
 import { previewPageHref } from '../../src/launcher/protocol.js';
@@ -76,15 +79,21 @@ describe('previewSwitcher', () => {
     expect(tagged.map((b) => b.dataset.site)).toEqual(['docs']);
   });
 
-  it('the URL bar shows the framed address; open-in-new-tab goes through /preview, noopener, a new tab', () => {
+  it('regression: the URL bar has no open-in-new-tab link (the panel head has the one); the preview head link goes through /preview', () => {
+    const { switcher } = mount();
+    switcher.render({ services: [web, docs], targetId: 'web', url: web.url! });
+    expect(switcher.root.querySelector('a')).toBeNull();
+    const view = createLauncherView(document.createElement('div'), labels, { restart: vi.fn(), showLogs: vi.fn() });
+    view.update([web, docs]);
+    const head = view.preview.root.querySelector<HTMLAnchorElement>('.bf-panel-head a')!;
+    expect(head.getAttribute('href')).toBe(previewPageHref(web.url!));
+    expect(head.rel).toContain('noopener');
+  });
+
+  it('the URL bar shows the framed address and reloads', () => {
     const { switcher, actions } = mount();
     switcher.render({ services: [web, docs], targetId: 'web', url: web.url! });
     expect(switcher.root.querySelector('.bf-addr')!.textContent).toBe(web.url);
-    const open = switcher.root.querySelector<HTMLAnchorElement>('a')!;
-    expect(open.getAttribute('href')).toBe(previewPageHref(web.url!));
-    expect(open.target).toBe('_blank');
-    expect(open.rel).toContain('noopener');
-    expect(open.getAttribute('aria-label')).toBe(labels.openPreviewInNewTab);
     const reload = switcher.root.querySelector<HTMLButtonElement>('button.bf-iconbtn')!;
     expect(reload.getAttribute('aria-label')).toBe(labels.reloadPreview);
     reload.click();
@@ -99,12 +108,68 @@ describe('previewSwitcher', () => {
     expect((document.activeElement as HTMLElement).dataset.site).toBe('docs');
   });
 
-  it('remembers nothing: no storage is written', () => {
+  it('regression: remembers nothing: the switcher and the launcher view never touch browser storage', () => {
+    const page = packagePath('src/launcher/page/view');
+    for (const file of ['previewSwitcher.ts', 'launcherView.ts']) {
+      expect(readFileSync(join(page, file), 'utf8'), file).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/);
+    }
+  });
+
+  it('regression: an API worker on a port is not listed; a role:site worker is; a permanently failed site is not', () => {
     const { switcher } = mount();
-    switcher.render({ services: [web, docs], targetId: 'docs', url: docs.url! });
-    buttons(switcher.root)[0]!.click();
-    expect(localStorage.length).toBe(0);
-    expect(sessionStorage.length).toBe(0);
+    const api = service('api', { role: 'backend', port: 8000, url: 'https://api-8000.preview.localhost/' });
+    const site = service('marketing', { role: 'site' as never, port: 8080, url: 'https://m-8080.preview.localhost/' });
+    const dead = service('old', { port: 9000, state: 'failed', error: { serviceId: 'old', phase: 'exit', message: 'x', willRestart: false } });
+    switcher.render({ services: [web, api, site, dead], targetId: 'web', url: web.url! });
+    expect(buttons(switcher.root).map((b) => b.dataset.site)).toEqual(['web', 'marketing']);
+  });
+
+  it('regression: an update keeps the same button nodes and patches them in place', () => {
+    const { switcher } = mount();
+    switcher.render({ services: [web, docs, admin], targetId: 'web', url: web.url! });
+    const before = buttons(switcher.root);
+    switcher.render({ services: [web, docs, { ...admin, state: 'running', url: 'https://admin-5173.preview.localhost/' }], targetId: 'docs', url: docs.url! });
+    const after = buttons(switcher.root);
+    expect(after).toEqual(before);
+    after.forEach((node, index) => expect(node).toBe(before[index]));
+    expect(after[2]!.disabled).toBe(false);
+    expect(after[2]!.textContent).not.toContain('preparing');
+    expect(after.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  });
+
+  it('regression: a website joining or leaving adds or removes only its own button', () => {
+    const { switcher } = mount();
+    switcher.render({ services: [web, docs], targetId: 'web', url: web.url! });
+    const [first, second] = buttons(switcher.root);
+    switcher.render({ services: [web, docs, admin], targetId: 'web', url: web.url! });
+    expect(buttons(switcher.root).slice(0, 2)).toEqual([first, second]);
+    expect(buttons(switcher.root)).toHaveLength(3);
+    switcher.render({ services: [web, admin], targetId: 'web', url: web.url! });
+    expect(buttons(switcher.root).map((b) => b.dataset.site)).toEqual(['web', 'admin']);
+    expect(buttons(switcher.root)[0]).toBe(first);
+  });
+
+  it('regression: when the focused button becomes disabled, focus moves to the shown website, else to the group', () => {
+    const { switcher } = mount();
+    switcher.render({ services: [web, docs], targetId: 'web', url: web.url! });
+    buttons(switcher.root)[1]!.focus();
+    switcher.render({ services: [web, { ...docs, state: 'preparing', url: undefined as unknown as string }], targetId: 'web', url: web.url! });
+    expect((document.activeElement as HTMLElement).dataset.site).toBe('web');
+    buttons(switcher.root)[0]!.focus();
+    switcher.render({ services: [{ ...web, state: 'starting', url: undefined as unknown as string }, { ...docs, state: 'starting', url: undefined as unknown as string }], url: '' });
+    expect(document.activeElement).toBe(switcher.root.querySelector('[role=group]'));
+  });
+});
+
+describe('previewPanel loading', () => {
+  it('regression: showLoading after a page was served is a no-op', () => {
+    const view = createLauncherView(document.body, labels, { restart: vi.fn(), showLogs: vi.fn() });
+    view.update([web]);
+    const panel = document.createElement('section');
+    panel.className = 'late-loading';
+    view.preview.showLoading(panel);
+    expect(document.querySelector('.late-loading')).toBeNull();
+    expect(document.querySelector('iframe')!.getAttribute('src')).toBe(web.url);
   });
 });
 

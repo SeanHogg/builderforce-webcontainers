@@ -32,8 +32,13 @@ export function createPreviewPanel(labels: LauncherLabels, actions: PreviewPanel
       try {
         frame.contentWindow!.location.reload();
       } catch {
-        // The framed page is on another origin (or not loaded): its location is not ours to reload, so load its address again, cache-busted.
-        frame.setAttribute('src', `${shown.split('#')[0]}#bf-reload-${Date.now()}`);
+        // The framed page is on another origin (or not loaded): its location is not ours to reload. Changing only a #fragment would not
+        // reload a frame, so blank it and put the address back on the next task: a real navigation.
+        const url = shown;
+        frame.setAttribute('src', 'about:blank');
+        setTimeout(() => {
+          if (shown === url && frame.isConnected) frame.setAttribute('src', url);
+        }, 0);
       }
     },
   });

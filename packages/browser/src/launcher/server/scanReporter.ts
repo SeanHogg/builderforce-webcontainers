@@ -31,7 +31,7 @@ export function createScanReporter(now: () => number = Date.now): ScanReporter {
 }
 
 /** The launcher's log line for a plan: its size, and how long the walk and the selection took. */
-export function planLogLine(plan: FilesPlan, elapsedMs: number): string {
+export function planLogLine(plan: FilesPlan, elapsedMs: number, cached = false): string {
   const megabytes = (plan.totalBytes / (1024 * 1024)).toFixed(1);
-  return `[bfwc-launch] files plan: ${plan.totalFiles} files, ${megabytes} MB in ${plan.folders.length} folders; walk+select took ${(elapsedMs / 1000).toFixed(1)} s`;
+  return `[bfwc-launch] files plan: ${plan.totalFiles} files, ${megabytes} MB in ${plan.folders.length} folders; walk+select took ${(elapsedMs / 1000).toFixed(1)} s${cached ? ' (kept from an earlier request)' : ''}`;
 }

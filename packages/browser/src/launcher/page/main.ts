@@ -11,7 +11,9 @@ import { DEFAULT_LAUNCHER_LABELS, formatLabel, resolveLabels, type LauncherLabel
 import { PROJECT_LIMITS, type LauncherReport, type LaunchInfo } from '../protocol.js';
 import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
+import { isConnectionLost, showConnectionLost } from './connectionLoss.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
+import { markLaunchStarted } from './launchSession.js';
 import { planLaunch, projectReadOf } from './launchPlan.js';
 import { plannedServicesOf } from './launchSteps.js';
 import { createLoadingController, type LoadingController } from './loadingController.js';
@@ -52,6 +54,8 @@ interface LaunchHold {
   application?: ApplicationRuntime;
   /** The loading panel's driver, until the launch ends or a page is served. */
   loading?: LoadingController;
+  /** This tab already started this launch: the page was reloaded, so the launch restarts. */
+  reloaded?: boolean;
 }
 
 async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, labels: LauncherLabels, hold: LaunchHold): Promise<void> {
@@ -80,13 +84,14 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
-  const loading = createLoadingController({ labels, view, title: plan.header.name, planned: plannedServicesOf(plan.spec) });
+  const loading = createLoadingController({ labels, view, title: plan.header.name, planned: plannedServicesOf(plan.spec), reloaded: hold.reloaded === true });
   hold.loading = loading;
   view.setLaunchTimings(loading.timings);
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
     skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
     error: (message) => view.problems.add({ severity: 'warning', kind: 'issue', text: formatLabel(labels.liveSyncStopped, { message }) }),
+    lost: () => showConnectionLost(view, labels, loading),
   });
   const disposal: { current?: () => void } = {};
   addEventListener('pagehide', () => {
@@ -95,7 +100,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   });
   await sync.connected;
   const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
-  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan));
+  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan, loading.scan));
   loading.filesRead();
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {
@@ -157,23 +162,25 @@ async function main(): Promise<void> {
     container.textContent = DEFAULT_LAUNCHER_LABELS.missingToken;
     return;
   }
+  const reloaded = markLaunchStarted(token, () => (typeof sessionStorage === 'undefined' ? undefined : sessionStorage));
   const client = createLaunchClient(token);
   // Labels come with the launch; until it answers, the defaults speak.
   let info: LaunchInfo;
   try {
     info = await client.launch();
   } catch (error) {
-    container.textContent = formatLabel(DEFAULT_LAUNCHER_LABELS.startFailed, { message: messageOf(error) });
+    container.textContent = isConnectionLost(error) ? DEFAULT_LAUNCHER_LABELS.connectionLost : formatLabel(DEFAULT_LAUNCHER_LABELS.startFailed, { message: messageOf(error) });
     return;
   }
   const labels = resolveLabels(info.labels);
-  const hold: LaunchHold = {};
+  const hold: LaunchHold = { reloaded };
   const view = createLauncherView(container, labels, {
     restart: (serviceId) =>
       void hold.application?.restart(serviceId).catch((error: unknown) => view.problems.add({ severity: 'error', kind: 'issue', subject: serviceId, text: messageOf(error) })),
     showLogs: () => undefined,
   });
   await run(client, info, view, labels, hold).catch((error: unknown) => {
+    if (isConnectionLost(error)) return showConnectionLost(view, labels, hold.loading);
     hold.loading?.stop('failed');
     view.header.setError(messageOf(error));
   });

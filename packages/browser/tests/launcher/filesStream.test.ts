@@ -4,7 +4,9 @@
  * and the `end` line carrying what was left out.
  */
 import { realpathSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createFilesLineParser, createSnapshotBuilder, encodeFilesLine, fileLineBytes, folderOfPath, snapshotFromFilesStream, type FilesLine,
 } from '../../src/launcher/filesStream.js';
@@ -104,7 +106,9 @@ function project(files: Record<string, string | Uint8Array>): string {
 }
 async function linesOf(...args: Parameters<typeof streamProjectTree>): Promise<FilesLine[]> {
   const lines: FilesLine[] = [];
-  for await (const line of streamProjectTree(...args)) lines.push(line);
+  // A frozen clock by default: no scan line is ever due, so the plan is deterministically first however slow the machine is.
+  const [root, limits, excluded, first, ignore, scope, plan, options] = args;
+  for await (const line of streamProjectTree(root, limits, excluded, first, ignore, scope, plan, { now: () => 0, ...options })) lines.push(line);
   return lines;
 }
 
@@ -176,5 +180,136 @@ describe('streamProjectTree', () => {
   it('a project that cannot be read fails before the plan, so no line was sent', async () => {
     const root = project({ 'a.txt': 'a' });
     await expect(linesOf(`${root}/missing`)).rejects.toThrow();
+  });
+
+  it('regression: a file that grows after the plan was sent never takes the stream past the total cap, and is listed as skipped', async () => {
+    const root = project({ 'a.txt': '1234', 'b.txt': '5678' });
+    const limits = { maxFiles: 3, maxFileBytes: 100, maxTotalBytes: 10 };
+    const iterator = streamProjectTree(root, limits);
+    const lines: FilesLine[] = [];
+    for (;;) {
+      const step = await iterator.next();
+      if (step.done) break;
+      lines.push(step.value);
+      if (step.value.kind === 'plan') appendFileSync(join(root, 'b.txt'), 'x'.repeat(50)); // the plan has been consumed; the read is still to come
+    }
+    const sent = lines.filter((line): line is Extract<FilesLine, { kind: 'file' }> => line.kind === 'file');
+    expect(sent.reduce((sum, line) => sum + fileLineBytes(line), 0)).toBeLessThanOrEqual(limits.maxTotalBytes);
+    expect(sent.length).toBeLessThanOrEqual(limits.maxFiles);
+    expect(sent.map((line) => line.path)).toEqual(['a.txt']);
+    expect(lines[lines.length - 1]).toEqual({ kind: 'end', skipped: ['b.txt'], capped: 0 });
+  });
+});
+
+describe('the parser at scale', () => {
+  it('regression: a multi-megabyte line fed in 1 KB chunks parses whole, and each chunk is searched for its newline, never the text gathered so far', () => {
+    const big: FilesLine = { kind: 'file', path: 'big.txt', content: 'x'.repeat(3_000_000) };
+    const wire = encodeFilesLine(big) + encodeFilesLine(end);
+    const original = String.prototype.indexOf;
+    const searched: number[] = [];
+    const spy = vi.spyOn(String.prototype, 'indexOf').mockImplementation(function (this: string, ...args: [string, number?]) {
+      if (args[0] === '\n') searched.push(this.length);
+      return original.apply(this, args);
+    });
+    const parser = createFilesLineParser();
+    const got: FilesLine[] = [];
+    try {
+      for (let at = 0; at < wire.length; at += 1024) got.push(...parser.push(wire.slice(at, at + 1024)));
+      got.push(...parser.finish());
+    } finally {
+      spy.mockRestore();
+    }
+    expect(got).toEqual([big, end]);
+    expect(searched.length).toBeGreaterThan(2_000);
+    expect(Math.max(...searched)).toBeLessThanOrEqual(1024);
+  });
+
+  it('accepts scan lines, and refuses a file line with neither text nor base64', () => {
+    const parser = createFilesLineParser();
+    const scan: FilesLine = { kind: 'scan', files: 3, bytes: 9, folder: 'api' };
+    expect(parser.push(encodeFilesLine(scan))).toEqual([scan]);
+    expect(() => parser.push('{"kind":"file","path":"a.txt"}\n')).toThrow(/content or base64/);
+    expect(() => parser.push('{"kind":"file","path":"a.txt","content":5}\n')).toThrow(/content or base64/);
+    expect(() => parser.push('{"kind":"file","content":"x"}\n')).toThrow(/content or base64/);
+  });
+});
+
+describe('the snapshot builder refuses a broken stream', () => {
+  it('regression: a line after end, a second plan, a second end, and (when a plan is expected) a file before it', () => {
+    const afterEnd = createSnapshotBuilder();
+    afterEnd.add(end);
+    expect(() => afterEnd.add(text)).toThrow(/after its end/);
+    expect(() => afterEnd.add(end)).toThrow(/after its end/);
+    const twice = createSnapshotBuilder();
+    twice.add(plan);
+    expect(() => twice.add(plan)).toThrow(/second plan/);
+    expect(() => createSnapshotBuilder({ expectPlan: true }).add(text)).toThrow(/before its plan/);
+    const ok = createSnapshotBuilder({ expectPlan: true });
+    ok.add(plan);
+    ok.add(text);
+    expect(ok.snapshot().files).toEqual({ 'a.txt': text.content });
+  });
+
+  it('regression: a very long skipped list is taken whole (no spread of the list into call arguments)', () => {
+    const builder = createSnapshotBuilder();
+    const skipped = Array.from({ length: 300_000 }, (_, i) => `f${i}`);
+    builder.add({ kind: 'end', skipped, capped: 0 });
+    expect(builder.snapshot().skipped).toHaveLength(300_000);
+  });
+
+  it('scan lines are not part of the snapshot', () => {
+    const builder = createSnapshotBuilder({ expectPlan: true });
+    builder.add({ kind: 'scan', files: 1, bytes: 1, folder: '' });
+    builder.add(plan);
+    builder.add({ kind: 'scan', files: 1, bytes: 1, folder: '' });
+    builder.add(end);
+    expect(builder.snapshot()).toEqual({ files: {}, binary: {}, skipped: ['big.txt'], capped: 3 });
+  });
+});
+
+describe('scan lines in streamProjectTree', () => {
+  const tree = { 'a.txt': '1', 'api/x.ts': 'xx', 'api/y.ts': 'y', 'web/z.ts': 'zzz' };
+
+  it('come before the plan, and the last equals the plan\'s totals', async () => {
+    const root = project(tree);
+    let clock = 0;
+    const lines = await linesOf(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => (clock += 300) });
+    const planAt = lines.findIndex((line) => line.kind === 'plan');
+    const scans = lines.filter((line) => line.kind === 'scan');
+    expect(scans.length).toBeGreaterThan(1);
+    expect(lines.slice(0, planAt).every((line) => line.kind === 'scan')).toBe(true);
+    expect(lines.slice(planAt).some((line) => line.kind === 'scan')).toBe(false);
+    const planLine = lines[planAt] as Extract<FilesLine, { kind: 'plan' }>;
+    expect(lines[planAt - 1]).toMatchObject({ kind: 'scan', files: planLine.totalFiles, bytes: planLine.totalBytes });
+  });
+
+  it('are throttled to one every 250 ms, and a walk quicker than that sends none', async () => {
+    const root = project(tree);
+    expect((await linesOf(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => 0 })).some((line) => line.kind === 'scan')).toBe(false);
+    let clock = 0;
+    let scans = 0;
+    for await (const line of streamProjectTree(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => (clock += 100) })) {
+      if (line.kind === 'scan') scans++;
+    }
+    // The clock only advanced 100 ms a reading: at most one throttled line per 250 ms of it, plus the closing one.
+    expect(scans).toBeGreaterThan(0);
+    expect(scans - 1).toBeLessThanOrEqual(Math.floor(clock / 250));
+  });
+
+  it('regression: a stream with scan lines rebuilds the same snapshot as one without', async () => {
+    const root = project(tree);
+    let clock = 0;
+    const lines = await linesOf(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => (clock += 300) });
+    expect(lines.some((line) => line.kind === 'scan')).toBe(true);
+    expect(snapshotFromFilesStream(lines.map(encodeFilesLine).join(''))).toEqual(await readProjectTree(root));
+  });
+
+  it('regression: the plan is logged once, with its size and how long the walk and selection took', async () => {
+    const root = project(tree);
+    const logs: string[] = [];
+    let clock = 0;
+    await linesOf(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => (clock += 1000), onLog: (line) => logs.push(line) });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/^\[bfwc-launch\] files plan: 4 files, 0\.0 MB in 3 folders; walk\+select took \d+\.\d s$/);
   });
 });

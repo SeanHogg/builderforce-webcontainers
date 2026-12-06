@@ -5,16 +5,41 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
-## Unreleased
+## What's new in 2026.11.43
 
-- **`/__bf/files` streams the project.** The answer is newline-delimited JSON (`application/x-ndjson`) instead of one
-  document: a `plan` line first (total files and bytes, the top-level folders with the services that read them, the
-  directories never read), then one `file` line per file as it is read, then an `end` line with `skipped` and `capped`.
-  The page rebuilds the same `ProjectSnapshot` as it reads, reports progress, and no longer parses one 65 MB document.
-  A stream that stops before `end` is an error. `LaunchClient.files(first, options, onProgress?, onPlan?)`.
-- **`"preview": true`** on a service marks the website the launcher's preview shows first. At most one service may set
-  it, and it must have a port and not be a database. With none set the preview starts on the first frontend that is
-  serving, else the first service serving a page.
+- **The launcher shows what it is loading.**
+  - A loading panel replaces "Reading files". It shows the launch steps (read files, install and prepare, build,
+    start). While the project is scanned it shows the files found so far. After that it shows a bar with files, MB
+    and time left, and a table of the top-level folders with the services that use each one.
+  - It also shows the file being read now, the folders that are never read, and a note that a first launch is slow.
+  - Every service in the manifest is listed at once as "Waiting for files" or "Queued". Tasks come first, then
+    databases, then services. A "Hide finished (N)" filter hides tasks that completed.
+  - The Logs panel and Copy diagnostics now carry `[launcher]` progress lines and a "Launch timings" section.
+  - The header shows the Builderforce mark, which is also the tab icon.
+- **Choosing the website to preview.** A project with several websites gets a site switcher and URL bar at the top
+  of the preview.
+  - `"preview": true` on a service makes it the default. At most one service may set it, and it must have a port and
+    not be a database.
+  - With none set, the preview opens the first frontend that is serving.
+  - API workers stay under Services and are not offered as websites.
+  - The choice is not remembered between launches.
+- **Reloads and lost connections.**
+  - Reloading the page restarts the launch and says so.
+  - The launcher keeps its last project scan until a file changes, so a reload does not scan the project again.
+  - If the launcher process is gone, the page says the connection was lost instead of waiting forever.
+- **`/__bf/files` streams the project.**
+  - The answer is newline-delimited JSON (`application/x-ndjson`), not one document. It sends `scan` progress lines
+    while the project is walked, then a `plan` line (total files and bytes, the top-level folders with the services
+    that read them, the directories never read), then one `file` line per file, then an `end` line with `skipped`
+    and `capped`.
+  - A stream that stops before `end` is an error.
+  - The client signature is `LaunchClient.files(first, options, onProgress?, onPlan?, onScan?)`.
+  - If the page goes away, the server stops reading, including during the walk. A database service is never named
+    as a reader of project folders.
+  - The scan makes about half as many filesystem calls per file.
+- **Recovery:** a checkpoint can now hold an `append` operation (a log file growing in place). A runtime older than
+  2026.11.43 cannot restore such a checkpoint. `PERSISTED_FORMAT_VERSION` is unchanged, because it is shared with the
+  agent and hierarchy stores and bumping it would discard them.
 
 ## What's new in 2026.11.42
 

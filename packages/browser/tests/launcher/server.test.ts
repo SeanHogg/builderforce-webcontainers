@@ -193,7 +193,7 @@ describe('createLocalLauncher: the /__bf API', () => {
       { limits: { maxFiles: 3, maxFileBytes: 1_000, maxTotalBytes: 10_000 } },
     );
     const tree = await filesOf(launcher);
-    const all =[...Object.keys(tree.files), ...Object.keys(tree.binary)];
+    const all = [...Object.keys(tree.files), ...Object.keys(tree.binary)];
     expect(all.some((path) => /node_modules|\.git|dist|\.next|bin|obj|vendor|__pycache__|\.venv/.test(path))).toBe(false);
     expect(tree.binary['img/logo.png']).toBe(Buffer.from([137, 80, 78, 71, 0, 1, 2]).toString('base64'));
     expect(tree.skipped).toContain('big.txt'); // over the per-file cap
@@ -216,9 +216,11 @@ describe('createLocalLauncher: the /__bf API', () => {
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toContain('application/x-ndjson');
     const lines = response.body.trimEnd().split('\n').map((line) => JSON.parse(line) as { kind: string; path?: string; totalFiles?: number; folders?: { path: string; usedBy: string[] }[] });
-    expect(lines[0]!.kind).toBe('plan');
-    expect(lines[0]!.totalFiles).toBe(lines.filter((line) => line.kind === 'file').length);
-    expect(lines[0]!.folders![0]!.path).toBe('');
+    const plan = lines.find((line) => line.kind === 'plan'); // throttled `scan` lines may precede it on a slow machine
+    expect(plan).toBeDefined();
+    expect(lines.slice(0, lines.indexOf(plan!)).every((line) => line.kind === 'scan')).toBe(true);
+    expect(plan!.totalFiles).toBe(lines.filter((line) => line.kind === 'file').length);
+    expect(plan!.folders![0]!.path).toBe('');
     expect(lines[lines.length - 1]).toEqual({ kind: 'end', skipped: [], capped: 0 });
     expect(lines.filter((line) => line.kind === 'file').map((line) => line.path)).toContain('a.txt');
   });

@@ -10,7 +10,7 @@ import type { LauncherLabels } from '../labels.js';
 import { launchStepsOf, type StepService } from './launchSteps.js';
 import { createLaunchLog, LAUNCH_LOG_ID, type ScanReport } from './launchLog.js';
 import type { FilesPlan, FilesProgress, PlannedService } from './launchProgress.js';
-import { filesPercent, loadingStatusOf } from './loadingMath.js';
+import { filesPercent, loadingStatusOf, type LoadingOutcome } from './loadingMath.js';
 import { defaultPreviewOf } from './previewTarget.js';
 import { createLoadingPanel } from './view/loadingPanel.js';
 import type { LauncherView } from './view/launcherView.js';

@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+/**
+ * The loading controller: what it draws, when (coalesced), who owns the header, how it ends, and what it logs.
+ * A fake view, an injected clock and an injected scheduler: nothing here waits for a real frame.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ServiceSnapshot } from '../../src/app/types.js';
+import { DEFAULT_LAUNCHER_LABELS as labels } from '../../src/launcher/labels.js';
+import type { FilesPlan, PlannedService } from '../../src/launcher/page/launchProgress.js';
+import { createLoadingController } from '../../src/launcher/page/loadingController.js';
+
+const MB = 1024 * 1024;
+const planned: PlannedService[] = [
+  { id: 'install', type: 'application', oneShot: true, dependsOn: [] },
+  { id: 'web', type: 'application', role: 'frontend', port: 3000, oneShot: false, dependsOn: ['install'] },
+];
+const plan: FilesPlan = { root: '/app', totalFiles: 100, totalBytes: 100 * MB, folders: [{ path: 'web', files: 100, bytes: 100 * MB, usedBy: ['web'] }], skipped: [] };
+const serving: ServiceSnapshot = { id: 'web', type: 'application', runtime: 'node', role: 'frontend', state: 'running', restarts: 0, port: 3000, url: 'https://web-3000.preview.localhost/' };
+const starting: ServiceSnapshot = { ...serving, state: 'starting', url: undefined as unknown as string };
+
+let clock = 0;
+let frames: (() => void)[] = [];
+
+function setup(extra: { reloaded?: boolean } = {}) {
+  const view = {
+    header: { setStatus: vi.fn() },
+    preview: { showLoading: vi.fn() },
+    services: { setPlanned: vi.fn() },
+    logs: { append: vi.fn() },
+  };
+  const controller = createLoadingController({
+    labels,
+    view: view as never,
+    title: 'app',
+    planned,
+    now: () => clock,
+    schedule: (draw) => void frames.push(draw),
+    ...extra,
+  });
+  const panel = (view.preview.showLoading.mock.calls[0]![0] as HTMLElement);
+  const flush = () => {
+    const pending = frames;
+    frames = [];
+    pending.forEach((draw) => draw());
+  };
+  const logLines = () => view.logs.append.mock.calls.map(([line]) => (line as { serviceId: string; text: string }).text);
+  return { controller, view, panel, flush, logLines };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  clock = 0;
+  frames = [];
+});
+afterEach(() => vi.useRealTimers());
+
+describe('loadingController', () => {
+  it('shows its panel in the preview and lists the planned services at once', () => {
+    const { view, panel } = setup();
+    expect(view.preview.showLoading).toHaveBeenCalledWith(panel);
+    expect(view.services.setPlanned).toHaveBeenCalledWith(planned, true);
+  });
+
+  it('regression: redraws coalesce: a burst of progress events draws once per frame', () => {
+    const { controller, flush, panel } = setup();
+    controller.onPlan(plan);
+    for (let files = 1; files <= 50; files++) controller.onProgress({ files, bytes: files * MB, folder: 'web', path: `web/${files}` });
+    expect(frames).toHaveLength(1);
+    flush();
+    expect(panel.querySelector('.bf-now-path')!.textContent).toBe('web/50');
+    controller.onProgress({ files: 51, bytes: 51 * MB, folder: 'web', path: 'web/51' });
+    expect(frames).toHaveLength(1);
+  });
+
+  it('regression: filesRead stops the planned services waiting for files', () => {
+    const { controller, view } = setup();
+    controller.filesRead();
+    expect(view.services.setPlanned).toHaveBeenLastCalledWith(planned, false);
+  });
+
+  it('regression: the header is written only while the files step is active; after that main.ts owns it', () => {
+    const { controller, view, flush } = setup();
+    controller.onPlan(plan);
+    controller.onProgress({ files: 10, bytes: 10 * MB, folder: 'web', path: 'web/a' });
+    flush();
+    const during = view.header.setStatus.mock.calls.length;
+    expect(view.header.setStatus).toHaveBeenLastCalledWith(expect.stringContaining('Step 1 of'));
+    controller.filesRead();
+    controller.observe([starting]);
+    flush();
+    vi.advanceTimersByTime(3000);
+    expect(view.header.setStatus.mock.calls.length).toBe(during);
+  });
+
+  it('regression: observe latches once a page is served: later events and stop() change nothing', () => {
+    const { controller, view, panel, flush } = setup();
+    controller.observe([serving]);
+    expect(vi.getTimerCount()).toBe(0);
+    const heading = panel.querySelector('h2')!.textContent;
+    const calls = view.services.setPlanned.mock.calls.length;
+    controller.onProgress({ files: 5, bytes: MB, folder: 'web', path: 'web/a' });
+    expect(frames).toHaveLength(0);
+    controller.stop('failed');
+    flush();
+    expect(panel.querySelector('h2')!.textContent).toBe(heading);
+    expect(view.services.setPlanned.mock.calls.length).toBe(calls);
+  });
+
+  it('regression: the interval is cleared when the launch ends', () => {
+    const { controller } = setup();
+    expect(vi.getTimerCount()).toBe(1);
+    controller.stop('no-page');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('regression: stop() ends in a final state: heading, frozen clock, no first-launch note, planned stop waiting', () => {
+    const { controller, view, panel } = setup();
+    clock = 65_000;
+    const headerWrites = view.header.setStatus.mock.calls.length;
+    controller.stop('failed');
+    expect(panel.querySelector('h2')!.textContent).toBe(labels.loadingFailed);
+    expect(panel.querySelector<HTMLElement>('.bf-first-launch')!.hidden).toBe(true);
+    expect(panel.textContent).toContain('1:05 elapsed');
+    clock = 500_000;
+    vi.advanceTimersByTime(5000);
+    expect(panel.textContent).toContain('1:05 elapsed');
+    expect(view.services.setPlanned).toHaveBeenLastCalledWith(planned, false);
+    expect(view.header.setStatus.mock.calls.length).toBe(headerWrites);
+  });
+
+  it('regression: stop("no-page") and stop("lost") say what happened', () => {
+    const none = setup();
+    none.controller.stop('no-page');
+    expect(none.panel.querySelector('h2')!.textContent).toBe(labels.loadingEndedNoPage);
+    const lost = setup();
+    lost.controller.stop('lost');
+    expect(lost.panel.querySelector('h2')!.textContent).toBe(labels.connectionLost);
+  });
+
+  it('regression: a reloaded launch says so in the panel and the log', () => {
+    const { panel, logLines } = setup({ reloaded: true });
+    expect(panel.querySelector('.bf-reloaded')!.textContent).toBe(labels.pageReloaded);
+    expect(logLines()[0]).toContain(labels.pageReloaded);
+  });
+
+  it('regression: launch events are written to the Logs panel as [launcher] lines', () => {
+    const { controller, view, logLines } = setup();
+    controller.onPlan(plan);
+    expect(view.logs.append.mock.calls[0]![0]).toMatchObject({ serviceId: 'launcher', source: 'runtime' });
+    expect(logLines().some((text) => text.includes('plan: 100 files, 100 MB in 1 folders'))).toBe(true);
+  });
+});

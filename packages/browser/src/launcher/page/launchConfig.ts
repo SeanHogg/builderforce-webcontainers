@@ -55,6 +55,8 @@ export interface ChangeHandlers {
   error(message: string): void;
   /** The stream is open: the server is watching, and a file changed from now on is sent. */
   connected?(): void;
+  /** The server cannot be reached any more: the request never got an answer, or the stream broke after it started. It does not reconnect. */
+  lost?(): void;
 }
 
 export interface LaunchClient {
@@ -94,10 +96,14 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
       if (!response.ok) throw new Error(`${LAUNCH_PATHS.report} answered ${response.status}`);
     },
     async followChanges(handlers, signal) {
+      // `unreachable`: no answer yet, or the answer's body broke: the server is gone. A bad status is an answer (not lost).
+      let unreachable = true;
       try {
         const response = await fetchImpl(LAUNCH_PATHS.changes, { headers, signal });
+        unreachable = false;
         if (!response.ok || !response.body) throw new Error(`${LAUNCH_PATHS.changes} answered ${response.status}`);
         handlers.connected?.(); // the server subscribed its watch before answering (pageRoutes.ts `serveChanges`)
+        unreachable = true;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
         for (;;) {
@@ -111,9 +117,14 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
             else handlers.change(data);
           }
         }
-        if (!signal.aborted) handlers.error('The change stream ended.');
+        if (!signal.aborted) {
+          handlers.error('The change stream ended.');
+          handlers.lost?.();
+        }
       } catch (error) {
-        if (!signal.aborted) handlers.error(error instanceof Error ? error.message : String(error));
+        if (signal.aborted) return;
+        handlers.error(error instanceof Error ? error.message : String(error));
+        if (unreachable && !(error instanceof SyntaxError)) handlers.lost?.();
       }
     },
   };

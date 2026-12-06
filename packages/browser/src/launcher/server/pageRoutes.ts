@@ -87,7 +87,7 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
       const first = parseFirstRoots(url.searchParams.getAll(FILES_FIRST_PARAM));
       if (!first) return sendText(req, res, 400, apiHeaders('text/plain; charset=utf-8'), 'Bad files request.');
       const only = url.searchParams.get(FILES_ONLY_PARAM) === '1';
-      return serveFilesStream(req, res, await context.files(first, only));
+      return serveFilesStream(req, res, await context.files(first, only), (error) => void context.report?.fail(error));
     }
     case LAUNCH_PATHS.changes:
       return serveChanges(req, res, context);
@@ -108,7 +108,7 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
   }
   // No script on the host origin may become a service worker.
   if (req.headers['service-worker'] !== undefined) return sendText(req, res, 403, headersFor('text/plain; charset=utf-8'), 'Not a service worker.');
-  if (url.pathname === '/' || url.pathname === '/index.html') return send(req, res, 200, headersFor(PAGE_FILES['index.html']!), assets.page['index.html']);
+  if (url.pathname === '/' || url.pathname === '/index.html') return send(req, res, 200, headersFor(PAGE_FILES['index.html']!.type), assets.page['index.html']);
   // A preview in its own tab, framed under this origin so the relay's service worker serves it (previewPage.ts).
   if (url.pathname === PREVIEW_PAGE_PATH) {
     const src = previewPageTarget(url, hosts);
@@ -121,8 +121,8 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
   }
   if (url.pathname.startsWith(PAGE_ASSET_PREFIX)) {
     const name = url.pathname.slice(PAGE_ASSET_PREFIX.length);
-    const type = Object.hasOwn(PAGE_FILES, name) ? PAGE_FILES[name] : undefined;
-    if (type && name !== 'index.html') return send(req, res, 200, headersFor(type), assets.page[name]);
+    const file = Object.hasOwn(PAGE_FILES, name) ? PAGE_FILES[name] : undefined;
+    if (file && name !== 'index.html') return send(req, res, 200, headersFor(file.type), assets.page[name]);
   }
   if (url.pathname === `${PREVIEW_SCRIPT_PREFIX}process-worker.js`) return send(req, res, 200, workerScriptHeaders(), assets.scripts['process-worker.js']);
   sendText(req, res, 404, headersFor('text/plain; charset=utf-8'), 'Not found.');

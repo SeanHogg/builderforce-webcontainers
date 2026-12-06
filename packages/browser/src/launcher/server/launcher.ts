@@ -42,9 +42,11 @@ import { buildLaunchInfo, projectIdOf } from './launchInfo.js';
 import { validateLaunchPage } from './launchPage.js';
 import { servePageOrigin } from './pageRoutes.js';
 import { servePreviewOrigin } from './previewRoutes.js';
-import { expandLinkedRoots } from './linkedRoots.js';
-import { planContextFor } from './filesPlanContext.js';
+import { filesRequestFor } from './filesPlanContext.js';
 import { resolveExcludedDirectories, streamProjectTree, type ProjectLimits } from './projectFiles.js';
+import type { TreeSelection } from './projectSelection.js';
+import { createSelectionCache } from './selectionCache.js';
+import type { FilesLine } from '../filesStream.js';
 import { createProjectIgnore } from './projectIgnore.js';
 import { createProjectWatch } from './projectWatch.js';
 import { createReadScope, type ReadScope } from './readScope.js';
@@ -180,6 +182,9 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const excluded = resolveExcludedDirectories(options.ignoredDirs);
   const ignore = createProjectIgnore(root);
   const watch = createProjectWatch(root, { debounceMs: options.watchDebounceMs, limits: options.limits, excluded, ignore });
+  /** The last tree selection, so a page reload does not walk the project again; any change the watch reports drops it (selectionCache.ts). */
+  const selections = createSelectionCache<TreeSelection, FilesLine>();
+  const stopInvalidating = watch.subscribe({ changes: () => selections.invalidate(), error: () => selections.invalidate() });
   const streams = new Set<ServerResponse>();
   /** What the last `only` files request read (readScope.ts); the change stream sends nothing outside it. */
   let scope: ReadScope | undefined;
@@ -222,12 +227,13 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         report: sink,
         launchInfo: buildInfo,
         files: async (first, only) => {
-          const roots = await expandLinkedRoots(root, first, { excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`) });
+          const log = (line: string): void => (options.onLog ?? console.error)(line);
+          const { roots, plan } = await filesRequestFor(
+            { root, projectDir: options.projectDir, launchInfo: buildInfo, labels, excluded, ignore, onWarning: (message) => log(`[bfwc-launch] ${message}`) },
+            first,
+          );
           scope = only ? createReadScope(roots) : undefined;
-          const plan = await planContextFor({
-            root, launchInfo: buildInfo, labels, excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`),
-          });
-          return streamProjectTree(root, options.limits, excluded, roots, ignore, scope, plan);
+          return streamProjectTree(root, options.limits, excluded, roots, ignore, scope, plan, { onLog: log, cache: selections });
         },
         inScope: (path) => !scope || scope.includes(path),
       });
@@ -278,6 +284,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
     ca,
     close() {
       closing ??= new Promise<void>((resolve) => {
+        stopInvalidating();
         watch.close();
         for (const stream of [...streams]) stream.end();
         streams.clear();

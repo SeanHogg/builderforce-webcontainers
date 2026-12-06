@@ -142,10 +142,11 @@ export function projectReadOf(spec: ApplicationSpec, setupSteps: number): { firs
  * The folders each service reads, per service in manifest order: its own `root` and its declared `reads` (never the project root `/`).
  * The same list `projectReadOf` and `serviceRootsOf` unite; the launcher's files plan names who reads each folder from it.
  * A service with no folder of its own (`folders` empty) is at the project root and can open any file.
+ * A database is not listed: it runs no process over the project's files, so it reads none (as `projectReadOf` already counts it).
  */
 export function serviceFoldersOf(spec: ApplicationSpec): { id: string; folders: string[] }[] {
   const named = (path: string | undefined): path is string => !!path && path !== '/';
-  return spec.services.map((service) => ({ id: service.id, folders: [...new Set([service.root, ...(service.reads ?? [])].filter(named))] }));
+  return spec.services.filter((service) => service.type !== 'database').map((service) => ({ id: service.id, folders: [...new Set([service.root, ...(service.reads ?? [])].filter(named))] }));
 }
 
 /** A service as the preview chooses among them. */

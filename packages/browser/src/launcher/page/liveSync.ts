@@ -25,6 +25,8 @@ export interface LiveSyncHandlers {
   skipped(path: string): void;
   /** The stream stopped, or the server reported a watch failure. */
   error(message: string): void;
+  /** The server cannot be reached any more (the stream does not reconnect). */
+  lost?(): void;
 }
 
 /** A project-relative path as a runtime path (`src/a.ts` → `/src/a.ts`); null for anything that is not a plain relative path. */
@@ -104,7 +106,7 @@ export function followLiveSync(client: LaunchClient, handlers: LiveSyncHandlers)
   };
   // A stream that fails or ends releases the read too (its `error` has reported why): the launch goes on without live sync.
   // `.then(ok, failed)` leaves no rejection unhandled: a rejected stream is reported, and the read is released.
-  void client.followChanges({ change, error: handlers.error, connected: markConnected }, abort.signal).then(markConnected, (error: unknown) => {
+  void client.followChanges({ change, error: handlers.error, connected: markConnected, ...(handlers.lost ? { lost: handlers.lost } : {}) }, abort.signal).then(markConnected, (error: unknown) => {
     handlers.error(error instanceof Error ? error.message : String(error));
     markConnected();
   });

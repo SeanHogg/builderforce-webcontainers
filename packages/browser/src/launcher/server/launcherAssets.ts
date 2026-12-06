@@ -17,15 +17,22 @@ import type { PreviewScript } from './previewHeaders.js';
 export interface LauncherAssets {
   relayHtml: string;
   scripts: Readonly<Record<PreviewScript, string>>;
-  /** The launcher page's files by name under `/launcher/` (`index.html`, `page.js`, `launcher.css`). */
-  page: Readonly<Record<string, string>>;
+  /** The launcher page's files by name under `/launcher/` (`index.html`, `page.js`, `launcher.css`, `brand-mark.png`): text as strings, binary files as their exact bytes. */
+  page: Readonly<Record<string, string | Buffer>>;
 }
 
-/** The page's files and their content types. */
-export const PAGE_FILES: Readonly<Record<string, string>> = {
-  'index.html': 'text/html; charset=utf-8',
-  'page.js': 'text/javascript; charset=utf-8',
-  'launcher.css': 'text/css; charset=utf-8',
+/** One page file: its content type, and whether it is read as bytes (a binary file) rather than utf8 text. */
+export interface PageFile {
+  type: string;
+  binary?: boolean;
+}
+
+/** The page's files and how each is read and served. */
+export const PAGE_FILES: Readonly<Record<string, PageFile>> = {
+  'index.html': { type: 'text/html; charset=utf-8' },
+  'page.js': { type: 'text/javascript; charset=utf-8' },
+  'launcher.css': { type: 'text/css; charset=utf-8' },
+  'brand-mark.png': { type: 'image/png', binary: true },
 };
 
 interface AssetsModule {
@@ -48,8 +55,11 @@ export function findDistDir(): string | undefined {
 export async function loadLauncherAssets(distDir: string | undefined = findDistDir()): Promise<LauncherAssets> {
   if (!distDir) throw new Error('The launcher needs the built package (dist/assets.js and dist/launcher/page.js): run `npm run build` in packages/browser.');
   const assets = (await import(pathToFileURL(join(distDir, 'assets.js')).href)) as AssetsModule;
-  const page: Record<string, string> = {};
-  for (const name of Object.keys(PAGE_FILES)) page[name] = await readFile(join(distDir, 'launcher', name), 'utf8');
+  const page: Record<string, string | Buffer> = {};
+  for (const [name, file] of Object.entries(PAGE_FILES)) {
+    const path = join(distDir, 'launcher', name);
+    page[name] = file.binary ? await readFile(path) : await readFile(path, 'utf8');
+  }
   return {
     relayHtml: assets.relayHtml,
     scripts: {

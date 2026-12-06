@@ -11,9 +11,10 @@ import { encodeFilesLine, type FilesLine } from '../../src/launcher/filesStream.
 import { DEFAULT_LAUNCHER_LABELS } from '../../src/launcher/labels.js';
 import { readFilesStream } from '../../src/launcher/page/filesClient.js';
 import { createLaunchClient } from '../../src/launcher/page/launchConfig.js';
-import type { FilesPlan, FilesProgress } from '../../src/launcher/page/launchProgress.js';
+import type { FilesPlan, FilesProgress, FilesScan } from '../../src/launcher/page/launchProgress.js';
 import type { LaunchInfo } from '../../src/launcher/protocol.js';
-import { planContextFor } from '../../src/launcher/server/filesPlanContext.js';
+import { filesRequestFor, planContextFor } from '../../src/launcher/server/filesPlanContext.js';
+import { expandLinkedRoots } from '../../src/launcher/server/linkedRoots.js';
 import { resolveExcludedDirectories } from '../../src/launcher/server/projectFiles.js';
 import { createProjectIgnore } from '../../src/launcher/server/projectIgnore.js';
 
@@ -158,5 +159,71 @@ describe('planContextFor: who reads each folder', () => {
     const context = await planContextFor(input(root, async () => Promise.reject(new Error('boom')), onWarning));
     expect(context.usedBy('api')).toEqual([]);
     expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('boom'));
+  });
+
+  it("regression: a database reads no project files: it is named for no folder, though it has no root of its own", async () => {
+    const root = project({ 'api/a.ts': 'a', 'other/o.ts': 'o' });
+    // A manifest declares a database as a resource; the plan turns it into a `database` service (with no root) that api uses.
+    const withDb = { version: 1, resources: { db: { type: 'postgres' } }, services: { api: { runtime: 'node', root: '/api', command: 'npm start', port: 8000, uses: ['db'] } } };
+    const context = await planContextFor(input(root, async () => info(withDb)));
+    expect(context.usedBy('api')).toEqual(['api']);
+    expect(context.usedBy('other')).toEqual([]);
+    expect(context.usedBy('')).toEqual(['api']);
+    expect(context.usedBy('anything')).not.toContain('db');
+  });
+
+  it('regression: the plan names the project as the user gave it, not its real path', async () => {
+    const root = project({});
+    const context = await planContextFor({ ...input(root, async () => info(null)), projectDir: 'C:/Users/me/shop' });
+    expect(context.root).toBe('C:/Users/me/shop');
+  });
+
+  it('regression: one files request expands each folder once, builds the read order and the readers from it, and asks for the launch once', async () => {
+    const root = project({ 'api/package.json': JSON.stringify({ dependencies: { lib: 'link:../packages/lib' } }), 'web/package.json': JSON.stringify({ dependencies: { lib: 'link:../packages/lib' } }), 'packages/lib/package.json': '{}' });
+    const both = {
+      version: 1,
+      services: { api: { runtime: 'node', root: '/api', command: 'npm start', port: 8000 }, web: { runtime: 'node', root: '/web', command: 'npm run dev', port: 3000 } },
+    };
+    const launchInfo = vi.fn(async () => info(both));
+    const { roots, plan } = await filesRequestFor(input(root, launchInfo), ['api', 'web']);
+    expect(roots).toEqual(await expandLinkedRoots(root, ['api', 'web'], { excluded: resolveExcludedDirectories(), ignore: createProjectIgnore(root) }));
+    expect(roots).toEqual(['api', 'packages/lib', 'web']);
+    expect(launchInfo).toHaveBeenCalledTimes(1);
+    expect(plan.usedBy('packages')).toEqual(['api', 'web']);
+  });
+
+  it('regression: a linked package that cannot be followed is reported through onWarning, not dropped', async () => {
+    const root = project({ 'api/a.ts': 'a' });
+    mkdirSync(join(root, 'api', 'package.json')); // a directory where the manifest should be
+    const onWarning = vi.fn();
+    await filesRequestFor(input(root, async () => info(null), onWarning), ['api']);
+    expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('package.json'));
+  });
+});
+
+describe('scan lines on the page', () => {
+  const scan = (files: number): FilesLine => ({ kind: 'scan', files, bytes: files * 10, folder: 'api' });
+
+  it('regression: readFilesStream hands scan lines to onScan, in order, and the snapshot is the one without them', async () => {
+    const wire = [scan(1), scan(5), planLine(1), fileLine(0), endLine].map(encodeFilesLine).join('');
+    const scans: FilesScan[] = [];
+    const snapshot = await readFilesStream(streamed([wire.slice(0, 20), wire.slice(20)]), { onScan: (s) => scans.push(s) });
+    expect(scans).toEqual([{ files: 1, bytes: 10, folder: 'api' }, { files: 5, bytes: 50, folder: 'api' }]);
+    expect(snapshot).toEqual({ files: { 'f0.txt': 'x' }, binary: {}, skipped: ['s.txt'], capped: 2 });
+  });
+
+  it('regression: a stream with only scan lines before the end is still cut short, not an empty project', async () => {
+    await expect(readFilesStream(streamed([[scan(1), scan(2)].map(encodeFilesLine).join('')]))).rejects.toThrow(/before its last line/);
+  });
+
+  it('regression: a file line before the plan is refused by the page', async () => {
+    await expect(readFilesStream(streamed([[fileLine(0), planLine(1), endLine].map(encodeFilesLine).join('')]))).rejects.toThrow(/before its plan/);
+  });
+
+  it('LaunchClient.files passes onScan after onPlan', async () => {
+    const wire = [scan(2), planLine(1), fileLine(0), endLine].map(encodeFilesLine).join('');
+    const scans: FilesScan[] = [];
+    await createLaunchClient('tok-tok-tok-tok-tok', async () => streamed([wire])).files([], {}, undefined, undefined, (s) => scans.push(s));
+    expect(scans).toEqual([{ files: 2, bytes: 20, folder: 'api' }]);
   });
 });

@@ -1,13 +1,15 @@
 /**
- * The services list: one card per service (`serviceCard.ts`), filtered to the running
- * ones or all (`serviceFilter.ts`; the choice lasts for the page session), with a note
- * counting what the filter hides. A previewable card switches the preview.
+ * The services list: one card per service (`serviceCard.ts`), ordered tasks, databases, then long-running
+ * services (`serviceOrder.ts`), filtered to the running ones or all (`serviceFilter.ts`; the choice lasts for
+ * the page session), with a note counting what the filter hides, and a "Hide finished" toggle for completed
+ * tasks (never stored). A previewable card switches the preview.
  */
 import type { ServiceSnapshot } from '../../../app/types.js';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { isPreviewable } from '../previewTarget.js';
 import { filterServices, readServiceFilter, writeServiceFilter, type ServiceFilter } from '../serviceFilter.js';
 import type { PlannedService } from '../launchProgress.js';
+import { isFinishedTask, orderServices } from '../serviceOrder.js';
 import { el, replaceChildren } from './dom.js';
 import { createPlannedServiceItem } from './plannedServiceItem.js';
 import { createServiceCard } from './serviceCard.js';
@@ -40,6 +42,13 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   };
   const runningButton = filterButton('running');
   const allButton = filterButton('all');
+  // "Hide finished": off at every launch, nothing stored (a view toggle for this page only).
+  let hideFinished = false;
+  const hideButton = el('button', { className: 'bf-button bf-button-quiet bf-segment', attrs: { type: 'button', 'data-focus': 'filter:hide-finished' } });
+  hideButton.addEventListener('click', () => {
+    hideFinished = !hideFinished;
+    draw();
+  });
   const list = el('ul', { className: 'bf-services' });
   const hiddenText = el('span');
   const showAll = el('button', { className: 'bf-button bf-button-quiet', attrs: { type: 'button', 'data-focus': 'filter:show-all' }, text: labels.servicesShowAll });
@@ -48,7 +57,7 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   const root = el('section', { className: 'bf-panel', attrs: { 'aria-label': labels.services } }, [
     el('div', { className: 'bf-panel-head' }, [
       el('h2', { text: labels.services }),
-      el('div', { className: 'bf-segmented', attrs: { role: 'group', 'aria-label': labels.servicesFilter } }, [runningButton, allButton]),
+      el('div', { className: 'bf-segmented', attrs: { role: 'group', 'aria-label': labels.servicesFilter } }, [runningButton, allButton, hideButton]),
     ]),
     list,
     hiddenNote,
@@ -82,7 +91,12 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
     runningButton.setAttribute('aria-pressed', String(filter === 'running'));
     allButton.setAttribute('aria-pressed', String(filter === 'all'));
 
-    const { shown: visible, hidden } = filterServices(shown, filter);
+    const oneShotIds = new Set(planned.filter((entry) => entry.oneShot).map((entry) => entry.id));
+    const finished = shown.filter((service) => isFinishedTask(service, oneShotIds));
+    hideButton.textContent = formatLabel(labels.hideFinished, { count: finished.length });
+    hideButton.setAttribute('aria-pressed', String(hideFinished));
+    hideButton.hidden = finished.length === 0 && !hideFinished;
+    const { shown: visible, hidden } = filterServices(hideFinished ? shown.filter((service) => !finished.includes(service)) : shown, filter);
     const card = (service: ServiceSnapshot) =>
       createServiceCard(service, {
         labels,
@@ -92,7 +106,12 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
         showLogs: () => actions.showLogs(service.id),
       });
     const empty = !started ? labels.notStarted : shown.length === 0 ? labels.noServices : labels.noRunningServices;
-    const items = [...visible.map(card), ...pending.map((entry) => createPlannedServiceItem(entry, labels, filesLoading))];
+    // The runtime's services and the ones still planned, in ONE order: tasks, databases, then long-running services.
+    const entries = [
+      ...visible.map((service) => ({ id: service.id, type: service.type, node: () => card(service) })),
+      ...pending.map((entry) => ({ id: entry.id, type: entry.type, node: () => createPlannedServiceItem(entry, labels, filesLoading) })),
+    ];
+    const items = orderServices(entries, oneShotIds, planned.map((entry) => entry.id)).map((entry) => entry.node());
     replaceChildren(list, items.length > 0 ? items : [el('li', { className: 'bf-empty', text: empty })]);
     hiddenText.textContent = formatLabel(labels.servicesHidden, { count: hidden.length });
     hiddenNote.hidden = hidden.length === 0;
