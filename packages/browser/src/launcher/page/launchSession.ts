@@ -1,29 +1,58 @@
 /**
- * A launch-session marker: has THIS tab already started THIS launch? A reload restarts the launch (the runtime lives in
- * the tab), and the page says so. It is the tab's own record of what it did, not a remembered preference: it is kept in
- * `sessionStorage` (gone with the tab), as a hash of the launch token (the token itself is never stored).
+ * Which launch is THIS tab running? The launch token arrives once, in the URL fragment, and leaves the address bar (and
+ * the history entry) as soon as it is read. A reload would then have nothing to start from, so the tab keeps the token
+ * in its own `sessionStorage`: same origin as the launcher, gone when the tab closes, never sent anywhere. That lets a
+ * reload restart the launch (the runtime lives in the tab) with a "page reloaded" note. It is the tab's own record of
+ * what it is running, not a remembered preference.
  */
-export const LAUNCH_MARKER_KEY = 'bfwc.launcher.launch';
+import { LAUNCH_TOKEN_PARAM } from '../protocol.js';
+import { isLaunchToken, readLaunchToken } from './launchConfig.js';
 
-type MarkerStorage = Pick<Storage, 'getItem' | 'setItem'>;
+export const LAUNCH_TOKEN_KEY = 'bfwc.launcher.token';
 
-function hashOf(token: string): string {
-  let hash = 5381;
-  for (let i = 0; i < token.length; i++) hash = ((hash * 33) ^ token.charCodeAt(i)) >>> 0;
-  return hash.toString(16);
+export type SessionStorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export interface ResumedLaunch {
+  token: string;
+  /** This tab already ran this launch: the page was reloaded, so the launch restarts. */
+  reloaded: boolean;
 }
 
-/** Record that this tab started the launch `token`; true when it had already (the page was reloaded). */
-export function markLaunchStarted(token: string, storage: () => MarkerStorage | undefined): boolean {
-  const marker = hashOf(token);
+/**
+ * The launch this tab runs: the token in `hash` (stored for the next reload), else, when the hash names no token at
+ * all, the one stored by an earlier load of this tab, else null. A malformed token in the hash is null, never a
+ * fallback. Blocked or throwing storage behaves as a first launch with no fallback.
+ */
+export function resumeLaunch(hash: string, storage: () => SessionStorageLike | undefined): ResumedLaunch | null {
+  const fromHash = readLaunchToken(hash);
+  const named = new URLSearchParams(hash.replace(/^#/, '')).has(LAUNCH_TOKEN_PARAM);
+  if (!fromHash && named) return null;
+  let target: SessionStorageLike | undefined;
+  let stored: string | null = null;
   try {
-    const target = storage();
-    if (!target) return false;
-    const reloaded = target.getItem(LAUNCH_MARKER_KEY) === marker;
-    target.setItem(LAUNCH_MARKER_KEY, marker);
-    return reloaded;
+    target = storage();
+    stored = target?.getItem(LAUNCH_TOKEN_KEY) ?? null;
   } catch {
-    // Storage blocked (private window, site data off): the note is a courtesy, so a launch it cannot recognise is treated as a first one.
-    return false;
+    // Storage blocked (private window, site data off): a launch it cannot recognise is a first one, with nothing to fall back on.
+    return fromHash ? { token: fromHash, reloaded: false } : null;
+  }
+  const reloaded = stored === fromHash;
+  if (fromHash) {
+    try {
+      target?.setItem(LAUNCH_TOKEN_KEY, fromHash);
+    } catch {
+      // Not stored, but what was read still says whether this is the same launch.
+    }
+    return { token: fromHash, reloaded };
+  }
+  return isLaunchToken(stored) ? { token: stored, reloaded: true } : null;
+}
+
+/** This tab's launch is over (the launcher refused its token): forget it, so a reload does not retry it. */
+export function forgetLaunch(storage: () => SessionStorageLike | undefined): void {
+  try {
+    storage()?.removeItem(LAUNCH_TOKEN_KEY);
+  } catch {
+    // Storage blocked: nothing was remembered.
   }
 }

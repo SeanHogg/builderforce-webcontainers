@@ -101,6 +101,113 @@ describe('serveFilesStream', () => {
     expect(res.writableEnded).toBe(true);
   });
 
+  /** A fake response whose write() returns false and completes its callback on setImmediate; it never emits 'drain'. */
+  type WriteCallback = (error?: Error | null) => void;
+  /** `deliver` decides when (and whether) the write callback runs; the default is asynchronously, with no error. */
+  function callbackOnlyResponse(deliver: (cb: WriteCallback) => void = (cb) => void setImmediate(() => cb())) {
+    return Object.assign(new EventEmitter(), {
+      destroyed: false,
+      writableEnded: false,
+      writeHead: vi.fn(),
+      written: [] as string[],
+      callbacksRun: 0,
+      ended: 0,
+      write(chunk: string, cb?: WriteCallback) {
+        this.written.push(chunk);
+        if (cb) {
+          deliver((error) => {
+            this.callbacksRun++;
+            cb(error);
+          });
+        }
+        return false;
+      },
+      end() {
+        this.ended++;
+        this.writableEnded = true;
+      },
+    });
+  }
+
+  const STALLED = Symbol('stalled');
+  /** Resolves with `work`'s result, or fails readably when it has not settled in a second (the old `drained` never did). */
+  async function finishes(work: Promise<void>): Promise<void> {
+    const result = await Promise.race([work, sleep(1000).then(() => STALLED)]);
+    expect(result, 'serveFilesStream stalled: a write that returned false never finished (the response never emitted drain)').not.toBe(STALLED);
+  }
+
+  async function* threeFiles(): AsyncGenerator<FilesLine> {
+    yield plan;
+    for (let i = 0; i < 3; i++) yield { kind: 'file', path: `f${i}`, content: 'x' };
+    yield end;
+  }
+  const getReq = { method: 'GET' } as IncomingMessage;
+
+  it('regression: a write that returns false finishes on its write callback when the response never emits drain', async () => {
+    const files: FilesLine[] = [0, 1, 2, 3].map((i) => ({ kind: 'file', path: `f${i}`, content: 'x' }));
+    async function* lines(): AsyncGenerator<FilesLine> {
+      yield plan;
+      yield* files;
+      yield end;
+    }
+    const res = callbackOnlyResponse();
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, lines()));
+    expect(res.written).toEqual([plan, ...files, end].map(encodeFilesLine));
+    expect(res.writableEnded).toBe(true);
+    expect(res.listenerCount('drain')).toBe(0);
+    expect(res.listenerCount('close')).toBe(1); // only the handler's own close watcher
+  });
+
+  it('regression: the next line is not pulled until the callback of the previous false-returning write has run', async () => {
+    let produced = 0;
+    async function* lines(): AsyncGenerator<FilesLine> {
+      yield plan;
+      for (let i = 0; i < 3; i++) {
+        produced++;
+        yield { kind: 'file', path: `f${i}`, content: 'x' };
+      }
+      yield end;
+    }
+    const callbacksAtPull: number[] = [];
+    const res = callbackOnlyResponse();
+    const originalWrite = res.write.bind(res);
+    res.write = (chunk: string, cb?: WriteCallback) => {
+      callbacksAtPull.push(res.callbacksRun); // every write starts only after all earlier callbacks ran
+      return originalWrite(chunk, cb);
+    };
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, lines()));
+    expect(produced).toBe(3);
+    expect(callbacksAtPull).toEqual(callbacksAtPull.map((_, index) => index));
+  });
+
+  it('regression: a write callback called synchronously inside write finishes the stream and leaves no drain or close listener behind', async () => {
+    const res = callbackOnlyResponse((cb) => cb());
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles()));
+    expect(res.written).toHaveLength(5);
+    expect(res.ended).toBe(1);
+    expect(res.listenerCount('drain')).toBe(0);
+    expect(res.listenerCount('close')).toBe(1); // only the handler's own close watcher
+  });
+
+  it('regression: a write callback called with an Error does not reject the stream, which still finishes', async () => {
+    const res = callbackOnlyResponse((cb) => void setImmediate(() => cb(new Error('socket write failed'))));
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles()));
+    expect(res.written).toHaveLength(5);
+    expect(res.ended).toBe(1);
+  });
+
+  it('regression: a response destroyed during a pending write settles the stream, writes nothing more and does not end', async () => {
+    const res = callbackOnlyResponse(() => undefined); // the callback never runs
+    const done = serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles());
+    await sleep(20); // the plan is written and the handler waits on it
+    expect(res.written).toHaveLength(1);
+    res.destroyed = true;
+    res.emit('close');
+    await finishes(done);
+    expect(res.written).toHaveLength(1);
+    expect(res.ended).toBe(0);
+  });
+
   it('regression: an error after the plan destroys the connection: the client sees no end line, and reading rejects', async () => {
     async function* lines(): AsyncGenerator<FilesLine> {
       yield plan;

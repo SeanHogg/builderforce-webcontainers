@@ -12,8 +12,8 @@ import { PROJECT_LIMITS, type LauncherReport, type LaunchInfo } from '../protoco
 import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
 import { isConnectionLost, showConnectionLost } from './connectionLoss.js';
-import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
-import { markLaunchStarted } from './launchSession.js';
+import { createLaunchClient, LaunchHttpError, type LaunchClient } from './launchConfig.js';
+import { forgetLaunch, resumeLaunch } from './launchSession.js';
 import { planLaunch, projectReadOf } from './launchPlan.js';
 import { plannedServicesOf } from './launchSteps.js';
 import { createLoadingController, type LoadingController } from './loadingController.js';
@@ -155,20 +155,28 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
 
 async function main(): Promise<void> {
   const container = document.getElementById('app') ?? document.body;
-  const token = readLaunchToken(location.hash);
+  // The hash's token, else the one this tab stored (a reload has no hash); kept in this tab's sessionStorage (launchSession.ts).
+  const storage = () => (typeof sessionStorage === 'undefined' ? undefined : sessionStorage);
+  const launch = resumeLaunch(location.hash, storage);
   // The token leaves the address bar (and the history entry) as soon as it is read.
   history.replaceState(null, '', location.pathname + location.search);
-  if (!token) {
+  if (!launch) {
     container.textContent = DEFAULT_LAUNCHER_LABELS.missingToken;
     return;
   }
-  const reloaded = markLaunchStarted(token, () => (typeof sessionStorage === 'undefined' ? undefined : sessionStorage));
+  const { token, reloaded } = launch;
   const client = createLaunchClient(token);
   // Labels come with the launch; until it answers, the defaults speak.
   let info: LaunchInfo;
   try {
     info = await client.launch();
   } catch (error) {
+    if (error instanceof LaunchHttpError && error.status === 403) {
+      // The launcher was restarted (its token is new): this tab's stored token is stale.
+      forgetLaunch(storage);
+      container.textContent = DEFAULT_LAUNCHER_LABELS.launchEnded;
+      return;
+    }
     container.textContent = isConnectionLost(error) ? DEFAULT_LAUNCHER_LABELS.connectionLost : formatLabel(DEFAULT_LAUNCHER_LABELS.startFailed, { message: messageOf(error) });
     return;
   }

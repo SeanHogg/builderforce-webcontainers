@@ -1,6 +1,7 @@
 /**
  * `GET /__bf/files`: write the files stream (filesStream.ts) as it is produced. Each line goes out as soon as its file was
- * read, and the next file is not read until the socket has taken the last line (backpressure), so a slow page never makes
+ * read, and the next file is not read until the socket has taken the last line (backpressure: a write that returned false is
+ * awaited by its own write callback, not the response's 'drain', which Node 26 swallows when the socket drains first), so a slow page never makes
  * the launcher hold the project in memory. A failure before the plan is a plain 500; one after it destroys the connection
  * (`launcher.ts` `handler`), and a stream with no `end` line is what the page reads as cut short.
  *
@@ -11,15 +12,25 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { encodeFilesLine, FILES_CONTENT_TYPE, type FilesLine } from '../filesStream.js';
 import { apiHeaders } from './previewHeaders.js';
 
-/** Resolves once `res` can take more writes, or is gone (already, or when it closes). */
-function drained(res: ServerResponse): Promise<void> {
+/**
+ * Writes `line`, and resolves once `res` can take more writes, or is gone (already, or when it closes). A write that
+ * returned false is awaited by its own completion callback (called once the chunk is flushed to the socket, with or without
+ * an error), raced against 'drain' and 'close': Node 26 swallows the response's 'drain' when the socket drains first, so
+ * 'drain' alone can never come.
+ */
+function writeLine(res: ServerResponse, line: string): Promise<void> {
   return new Promise((resolve) => {
     if (res.destroyed || res.writableEnded) return resolve();
+    let settled = false;
     const done = (): void => {
+      if (settled) return;
+      settled = true;
       res.off('drain', done);
       res.off('close', done);
       resolve();
     };
+    const full = !res.write(line, done);
+    if (!full || settled) return done();
     res.once('drain', done);
     res.once('close', done);
   });
@@ -52,7 +63,7 @@ export async function serveFilesStream(req: IncomingMessage, res: ServerResponse
       return;
     }
     while (step && !step.done && !res.destroyed) {
-      if (!res.write(encodeFilesLine(step.value))) await drained(res);
+      await writeLine(res, encodeFilesLine(step.value));
       if (res.destroyed) break;
       step = await next();
     }

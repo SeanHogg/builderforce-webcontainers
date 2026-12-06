@@ -5,6 +5,18 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.44
+
+- **The launcher no longer freezes while reading a large project.** On Node 26 the read stopped after about 8 MB
+  (166 files in the Builderforce project) and the page sat at 0% forever: Node drops the response's `drain` event
+  when the socket empties first. The launcher now waits for each write to finish instead, so every file arrives.
+- **Refreshing the launcher page restarts the launch.** A refresh used to show "This launch link has no token". The
+  page now keeps the launch token in that tab's session storage (same origin, gone when the tab closes, still kept
+  out of the address bar and history), restarts the launch and says the page was reloaded.
+- **A tab from a restarted launcher says so.** Refreshing a tab whose launcher was restarted on the same port now
+  shows "This launch has ended: the launcher was restarted. Open the new link bfwc-launch printed." instead of a
+  raw 403. A cut-off link no longer falls back to the previous launch.
+
 ## What's new in 2026.11.43
 
 - **The launcher shows what it is loading.**

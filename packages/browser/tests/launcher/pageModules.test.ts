@@ -8,7 +8,7 @@ import { VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, resolveLabels, DEFAULT_LAUNCHER_LABELS } from '../../src/launcher/labels.js';
 import { encodeFilesLine } from '../../src/launcher/filesStream.js';
 import { LAUNCH_TOKEN_HEADER } from '../../src/launcher/protocol.js';
-import { createLaunchClient, parseServerEvents, readLaunchToken } from '../../src/launcher/page/launchConfig.js';
+import { createLaunchClient, LaunchHttpError, parseServerEvents, readLaunchToken } from '../../src/launcher/page/launchConfig.js';
 import { applyChange, followLiveSync, runtimePathOf } from '../../src/launcher/page/liveSync.js';
 import { LogBuffer } from '../../src/launcher/page/logBuffer.js';
 import { probeOrigins, probeUrlsOf } from '../../src/launcher/page/originProbe.js';
@@ -55,6 +55,14 @@ describe('createLaunchClient', () => {
   it('reports a refused request with its status', async () => {
     const client = createLaunchClient('tok-tok-tok-tok-tok', async () => new Response('no', { status: 403 }));
     await expect(client.launch()).rejects.toThrow(/403/);
+  });
+
+  it('regression: a 403 from launch.json is a LaunchHttpError carrying the status (a restarted launcher)', async () => {
+    const client = createLaunchClient('tok-tok-tok-tok-tok', async () => new Response('no', { status: 403 }));
+    const error = await client.launch().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LaunchHttpError);
+    expect((error as LaunchHttpError).status).toBe(403);
+    expect((error as LaunchHttpError).message).toBe('/__bf/launch answered 403: no');
   });
 });
 

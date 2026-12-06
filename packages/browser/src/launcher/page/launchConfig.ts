@@ -10,10 +10,26 @@ import { readFilesStream } from './filesClient.js';
 import type { FilesPlan, FilesProgress, FilesScan } from './launchProgress.js';
 import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
+/** A launcher request the server answered with an error status (403: the token is not this launcher's). */
+export class LaunchHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'LaunchHttpError';
+  }
+}
+
+/** Whether `value` has the shape of a launch token. */
+export function isLaunchToken(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value);
+}
+
 /** The token in a launch URL's fragment (`#token=…`), or null. */
 export function readLaunchToken(hash: string): string | null {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get(LAUNCH_TOKEN_PARAM);
-  return token && /^[A-Za-z0-9_-]{16,128}$/.test(token) ? token : null;
+  return isLaunchToken(token) ? token : null;
 }
 
 export type FetchLike = (input: string, init?: { headers?: Record<string, string>; signal?: AbortSignal; method?: string; body?: string }) => Promise<Response>;
@@ -78,7 +94,7 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
   const headers = { [LAUNCH_TOKEN_HEADER]: token };
   async function getJson<T>(path: string): Promise<T> {
     const response = await fetchImpl(path, { headers });
-    if (!response.ok) throw new Error(`${path} answered ${response.status}: ${await response.text()}`);
+    if (!response.ok) throw new LaunchHttpError(`${path} answered ${response.status}: ${await response.text()}`, response.status);
     return (await response.json()) as T;
   }
   return {

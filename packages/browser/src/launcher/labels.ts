@@ -88,6 +88,8 @@ export interface LauncherLabels {
   projectCapped: string;
   liveSyncStopped: string;
   missingToken: string;
+  /** The launcher answered 403: it was restarted, so this tab's stored token is stale. */
+  launchEnded: string;
   insecureLauncher: string;
   originsUnreachable: string;
   /** The loading panel's heading. `{name}` is the project. */
@@ -259,6 +261,7 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   projectCapped: '{count} more files not loaded: the project is over the launcher limit of {maxFiles} files or {maxMegabytes} MB. Launch the app folder itself rather than a parent folder.',
   liveSyncStopped: 'Live sync stopped: {message}',
   missingToken: 'This launch link has no token. Open the exact link the launcher printed.',
+  launchEnded: 'This launch has ended: the launcher was restarted. Open the new link bfwc-launch printed.',
   insecureLauncher: 'This launcher serves plain http, and the runtime runs applications only on https preview origins. Start the launcher with https (the default).',
   originsUnreachable:
     'The preview origin {origin} could not be reached ({detail}). Trust the launcher’s local CA (bfwc-launch --trust prints the step) and use Chromium or Firefox: Safari may not resolve *.localhost names.',
@@ -320,7 +323,7 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   launchLogScan: 'scanning: {files} files found · now {folder}',
   launchLogEnded: 'launch ended: {outcome}',
   launchLogPageServed: 'a page is served',
-  connectionLost: 'Lost the connection to the launcher. Is bfwc-launch still running? Reload once it is.',
+  connectionLost: 'Lost the connection to the launcher. Is bfwc-launch still running? If it was restarted, open its new link once it is running.',
   pageReloaded: 'Page reloaded: restarting the launch. Builds and the database are reused.',
   hideFinished: 'Hide finished ({count})',
   typeApplication: 'application',

@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 /**
- * A page reload restarts the launch (and says so); losing the launcher server shows ONE clear error state in the
- * header, the issues panel and the loading panel.
+ * Losing the launcher server shows ONE clear error state in the header, the issues panel and the loading panel.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LAUNCHER_LABELS as labels } from '../../src/launcher/labels.js';
 import { isConnectionLost, showConnectionLost } from '../../src/launcher/page/connectionLoss.js';
 import { createLaunchClient, type ChangeHandlers } from '../../src/launcher/page/launchConfig.js';
-import { LAUNCH_MARKER_KEY, markLaunchStarted } from '../../src/launcher/page/launchSession.js';
 import { createLauncherView } from '../../src/launcher/page/view/launcherView.js';
 
 const TOKEN = 'abcdefghijklmnopqrstuvwxyz012345';
@@ -15,34 +13,6 @@ const TOKEN = 'abcdefghijklmnopqrstuvwxyz012345';
 afterEach(() => {
   sessionStorage.clear();
   document.body.replaceChildren();
-});
-
-describe('markLaunchStarted', () => {
-  it('regression: the first load of a launch is not a reload; the second load in the same tab is', () => {
-    const store = () => sessionStorage;
-    expect(markLaunchStarted(TOKEN, store)).toBe(false);
-    expect(markLaunchStarted(TOKEN, store)).toBe(true);
-  });
-  it('a different launch token in the same tab is a first load', () => {
-    const store = () => sessionStorage;
-    markLaunchStarted(TOKEN, store);
-    expect(markLaunchStarted(`${TOKEN}-other`, store)).toBe(false);
-  });
-  it('stores a hash, never the token', () => {
-    markLaunchStarted(TOKEN, () => sessionStorage);
-    expect(sessionStorage.getItem(LAUNCH_MARKER_KEY)).not.toContain(TOKEN);
-  });
-  it('a blocked or missing storage means no note, and no failure', () => {
-    expect(markLaunchStarted(TOKEN, () => undefined)).toBe(false);
-    expect(
-      markLaunchStarted(TOKEN, () => ({
-        getItem: () => {
-          throw new Error('blocked');
-        },
-        setItem: () => undefined,
-      })),
-    ).toBe(false);
-  });
 });
 
 describe('connection loss', () => {
@@ -60,7 +30,7 @@ describe('connection loss', () => {
     expect(status.textContent).toBe(labels.connectionLost);
     expect(status.dataset.tone).toBe('error');
     expect(document.body.textContent).toContain(labels.connectionLost);
-    expect(labels.connectionLost).toBe('Lost the connection to the launcher. Is bfwc-launch still running? Reload once it is.');
+    expect(labels.connectionLost).toBe('Lost the connection to the launcher. Is bfwc-launch still running? If it was restarted, open its new link once it is running.');
   });
 
   function handlers() {
