@@ -137,6 +137,18 @@ export interface LauncherLabels {
   folderRoot: string;
   /** Folder row count. `{done}`, `{total}`. */
   folderCount: string;
+  /** After the files step: the one line left of the read. `{files}`, `{mb}`. */
+  filesReadSummary: string;
+  /** The services table the centre shows after the files step: its name and column heads. */
+  serviceStepTable: string;
+  serviceColumn: string;
+  stateColumn: string;
+  timeColumn: string;
+  outputColumn: string;
+  /** A one-shot service that exited 0 (every other state uses the plain `state*` labels). */
+  serviceFinished: string;
+  /** Restart count beside the state. `{count}`. */
+  serviceRestarted: string;
   /** `{path}`: the file being read. */
   nowReading: string;
   /** `{names}` (the first few, comma separated). */
@@ -312,6 +324,14 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   filesColumn: 'Files',
   folderRoot: '(project root)',
   folderCount: '{done} / {total}',
+  filesReadSummary: '{files} files · {mb} MB read',
+  serviceStepTable: 'Services in this step',
+  serviceColumn: 'Service',
+  stateColumn: 'State',
+  timeColumn: 'Time',
+  outputColumn: 'Latest output',
+  serviceFinished: 'finished',
+  serviceRestarted: 'restarted {count}×',
   nowReading: 'Now',
   notRead: 'Not read: {names}',
   notReadMore: 'Not read: {names} and {count} more',

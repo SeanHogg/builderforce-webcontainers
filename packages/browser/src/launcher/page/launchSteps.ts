@@ -43,7 +43,7 @@ export interface LaunchStepsInput {
 /** The state the runtime gives a service while it builds (`preparing`: its install and bundle, before it starts). */
 const BUILDING: ReadonlySet<ServiceState> = new Set(['preparing']);
 /** States of a service that is on its way up or up. */
-const UNDER_WAY: ReadonlySet<ServiceState> = new Set(['preparing', 'starting', 'ready', 'running']);
+export const UNDER_WAY: ReadonlySet<ServiceState> = new Set(['preparing', 'starting', 'ready', 'running']);
 /** States of a service the runtime has not got to yet. */
 const NOT_REACHED: ReadonlySet<ServiceState> = new Set(['discovered', 'preparing']);
 

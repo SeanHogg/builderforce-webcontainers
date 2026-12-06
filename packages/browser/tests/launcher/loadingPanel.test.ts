@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LAUNCHER_LABELS as labels, formatLabel } from '../../src/launcher/labels.js';
 import type { FilesPlan, FilesProgress, LaunchStep } from '../../src/launcher/page/launchProgress.js';
 import { clockOf, filesPercent, headlineStepOf, loadingStatusOf, megabytesOf, minutesLeft } from '../../src/launcher/page/loadingMath.js';
-import { createLoadingPanel, NOT_READ_NAMES_SHOWN } from '../../src/launcher/page/view/loadingPanel.js';
+import { NOT_READ_NAMES_SHOWN } from '../../src/launcher/page/view/filesSection.js';
+import { createLoadingPanel } from '../../src/launcher/page/view/loadingPanel.js';
 
 const MB = 1024 * 1024;
 const plan: FilesPlan = {

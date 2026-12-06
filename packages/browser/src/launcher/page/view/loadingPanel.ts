@@ -1,17 +1,20 @@
 /**
- * The loading panel: what the Preview area shows while no service serves a page. The step
- * strip, the headline step with its time-left estimate, a progress bar, the facts line, the
- * files-by-folder table, the file being read, what is not read, and the first-launch note.
+ * The loading panel: what the Preview area shows while no service serves a page. The step strip, the headline
+ * step with its time-left estimate, a progress bar, the first-launch note, and, in the centre, the section of
+ * the step it is on: the files being read (`filesSection.ts`), or after that the step's services
+ * (`serviceStepSection.ts`) under one summary line of the read.
  *
- * Presentational: it renders from {@link LoadingPanelProps} and nothing else. `update(props)`
- * changes text, widths and classes in place; the folder table and the step strip are rebuilt
- * only when the plan or the step list changes, never per progress tick.
+ * Presentational: it renders from {@link LoadingPanelProps} and nothing else. `update(props)` changes text,
+ * widths and classes in place; the step strip is rebuilt only when the step list changes.
  */
 import { formatLabel, type LauncherLabels } from '../../labels.js';
-import type { FilesPlan, FilesProgress, LaunchStep, PlannedFolder } from '../launchProgress.js';
+import type { FilesPlan, FilesProgress, LaunchStep } from '../launchProgress.js';
 import { outcomeText } from '../launchLog.js';
-import { clockOf, filesPercent, folderCountsOf, formatCount, headlineStepOf, megabytesOf, minutesLeft, stepHeadline, stepName, type LoadingOutcome } from '../loadingMath.js';
-import { el, replaceChildren, type Child } from './dom.js';
+import { clockOf, filesPercent, formatCount, headlineStepOf, megabytesOf, minutesLeft, stepHeadline, stepName, type LoadingOutcome } from '../loadingMath.js';
+import { stepPercent, type ServiceStepRow } from '../serviceStepRows.js';
+import { createFilesSection } from './filesSection.js';
+import { createServiceStepSection } from './serviceStepSection.js';
+import { el, replaceChildren } from './dom.js';
 
 export interface LoadingPanelProps {
   /** The project's name. */
@@ -28,33 +31,13 @@ export interface LoadingPanelProps {
   outcome?: LoadingOutcome;
   /** An info line under the heading (the launch restarted by a page reload). */
   notice?: string;
+  /** The services of the headline step, once it is not the files step. */
+  serviceRows?: readonly ServiceStepRow[];
 }
 
-/** How many skipped names the "Not read" line spells out before "and N more". */
-export const NOT_READ_NAMES_SHOWN = 4;
-
-/** A fact line built once from a label: each `{name}` is a bold element (in `bolds`), the rest plain text. */
-function factOf(template: string): { node: HTMLElement; bolds: Record<string, HTMLElement> } {
-  const bolds: Record<string, HTMLElement> = {};
-  const children: Child[] = template.split(/(\{\w+\})/).map((part) => {
-    const name = /^\{(\w+)\}$/.exec(part)?.[1];
-    if (name === undefined) return part || null;
-    return (bolds[name] = el('b'));
-  });
-  return { node: el('span', {}, children), bolds };
-}
-
-const number = formatCount;
 const setText = (node: HTMLElement | undefined, text: string) => {
   if (node && node.textContent !== text) node.textContent = text;
 };
-
-interface FolderRow {
-  count: HTMLElement;
-  bar: HTMLElement;
-  row: HTMLElement;
-  total: number;
-}
 
 export function createLoadingPanel(labels: LauncherLabels) {
   const heading = el('h2', { attrs: { id: 'bf-loading-title' } });
@@ -64,27 +47,9 @@ export function createLoadingPanel(labels: LauncherLabels) {
   const left = el('span', { className: 'bf-muted' });
   const fill = el('span');
   const bar = el('div', { className: 'bf-bar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-label': labels.filesRead } }, [fill]);
-  const factFiles = factOf(labels.factFiles);
-  const factMb = factOf(labels.factMegabytes);
-  const factFrom = factOf(labels.factFrom);
-  const facts = el('div', { className: 'bf-facts', attrs: { hidden: '' } }, [factFiles.node, factMb.node, factFrom.node]);
-  const folderBody = el('tbody');
-  const folders = el('table', { className: 'bf-folders', attrs: { 'aria-label': labels.foldersTable, hidden: '' } }, [
-    el('thead', {}, [
-      el('tr', {}, [
-        el('th', { text: labels.folderColumn }),
-        el('th', { className: 'bf-folder-used', text: labels.usedByColumn }),
-        el('th', { className: 'bf-folder-n', text: labels.filesColumn }),
-        el('th', {}, [el('span', { className: 'bf-offscreen', text: labels.progressColumn })]),
-      ]),
-    ]),
-    folderBody,
-  ]);
-  const nowPath = el('span', { className: 'bf-mono bf-now-path' });
-  const now = el('div', { className: 'bf-now', attrs: { hidden: '' } }, [el('span', { className: 'bf-muted', text: labels.nowReading }), nowPath]);
-  const notReadSummary = el('summary');
-  const notReadList = el('span', { className: 'bf-mono' });
-  const notRead = el('details', { className: 'bf-skip', attrs: { hidden: '' } }, [notReadSummary, el('p', { className: 'bf-note', text: labels.notReadWhy }), notReadList]);
+  const files = createFilesSection(labels);
+  const services = createServiceStepSection(labels);
+  const summary = el('div', { className: 'bf-files-summary', attrs: { hidden: '' } });
   const note = el('p', { className: 'bf-note bf-first-launch' }, [el('span', { attrs: { 'aria-hidden': 'true' }, text: 'ⓘ' }), el('span', { text: labels.firstLaunchNote })]);
   const notice = el('p', { className: 'bf-note bf-reloaded' });
   const root = el('section', { className: 'bf-loading', attrs: { 'aria-labelledby': 'bf-loading-title' } }, [
@@ -93,16 +58,13 @@ export function createLoadingPanel(labels: LauncherLabels) {
     strip,
     el('div', { className: 'bf-big' }, [headline, left]),
     bar,
-    facts,
-    folders,
-    now,
-    notRead,
+    summary,
+    files.root,
+    services.root,
     note,
   ]);
 
   let stepKey = '';
-  let drawnPlan: FilesPlan | undefined;
-  let rows = new Map<string, FolderRow>();
 
   function drawSteps(steps: readonly LaunchStep[]): void {
     const key = steps.map((step) => step.id).join();
@@ -120,76 +82,40 @@ export function createLoadingPanel(labels: LauncherLabels) {
     });
   }
 
-  function folderRow(folder: PlannedFolder): FolderRow {
-    const count = el('td', { className: 'bf-folder-n', text: formatLabel(labels.folderCount, { done: '0', total: number(folder.files) }) });
-    const fillBar = el('span');
-    const row = el('tr', {}, [
-      el('td', { className: 'bf-mono bf-folder-path', text: folder.path === '' ? labels.folderRoot : `${folder.path}/` }),
-      el('td', { className: 'bf-folder-used', text: folder.usedBy.join(', ') }),
-      count,
-      el('td', { className: 'bf-folder-bar' }, [el('div', { className: 'bf-bar bf-bar-thin' }, [fillBar])]),
-    ]);
-    return { count, bar: fillBar, row, total: folder.files };
-  }
-
-  function drawPlan(plan: FilesPlan | undefined): void {
-    if (plan === drawnPlan) return;
-    drawnPlan = plan;
-    rows = new Map((plan?.folders ?? []).map((folder) => [folder.path, folderRow(folder)]));
-    replaceChildren(folderBody, [...rows.values()].map((entry) => entry.row));
-    folders.hidden = rows.size === 0;
-    const skipped = plan?.skipped ?? [];
-    notRead.hidden = skipped.length === 0;
-    if (skipped.length > 0) {
-      const names = skipped.slice(0, NOT_READ_NAMES_SHOWN).join(', ');
-      const more = skipped.length - NOT_READ_NAMES_SHOWN;
-      notReadSummary.textContent = more > 0 ? formatLabel(labels.notReadMore, { names, count: more }) : formatLabel(labels.notRead, { names });
-      notReadList.textContent = skipped.join(' · ');
-    }
-  }
-
-  /** Per-folder counts follow the stream's order (`folderCountsOf`): earlier folders complete, the named one partial, later ones none. */
-  function countFolders(plan: FilesPlan | undefined, progress: FilesProgress | undefined, filesDone: boolean): void {
-    const counts = folderCountsOf(plan?.folders ?? [], progress, filesDone);
-    let index = 0;
-    for (const entry of rows.values()) {
-      const done = counts[index++] ?? 0;
-      entry.count.textContent = formatLabel(labels.folderCount, { done: number(done), total: number(entry.total) });
-      entry.bar.style.width = `${entry.total > 0 ? Math.round((done / entry.total) * 100) : 100}%`;
-      entry.row.className = entry.total > 0 && done >= entry.total ? 'bf-folder-done' : '';
-    }
+  /** The one line left of the read once the files step is over. */
+  function drawSummary(plan: FilesPlan | undefined, progress: FilesProgress | undefined, filesDone: boolean): void {
+    summary.hidden = !plan;
+    if (!plan) return;
+    const read = filesDone ? { files: Math.max(progress?.files ?? 0, plan.totalFiles), bytes: Math.max(progress?.bytes ?? 0, plan.totalBytes) } : { files: progress?.files ?? 0, bytes: progress?.bytes ?? 0 };
+    setText(summary, formatLabel(labels.filesReadSummary, { files: formatCount(read.files), mb: megabytesOf(read.bytes) }));
   }
 
   return {
     root,
     update(props: LoadingPanelProps): void {
       const { plan, progress, steps } = props;
+      const rows = props.serviceRows ?? [];
       heading.textContent = props.outcome ? outcomeText(labels, props.outcome) : formatLabel(labels.loadingTitle, { name: props.title });
       setText(notice, props.notice ?? '');
       note.hidden = props.outcome !== undefined;
       clock.textContent = formatLabel(labels.elapsed, { time: clockOf(props.elapsedMs) });
       drawSteps(steps);
-      drawPlan(plan);
-      countFolders(plan, progress, props.filesDone === true);
 
       const current = headlineStepOf(steps);
+      const onFiles = current === undefined || current.id === 'files';
+      files.root.hidden = !onFiles;
+      if (onFiles) files.update({ ...(plan ? { plan } : {}), ...(progress ? { progress } : {}), filesDone: props.filesDone === true });
+      services.update(onFiles ? [] : rows);
+      if (onFiles) summary.hidden = true;
+      else drawSummary(plan, progress, props.filesDone === true);
+
       headline.textContent = current ? stepHeadline(labels, current.id) : '';
-      const pct = filesPercent(plan, progress);
+      const pct = onFiles || !current ? filesPercent(plan, progress) : stepPercent(current.id, rows);
       const minutes = plan && progress ? minutesLeft({ elapsedMs: props.elapsedMs, doneBytes: progress.bytes, totalBytes: plan.totalBytes }) : undefined;
-      left.textContent = current?.id === 'files' && minutes !== undefined ? formatLabel(labels.timeLeft, { minutes }) : '';
+      left.textContent = onFiles && minutes !== undefined ? formatLabel(labels.timeLeft, { minutes }) : '';
+      bar.setAttribute('aria-label', onFiles || !current ? labels.filesRead : stepName(labels, current.id));
       bar.setAttribute('aria-valuenow', String(pct));
       fill.style.width = `${pct}%`;
-
-      facts.hidden = !plan;
-      if (plan) {
-        setText(factFiles.bolds.done, number(progress?.files ?? 0));
-        setText(factFiles.bolds.total, number(plan.totalFiles));
-        setText(factMb.bolds.done, megabytesOf(progress?.bytes ?? 0));
-        setText(factMb.bolds.total, megabytesOf(plan.totalBytes));
-        setText(factFrom.bolds.root, plan.root);
-      }
-      now.hidden = !progress;
-      if (progress && nowPath.textContent !== progress.path) nowPath.textContent = progress.path;
     },
   };
 }

@@ -37,7 +37,7 @@ async function releasingOnFailure<T>(sync: LiveSync, step: Promise<T>): Promise<
   }
 }
 
-async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel, reporter: LogReporter): Promise<void> {
+async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel, reporter: LogReporter, onEntry?: (entry: ServiceLogEntry) => void): Promise<void> {
   const reader = stream.getReader();
   for (;;) {
     const { value, done } = await reader.read();
@@ -47,6 +47,7 @@ async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel,
     }
     logs.append(value);
     reporter.push(value);
+    onEntry?.(value);
   }
 }
 
@@ -128,7 +129,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   // The launcher writes these to the diagnostics folder and hands them to the host's onLog.
   const report = (entry: LauncherReport) => void client.report(entry).catch(() => undefined);
   const reporter = createLogReporter(client.report);
-  void pumpLogs(application.logs(), view.logs, reporter).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
+  void pumpLogs(application.logs(), view.logs, reporter, (entry) => hold.loading?.serviceOutput(entry)).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
   disposal.current = () => void application.dispose().finally(() => runtime.dispose());
 

@@ -209,6 +209,18 @@ h2 { font-size: 1rem; }
 .bf-folders td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--bf-border); vertical-align: middle; overflow-wrap: anywhere; }
 .bf-folders .bf-folder-n { text-align: end; white-space: nowrap; width: 7.5em; }
 .bf-folders .bf-folder-bar { width: 28%; }
+.bf-files-summary { font-size: 0.85rem; color: var(--bf-muted); }
+.bf-files { display: flex; flex-direction: column; gap: inherit; }
+.bf-files[hidden] { display: none; }
+.bf-step-services { width: 100%; border-collapse: collapse; font-size: 0.85rem; table-layout: fixed; }
+.bf-step-services th { text-align: start; font-weight: 600; color: var(--bf-muted); padding: 6px 8px 6px 0; border-bottom: 1px solid var(--bf-border); }
+.bf-step-services td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--bf-border); vertical-align: middle; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bf-step-services .bf-step-time { width: 4.5em; white-space: nowrap; }
+.bf-step-services .bf-step-output { width: 45%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--bf-muted); }
+.bf-step-services tr[data-outcome='ok'] td:nth-child(2) { color: var(--bf-ok); }
+.bf-step-services tr[data-outcome='failed'] td:nth-child(2) { color: var(--bf-error); }
+.bf-step-services tr[data-outcome='active'] td:nth-child(2) { color: var(--bf-accent); }
+.bf-step-services tr[data-outcome='waiting'] td:nth-child(2) { color: var(--bf-muted); }
 .bf-now { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px dashed var(--bf-border); border-radius: var(--bf-radius); overflow: hidden; }
 .bf-now-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bf-skip { font-size: 0.85rem; color: var(--bf-muted); overflow-wrap: anywhere; }
@@ -218,6 +230,8 @@ h2 { font-size: 1rem; }
 .bf-shown { color: var(--bf-accent); font-weight: 600; }
 @media (max-width: 560px) {
   .bf-steps { grid-template-columns: 1fr; }
+  /* The services table keeps service, state and time; the output column goes. */
+  .bf-step-services .bf-step-output { display: none; }
   /* A folder row becomes a small card: name and count on one line, "Used by" wrapped under the name, the bar beneath. */
   .bf-folders, .bf-folders tbody { display: block; }
   .bf-folders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

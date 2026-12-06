@@ -5,6 +5,14 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.48
+
+- **The loading panel follows the launch.** While files are read it shows the folders as before; once the read is
+  done it collapses to one summary line and shows the services of the current step instead: installs and migrations
+  during "Install and prepare", the long-running services while they build and start. Each row says its state
+  (finished, failed, starting, running, restarted N×), how long it has taken (frozen when it settles, counted afresh
+  after a restart) and its latest output line. The progress bar follows the step.
+
 ## What's new in 2026.11.47
 
 - **The launcher says which version is running.** The page header shows a `WebContainers <version>` chip, and

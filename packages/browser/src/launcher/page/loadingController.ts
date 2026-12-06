@@ -9,8 +9,9 @@ import type { ServiceSnapshot } from '../../app/types.js';
 import type { LauncherLabels } from '../labels.js';
 import { launchStepsOf, type StepService } from './launchSteps.js';
 import { createLaunchLog, LAUNCH_LOG_ID, type ScanReport, type ServiceReport } from './launchLog.js';
-import type { FilesPlan, FilesProgress, PlannedService } from './launchProgress.js';
-import { filesPercent, loadingStatusOf, type LoadingOutcome } from './loadingMath.js';
+import type { FilesPlan, FilesProgress, LaunchStepId, PlannedService } from './launchProgress.js';
+import { filesPercent, headlineStepOf, loadingStatusOf, type LoadingOutcome } from './loadingMath.js';
+import { createServiceProgressTracker } from './serviceProgressTracker.js';
 import { createLoadingPanel } from './view/loadingPanel.js';
 import type { LauncherView } from './view/launcherView.js';
 
@@ -55,6 +56,9 @@ export function createLoadingController(options: LoadingControllerOptions) {
   let finished = false;
   let queued = false;
   let stoppedAt: number | undefined;
+  // The services table's times and output lines.
+  const tracker = createServiceProgressTracker({ now, planned });
+  let headlineId: LaunchStepId | undefined;
 
   const stepServices = (): StepService[] =>
     planned.map((entry) => ({ id: entry.id, oneShot: entry.oneShot, state: snapshots.find((snapshot) => snapshot.id === entry.id)?.state ?? 'discovered' }));
@@ -68,7 +72,11 @@ export function createLoadingController(options: LoadingControllerOptions) {
     if (finished) return;
     const steps = launchStepsOf({ ...(plan ? { plan } : {}), ...(progress ? { progress } : {}), filesDone, services: stepServices(), labels });
     log.steps(steps);
+    const headlineStep = headlineStepOf(steps);
+    headlineId = headlineStep?.id;
+    const serviceRows = headlineStep ? tracker.rowsFor(headlineStep.id, stoppedAt ?? now()) : [];
     panel.update({
+      serviceRows,
       title: options.title,
       elapsedMs: (stoppedAt ?? now()) - startedAt,
       steps,
@@ -124,9 +132,16 @@ export function createLoadingController(options: LoadingControllerOptions) {
     /** The runtime's services changed: the steps follow them; the panel goes away once the intended site is running. Service ready/finished lines keep being logged after that. */
     observe(list: readonly ServiceSnapshot[]): void {
       snapshots = list;
+      tracker.observe(list);
       // The log keeps recording each service's first ready / finished after the panel is gone.
       log.services(list.map((snapshot) => serviceReportOf(snapshot, planned)));
       request();
+    },
+    /** A service wrote output: its last non-empty line (ANSI stripped) shows in the step's services table. A no-op once the panel ended. */
+    serviceOutput(entry: { serviceId: string; text: string }): void {
+      if (finished) return;
+      // The line is always kept; a redraw is asked for only when the table on show lists that service.
+      if (tracker.output(entry) && headlineId !== undefined && tracker.lists(headlineId, entry.serviceId)) request();
     },
     /** The preview started framing a service (the view's one resolver decided, or the user picked one): the panel ends and its clock stops. Once. */
     pageShown(): void {
