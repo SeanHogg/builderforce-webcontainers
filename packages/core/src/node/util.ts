@@ -15,9 +15,9 @@ export function promisify(fn: (...args: any[]) => unknown): (...args: any[]) => 
   if (typeof custom === 'function') return custom;
   function promisified(this: unknown, ...args: unknown[]) {
     return new Promise((resolve, reject) => {
-      fn.call(this, ...args, (error: unknown, ...values: unknown[]) => {
+      fn.call(this, ...args, (error: unknown, value: unknown) => {
         if (error) reject(error);
-        else resolve(values.length > 1 ? values : values[0]);
+        else resolve(value);
       });
     });
   }

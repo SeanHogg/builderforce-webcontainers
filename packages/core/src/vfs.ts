@@ -2,6 +2,7 @@ import { normalizePath, join, dirname } from './paths.js';
 import { MountedBase, type MountStats } from './vfs/mountedBase.js';
 import type { PackReader } from './vfs/packReader.js';
 import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES, concatBytes, utf8Length } from './vfs/textBytes.js';
+import { GrowingBytes } from './vfs/growingBytes.js';
 
 export type FileContent = string | Uint8Array;
 
@@ -117,7 +118,7 @@ const decoder = new TextDecoder();
  * out of a snapshot, text is kept as UTF-8 bytes and read back as the string (vfs/textBytes.ts).
  */
 export class VirtualFileSystem {
-  private readonly files = new Map<string, SeedContent | EncodedText>();
+  private readonly files = new Map<string, SeedContent | EncodedText | GrowingBytes>();
   private readonly versions = new Map<string, number>();
   private readonly mtimes = new Map<string, number>();
   /** dir → names of its direct children (files and directories). */
@@ -143,6 +144,12 @@ export class VirtualFileSystem {
   private readonly content = (key: string): FileContent | undefined => {
     const stored = this.files.get(key);
     if (stored === undefined) return this.base.read(key);
+    if (stored instanceof GrowingBytes) {
+      // A read ends the growth: the caller gets an exact array no later append writes into (the next append starts afresh).
+      const bytes = stored.release();
+      this.files.set(key, bytes);
+      return bytes;
+    }
     if (stored instanceof EncodedText) return this.text!.read(key, stored);
     if (typeof stored !== 'function') return stored;
     const contents = stored();
@@ -181,14 +188,41 @@ export class VirtualFileSystem {
     }
     // Read before `retire`: a mounted file stops answering once the overlay takes it over.
     const stored = this.files.get(key);
-    const next = stored instanceof EncodedText ? this.text!.append(key, stored, contents) : joinContents(this.content(key)!, contents);
+    const next = this.appended(key, stored, contents);
     if (!this.files.has(key)) this.link(key);
     this.base.retire(key, 'replace');
-    if (next instanceof EncodedText) this.files.set(key, next);
+    if (next instanceof GrowingBytes) {
+      this.text?.forget(key);
+      this.files.set(key, next);
+    } else if (next instanceof EncodedText) this.files.set(key, next);
     else this.store(key, next);
     this.versions.set(key, ++this.clock);
     this.mtimes.set(key, Date.now());
-    this.emit({ type: 'write', path: key, created: false, appended: contents });
+    // Journals and mirrors keep the event's bytes: a copy (not `slice`, a view for a Buffer), so a caller that reuses its chunk cannot rewrite the replay.
+    let appended = contents;
+    if (typeof contents !== 'string') {
+      appended = new Uint8Array(contents.byteLength);
+      appended.set(contents, 0);
+    }
+    this.emit({ type: 'write', path: key, created: false, appended });
+  }
+
+  /**
+   * What the file at `key` (held as `stored`) becomes with `added` on its end. Bytes added to anything but text-only
+   * appends grow a buffer (vfs/growingBytes.ts) instead of copying the file; text onto text is as it always was.
+   */
+  private appended(key: string, stored: SeedContent | EncodedText | GrowingBytes | undefined, added: FileContent): SeedContent | EncodedText | GrowingBytes {
+    if (stored instanceof GrowingBytes) {
+      stored.append(typeof added === 'string' ? utf8.encode(added) : added);
+      return stored;
+    }
+    if (typeof added === 'string') return stored instanceof EncodedText ? this.text!.append(key, stored, added) : joinContents(this.content(key)!, added);
+    if (stored instanceof EncodedText) {
+      this.text!.forget(key);
+      return new GrowingBytes(stored.bytes, added);
+    }
+    const before = this.content(key)!;
+    return new GrowingBytes(typeof before === 'string' ? utf8.encode(before) : before, added);
   }
 
   readFile(path: string): FileContent | undefined {
@@ -277,6 +311,7 @@ export class VirtualFileSystem {
     const held: HeldContent = { stringChars: 0, encodedBytes: 0, binaryBytes: 0, cachedBytes: this.text?.cachedBytes() ?? 0 };
     for (const stored of this.files.values()) {
       if (typeof stored === 'string') held.stringChars += stored.length;
+      else if (stored instanceof GrowingBytes) held.binaryBytes += stored.capacity;
       else if (stored instanceof EncodedText) held.encodedBytes += stored.bytes.byteLength;
       else if (stored instanceof Uint8Array) held.binaryBytes += stored.byteLength;
     }
@@ -358,6 +393,7 @@ export class VirtualFileSystem {
     const key = normalizePath(path);
     const stored = this.files.get(key);
     if (stored === undefined) return this.base.size(key);
+    if (stored instanceof GrowingBytes) return stored.byteLength;
     if (stored instanceof EncodedText) return stored.bytes.byteLength;
     const contents = typeof stored === 'function' ? this.content(key)! : stored;
     return typeof contents === 'string' ? utf8Length(contents) : contents.byteLength;
