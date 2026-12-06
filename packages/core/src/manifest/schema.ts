@@ -116,6 +116,7 @@ export const APP_MANIFEST_SCHEMA_V1 = {
         uses: stringList,
         dependsOn: stringList,
         reads: stringList,
+        preview: { type: 'boolean' },
         readiness: ref('readiness'),
         restart: { enum: ['never', 'on-failure', 'always'] },
         env: { type: 'object', additionalProperties: { type: 'string' } },

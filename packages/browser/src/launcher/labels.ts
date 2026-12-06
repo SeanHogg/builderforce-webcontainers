@@ -90,6 +90,71 @@ export interface LauncherLabels {
   missingToken: string;
   insecureLauncher: string;
   originsUnreachable: string;
+  /** The loading panel's heading. `{name}` is the project. */
+  loadingTitle: string;
+  /** Elapsed launch time under the heading. `{time}` is m:ss. */
+  elapsed: string;
+  /** The step strip's group name. */
+  launchSteps: string;
+  /** The step names, in the strip. */
+  stepFiles: string;
+  stepTasks: string;
+  stepBuild: string;
+  stepStart: string;
+  /** The headline while a step runs. */
+  stepFilesActive: string;
+  stepTasksActive: string;
+  stepBuildActive: string;
+  stepStartActive: string;
+  /** Header status while loading. `{step}`, `{total}`, `{name}`. */
+  loadingStatus: string;
+  /** Header status while files load. `{step}`, `{total}`, `{name}`, `{pct}`. */
+  loadingStatusPct: string;
+  /** `{minutes}`: the estimate from the bytes read so far. */
+  timeLeft: string;
+  /** The files progress bar's name. */
+  filesRead: string;
+  /** Facts line. `{done}` and `{total}` (numbers are shown bold). */
+  factFiles: string;
+  factMegabytes: string;
+  /** `{root}`: the project directory. */
+  factFrom: string;
+  /** Folder table: group name, column heads, and the root's own files. */
+  foldersTable: string;
+  folderColumn: string;
+  usedByColumn: string;
+  filesColumn: string;
+  folderRoot: string;
+  /** Folder row count. `{done}`, `{total}`. */
+  folderCount: string;
+  /** `{path}`: the file being read. */
+  nowReading: string;
+  /** `{names}` (the first few, comma separated). */
+  notRead: string;
+  /** `{names}`, `{count}`: the rest. */
+  notReadMore: string;
+  /** Inside the Not read disclosure: where the ignores come from. */
+  notReadWhy: string;
+  firstLaunchNote: string;
+  /** A planned service not yet reported by the runtime. */
+  waitingForFiles: string;
+  queued: string;
+  /** One-shot planned service kind. */
+  plannedTask: string;
+  /** `{services}`: what a planned service waits for. */
+  plannedAfter: string;
+  /** The default website's tag in the switcher. */
+  defaultSite: string;
+  /** The card marker for the website the preview shows. */
+  shownInPreview: string;
+  /** `{count}` websites in this project. */
+  websitesCount: string;
+  /** The switcher's group name. */
+  websiteSwitcher: string;
+  reloadPreview: string;
+  openPreviewInNewTab: string;
+  /** The URL bar's name. */
+  previewAddress: string;
 }
 
 export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
@@ -159,6 +224,46 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   insecureLauncher: 'This launcher serves plain http, and the runtime runs applications only on https preview origins. Start the launcher with https (the default).',
   originsUnreachable:
     'The preview origin {origin} could not be reached ({detail}). Trust the launcher’s local CA (bfwc-launch --trust prints the step) and use Chromium or Firefox: Safari may not resolve *.localhost names.',
+  loadingTitle: 'Starting {name}',
+  elapsed: '{time} elapsed',
+  launchSteps: 'Launch steps',
+  stepFiles: 'Read project files',
+  stepTasks: 'Install and prepare',
+  stepBuild: 'Build',
+  stepStart: 'Start services',
+  stepFilesActive: 'Reading project files',
+  stepTasksActive: 'Installing and preparing',
+  stepBuildActive: 'Building',
+  stepStartActive: 'Starting services',
+  loadingStatus: 'Step {step} of {total} · {name}',
+  loadingStatusPct: 'Step {step} of {total} · {name} · {pct}%',
+  timeLeft: 'about {minutes} min left',
+  filesRead: 'Files read',
+  factFiles: '{done} of {total} files',
+  factMegabytes: '{done} of {total} MB',
+  factFrom: 'from {root}',
+  foldersTable: 'Files by folder',
+  folderColumn: 'Folder',
+  usedByColumn: 'Used by',
+  filesColumn: 'Files',
+  folderRoot: '(project root)',
+  folderCount: '{done} / {total}',
+  nowReading: 'Now',
+  notRead: 'Not read: {names}',
+  notReadMore: 'Not read: {names} and {count} more',
+  notReadWhy: 'Directories skipped by .gitignore and the launcher’s ignore rules.',
+  firstLaunchNote: 'A first launch can take several minutes. The next launch in this browser reuses its builds and database and is faster.',
+  waitingForFiles: 'Waiting for files',
+  queued: 'Queued',
+  plannedTask: 'task',
+  plannedAfter: 'after {services}',
+  defaultSite: 'default',
+  shownInPreview: 'Shown in preview',
+  websitesCount: '{count} websites in this project',
+  websiteSwitcher: 'Website shown in the preview',
+  reloadPreview: 'Reload preview',
+  openPreviewInNewTab: 'Open the preview in a new tab',
+  previewAddress: 'Preview address',
 });
 
 /** The defaults with `overrides` on top; anything that is not a string is ignored. */

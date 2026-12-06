@@ -57,6 +57,7 @@ export function createServiceCard(service: ServiceSnapshot, options: ServiceCard
     el('div', { className: 'bf-service-meta' }, [
       service.port !== undefined && el('span', { text: formatLabel(labels.port, { port: service.port }) }),
       el('span', { text: formatLabel(labels.restarts, { count: service.restarts }) }),
+      previewing && el('span', { className: 'bf-shown', text: labels.shownInPreview }),
     ]),
     service.error && el('p', { className: 'bf-service-error', text: `${service.error.phase}: ${service.error.message}` }),
     el('div', { className: 'bf-actions' }, [restart, logs]),

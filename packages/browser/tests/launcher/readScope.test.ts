@@ -5,6 +5,7 @@
 import { realpathSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApplicationSpec } from '@seanhogg/builderforce-webcontainers-core/app';
+import { encodeFilesLine } from '../../src/launcher/filesStream.js';
 import { createLaunchClient } from '../../src/launcher/page/launchConfig.js';
 import { projectReadOf } from '../../src/launcher/page/launchPlan.js';
 import { expandLinkedRoots } from '../../src/launcher/server/linkedRoots.js';
@@ -128,7 +129,7 @@ describe('the launch client asks for the scoped read', () => {
     const urls: string[] = [];
     const client = createLaunchClient('tok-tok-tok-tok-tok', vi.fn(async (input: string) => {
       urls.push(input);
-      return new Response(JSON.stringify({ files: {}, binary: {}, skipped: [], capped: 0 }), { status: 200 });
+      return new Response(encodeFilesLine({ kind: 'end', skipped: [], capped: 0 }), { status: 200 });
     }));
     await client.files(['api', 'scripts/lib'], { only: true });
     await client.files(['api']);

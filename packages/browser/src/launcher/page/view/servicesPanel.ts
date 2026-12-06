@@ -7,7 +7,9 @@ import type { ServiceSnapshot } from '../../../app/types.js';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { isPreviewable } from '../previewTarget.js';
 import { filterServices, readServiceFilter, writeServiceFilter, type ServiceFilter } from '../serviceFilter.js';
+import type { PlannedService } from '../launchProgress.js';
 import { el, replaceChildren } from './dom.js';
+import { createPlannedServiceItem } from './plannedServiceItem.js';
 import { createServiceCard } from './serviceCard.js';
 
 export interface ServicesPanelActions {
@@ -27,6 +29,9 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   let shown: readonly ServiceSnapshot[] = [];
   let previewId: string | undefined;
   let started = false;
+  // What the manifest declares, listed until the runtime reports a service of the same id (then the real card replaces it).
+  let planned: readonly PlannedService[] = [];
+  let filesLoading = false;
 
   const filterButton = (value: ServiceFilter) => {
     const button = el('button', { className: 'bf-button bf-button-quiet bf-segment', attrs: { type: 'button', 'data-focus': `filter:${value}` } });
@@ -72,7 +77,8 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   function draw(): void {
     const key = focusedKey();
     runningButton.textContent = labels.servicesFilterRunning;
-    allButton.textContent = formatLabel(labels.servicesFilterAll, { count: shown.length });
+    const pending = planned.filter((entry) => !shown.some((service) => service.id === entry.id));
+    allButton.textContent = formatLabel(labels.servicesFilterAll, { count: shown.length + pending.length });
     runningButton.setAttribute('aria-pressed', String(filter === 'running'));
     allButton.setAttribute('aria-pressed', String(filter === 'all'));
 
@@ -86,7 +92,8 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
         showLogs: () => actions.showLogs(service.id),
       });
     const empty = !started ? labels.notStarted : shown.length === 0 ? labels.noServices : labels.noRunningServices;
-    replaceChildren(list, visible.length > 0 ? visible.map(card) : [el('li', { className: 'bf-empty', text: empty })]);
+    const items = [...visible.map(card), ...pending.map((entry) => createPlannedServiceItem(entry, labels, filesLoading))];
+    replaceChildren(list, items.length > 0 ? items : [el('li', { className: 'bf-empty', text: empty })]);
     hiddenText.textContent = formatLabel(labels.servicesHidden, { count: hidden.length });
     hiddenNote.hidden = hidden.length === 0;
     refocus(key);
@@ -99,6 +106,12 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
     /** The services as last rendered (every one, whatever the filter shows). */
     current(): readonly ServiceSnapshot[] {
       return shown;
+    },
+    /** The manifest's services, listed before the runtime reports them; `filesLoading` says what the unblocked ones wait for. */
+    setPlanned(entries: readonly PlannedService[], loadingFiles: boolean): void {
+      planned = entries;
+      filesLoading = loadingFiles;
+      draw();
     },
     /** Render `services`, marking `preview` (the service the preview shows). */
     render(services: readonly ServiceSnapshot[], preview?: string): void {

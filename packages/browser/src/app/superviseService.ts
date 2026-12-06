@@ -373,6 +373,7 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
       runtime: spec.runtime,
       role: roleOf(spec),
       state: lifecycle.state,
+      ...(spec.preview === true ? { preview: true as const } : {}),
       port: spec.port,
       url: active?.handle?.url(),
       restarts: attempt,

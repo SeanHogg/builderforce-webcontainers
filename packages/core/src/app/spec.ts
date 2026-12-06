@@ -79,6 +79,11 @@ export interface ServiceSpec {
   dependsOn?: string[];
   /** Project paths outside `root` the service's processes read (read-only; a secret file inside one stays hidden). */
   reads?: string[];
+  /**
+   * The website the launcher's preview shows first. At most one service sets it; it must be able to serve a page
+   * (not a database, and it needs a `port`). With none set the preview starts on the first service that serves a page.
+   */
+  preview?: boolean;
   /** Default `{ kind: 'started' }` for a `training` service, else `{ kind: 'port' }` when it has a port, else `{ kind: 'exit-zero' }`. */
   readiness?: ReadinessSpec;
   /** Default `never` for a `training` service, else `on-failure`. */

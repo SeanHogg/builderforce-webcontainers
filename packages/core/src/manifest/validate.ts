@@ -158,6 +158,7 @@ function validateServices(services: Record<string, unknown>, resources: Record<s
     checkEnum(entry.availability, AVAILABILITIES, `${path}.availability`, issues);
     validateScale(entry.scale, `${path}.scale`, issues);
     checkType(entry.enabled, 'boolean', `${path}.enabled`, issues);
+    checkType(entry.preview, 'boolean', `${path}.preview`, issues);
   }
   for (const [port, owners] of portOwners) {
     if (owners.length > 1) issues.push(manifestIssue('duplicate-port', 'services', { value: String(port), detail: `Claimed by ${owners.join(', ')}.` }));

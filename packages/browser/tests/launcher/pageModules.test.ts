@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, resolveLabels, DEFAULT_LAUNCHER_LABELS } from '../../src/launcher/labels.js';
+import { encodeFilesLine } from '../../src/launcher/filesStream.js';
 import { LAUNCH_TOKEN_HEADER } from '../../src/launcher/protocol.js';
 import { createLaunchClient, parseServerEvents, readLaunchToken } from '../../src/launcher/page/launchConfig.js';
 import { applyChange, followLiveSync, runtimePathOf } from '../../src/launcher/page/liveSync.js';
@@ -39,7 +40,7 @@ describe('createLaunchClient', () => {
     const fetchImpl = vi.fn(async (input: string, init?: { headers?: Record<string, string> }) => {
       seen.push(init?.headers);
       if (input === '/__bf/changes') return new Response(new Blob([body]).stream(), { status: 200 });
-      return new Response(JSON.stringify({ files: {}, binary: {}, skipped: [], capped: 0 }), { status: 200 });
+      return new Response(encodeFilesLine({ kind: 'end', skipped: [], capped: 0 }), { status: 200 });
     });
     const client = createLaunchClient('tok-tok-tok-tok-tok', fetchImpl);
     expect(await client.files()).toEqual({ files: {}, binary: {}, skipped: [], capped: 0 });

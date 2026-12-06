@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalLauncher, type LocalLauncher } from '../../src/launcher/server/index.js';
+import { snapshotFromFilesStream } from '../../src/launcher/filesStream.js';
 import { LAUNCH_TOKEN_HEADER, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../../src/launcher/protocol.js';
 import { NODE_MANIFEST, get, launcherRequest, tempProject, tokenOf, trustCa } from './launcherHelpers.js';
 
@@ -42,6 +43,13 @@ async function json<T>(launcher: LocalLauncher, path: string): Promise<T> {
   const response = await get(launcher.port, `localhost:${launcher.port}`, path, { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) });
   expect(response.status).toBe(200);
   return JSON.parse(response.body) as T;
+}
+
+/** `/__bf/files` answers the files stream (filesStream.ts), not one JSON document: rebuild the snapshot from it. */
+async function filesOf(launcher: LocalLauncher, path = '/__bf/files'): Promise<ProjectSnapshot> {
+  const response = await get(launcher.port, `localhost:${launcher.port}`, path, { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) });
+  expect(response.status).toBe(200);
+  return snapshotFromFilesStream(response.body);
 }
 
 describe('createLocalLauncher: origins and the Host allowlist', () => {
@@ -184,8 +192,8 @@ describe('createLocalLauncher: the /__bf API', () => {
       },
       { limits: { maxFiles: 3, maxFileBytes: 1_000, maxTotalBytes: 10_000 } },
     );
-    const tree = await json<ProjectSnapshot>(launcher, '/__bf/files');
-    const all = [...Object.keys(tree.files), ...Object.keys(tree.binary)];
+    const tree = await filesOf(launcher);
+    const all =[...Object.keys(tree.files), ...Object.keys(tree.binary)];
     expect(all.some((path) => /node_modules|\.git|dist|\.next|bin|obj|vendor|__pycache__|\.venv/.test(path))).toBe(false);
     expect(tree.binary['img/logo.png']).toBe(Buffer.from([137, 80, 78, 71, 0, 1, 2]).toString('base64'));
     expect(tree.skipped).toContain('big.txt'); // over the per-file cap
@@ -196,15 +204,28 @@ describe('createLocalLauncher: the /__bf API', () => {
 
   it('files: past the total cap, the rest is counted in capped', async () => {
     const { launcher } = await launch({ 'a.txt': 'a'.repeat(60), 'b.txt': 'b'.repeat(60), 'c.txt': 'c' }, { limits: { maxFiles: 100, maxFileBytes: 1_000, maxTotalBytes: 100 } });
-    const tree = await json<ProjectSnapshot>(launcher, '/__bf/files');
+    const tree = await filesOf(launcher);
     expect(Object.keys(tree.files).sort()).toEqual(['a.txt', 'c.txt']);
     expect(tree.skipped).toEqual([]);
     expect(tree.capped).toBe(1);
   });
 
+  it('regression: files answers newline-delimited JSON: the plan first (with who reads each folder), each file, the end last', async () => {
+    const { launcher } = await launch({ 'builderforce.json': NODE_MANIFEST, 'a.txt': 'a' });
+    const response = await get(launcher.port, `localhost:${launcher.port}`, '/__bf/files', { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) });
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('application/x-ndjson');
+    const lines = response.body.trimEnd().split('\n').map((line) => JSON.parse(line) as { kind: string; path?: string; totalFiles?: number; folders?: { path: string; usedBy: string[] }[] });
+    expect(lines[0]!.kind).toBe('plan');
+    expect(lines[0]!.totalFiles).toBe(lines.filter((line) => line.kind === 'file').length);
+    expect(lines[0]!.folders![0]!.path).toBe('');
+    expect(lines[lines.length - 1]).toEqual({ kind: 'end', skipped: [], capped: 0 });
+    expect(lines.filter((line) => line.kind === 'file').map((line) => line.path)).toContain('a.txt');
+  });
+
   it('files: reads a `first` folder before the caps, refuses a crafted one, and needs the token', async () => {
     const { launcher, page, port } = await launch({ 'a.txt': 'a', 'svc/wrangler.toml': 'name = "api"' }, { limits: { maxFiles: 1, maxFileBytes: 1_000, maxTotalBytes: 1_000 } });
-    const tree = await json<ProjectSnapshot>(launcher, '/__bf/files?first=%2Fsvc');
+    const tree = await filesOf(launcher, '/__bf/files?first=%2Fsvc');
     expect(Object.keys(tree.files)).toEqual(['svc/wrangler.toml']);
     const auth = { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) };
     expect((await get(port, page, '/__bf/files?first=..', auth)).status).toBe(400);
@@ -225,7 +246,7 @@ describe('createLocalLauncher: the /__bf API', () => {
     }
     const response = await get(launcher.port, `localhost:${launcher.port}`, '/__bf/files', { [LAUNCH_TOKEN_HEADER]: tokenOf(launcher.url) });
     expect(response.body).not.toContain('TOP SECRET');
-    const tree = JSON.parse(response.body) as ProjectSnapshot;
+    const tree = snapshotFromFilesStream(response.body);
     expect(tree.skipped).toContain('escape');
     if (fileLink) expect(tree.skipped).toContain('leak.txt');
     expect(tree.files['ok.txt']).toBe('fine');

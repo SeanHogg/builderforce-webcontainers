@@ -5,8 +5,10 @@
  * per-launch token in {@link LAUNCH_TOKEN_HEADER}.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { FilesLine } from '../filesStream.js';
 import type { LauncherLabels } from '../labels.js';
-import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange } from '../protocol.js';
+import { serveFilesStream } from './filesRoute.js';
 import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
@@ -22,8 +24,8 @@ export interface PageRouteContext {
   assets: LauncherAssets;
   token: string;
   launchInfo(): Promise<LaunchInfo>;
-  /** The project tree, the `first` folders read before the rest; with `only`, nothing but what some process's view can open. */
-  files(first: readonly string[], only: boolean): Promise<ProjectSnapshot>;
+  /** The project tree as the files stream's lines (filesStream.ts), the `first` folders read before the rest; with `only`, nothing but what some process's view can open. */
+  files(first: readonly string[], only: boolean): Promise<AsyncIterable<FilesLine>>;
   watch: ProjectWatch;
   /** Whether a changed project path is one the last files request read the scope of (always, without `only`): the change stream sends no other. */
   inScope(path: string): boolean;
@@ -85,7 +87,7 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
       const first = parseFirstRoots(url.searchParams.getAll(FILES_FIRST_PARAM));
       if (!first) return sendText(req, res, 400, apiHeaders('text/plain; charset=utf-8'), 'Bad files request.');
       const only = url.searchParams.get(FILES_ONLY_PARAM) === '1';
-      return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.files(first, only)));
+      return serveFilesStream(req, res, await context.files(first, only));
     }
     case LAUNCH_PATHS.changes:
       return serveChanges(req, res, context);

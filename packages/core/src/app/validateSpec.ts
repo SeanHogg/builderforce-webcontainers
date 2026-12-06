@@ -25,6 +25,8 @@ export type SpecIssue =
   | { code: 'missing-command'; serviceId: string }
   | { code: 'missing-database'; serviceId: string }
   | { code: 'training-port'; serviceId: string }
+  | { code: 'preview-multiple'; serviceIds: string[] }
+  | { code: 'preview-not-servable'; serviceId: string }
   | { code: 'ingress-invalid-path'; path: string }
   | { code: 'ingress-duplicate-path'; path: string }
   | { code: 'ingress-unknown-service'; path: string; serviceId: string }
@@ -65,6 +67,10 @@ export function describeIssue(issue: SpecIssue): string {
       return `Database service "${issue.serviceId}" has no database settings (engine, provider, persistent).`;
     case 'training-port':
       return `Training service "${issue.serviceId}" has a port; a training service serves nothing.`;
+    case 'preview-multiple':
+      return `Only one service may set "preview": true; ${issue.serviceIds.join(', ')} all do.`;
+    case 'preview-not-servable':
+      return `Service "${issue.serviceId}" sets "preview": true but cannot serve a page; a preview service is not a database and has a port.`;
     case 'ingress-invalid-path':
       return `Ingress route "${issue.path}" must be a path starting with "/".`;
     case 'ingress-duplicate-path':
@@ -123,7 +129,18 @@ export function validateSpec(spec: ApplicationSpec): SpecIssue[] {
     }
   }
   for (const cycle of findCycles(spec)) issues.push({ code: 'dependency-cycle', cycle });
+  issues.push(...validatePreview(spec));
   issues.push(...validateIngress(spec));
+  return issues;
+}
+
+/** The `preview` marks' issues: one on a service that cannot serve a page (a database, or no port), and more than one mark in all. */
+function validatePreview(spec: ApplicationSpec): SpecIssue[] {
+  const marked = spec.services.filter((service) => service.preview === true);
+  const issues: SpecIssue[] = marked
+    .filter((service) => service.type === 'database' || service.port === undefined)
+    .map((service): SpecIssue => ({ code: 'preview-not-servable', serviceId: service.id }));
+  if (marked.length > 1) issues.push({ code: 'preview-multiple', serviceIds: marked.map((service) => service.id) });
   return issues;
 }
 

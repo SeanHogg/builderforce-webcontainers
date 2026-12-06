@@ -138,14 +138,34 @@ export function projectReadOf(spec: ApplicationSpec, setupSteps: number): { firs
   return { first: [...new Set([...serviceRootsOf(spec), ...reads])], only: scoped };
 }
 
+/**
+ * The folders each service reads, per service in manifest order: its own `root` and its declared `reads` (never the project root `/`).
+ * The same list `projectReadOf` and `serviceRootsOf` unite; the launcher's files plan names who reads each folder from it.
+ * A service with no folder of its own (`folders` empty) is at the project root and can open any file.
+ */
+export function serviceFoldersOf(spec: ApplicationSpec): { id: string; folders: string[] }[] {
+  const named = (path: string | undefined): path is string => !!path && path !== '/';
+  return spec.services.map((service) => ({ id: service.id, folders: [...new Set([service.root, ...(service.reads ?? [])].filter(named))] }));
+}
+
 /** A service as the preview chooses among them. */
 export interface PreviewCandidate {
   id: string;
   role?: string;
   url?: string;
+  /** The manifest's `"preview": true` (`ServiceSnapshot.preview`). */
+  preview?: boolean;
 }
 
-/** The service the preview frame shows: the first `frontend` with a URL, else the first service with one. */
+/**
+ * The service the preview frame shows by default: the one marked `preview: true`, else the first `frontend` with a URL
+ * (the website), else the first service with one, in manifest order. The user's choice during a launch is not decided
+ * here and is never remembered (`previewTarget.ts`).
+ */
 export function primaryServiceOf<T extends PreviewCandidate>(services: readonly T[]): T | undefined {
-  return services.find((service) => service.role === 'frontend' && service.url) ?? services.find((service) => service.url);
+  return (
+    services.find((service) => service.preview && service.url) ??
+    services.find((service) => service.role === 'frontend' && service.url) ??
+    services.find((service) => service.url)
+  );
 }

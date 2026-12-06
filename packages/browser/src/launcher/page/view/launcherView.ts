@@ -19,7 +19,12 @@ import { createServicesPanel, type ServicesPanelActions } from './servicesPanel.
 export function createLauncherView(container: HTMLElement, labels: LauncherLabels, actions: ServicesPanelActions) {
   let readRuntime: (() => string[]) | undefined;
   const header = createHeaderBar(labels);
-  const preview = createPreviewPanel(labels);
+  // One choice, from the switcher or a card: the selection keeps it, the whole view re-resolves.
+  const choose = (serviceId: string) => {
+    selection.select(serviceId);
+    update(services.current());
+  };
+  const preview = createPreviewPanel(labels, { select: choose });
   // "Copy diagnostics" reads every panel's state at the moment of the click.
   const copy = createCopyButton({ idle: labels.copyDiagnostics, copied: labels.copyDiagnosticsDone, failed: labels.copyDiagnosticsFailed }, () => {
     const { summary, messages } = problems.snapshot();
@@ -47,10 +52,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
       logs.show(serviceId);
       actions.showLogs(serviceId);
     },
-    select: (serviceId) => {
-      selection.select(serviceId);
-      update(services.current());
-    },
+    select: choose,
   });
   const problems = createProblemsPanel(labels);
   container.replaceChildren(
@@ -69,6 +71,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
         ? formatLabel(labels.previewSelectionLost, { service: lost })
         : undefined;
     preview.show(target?.url, target?.id, note);
+    preview.sites({ services: list, ...(target ? { targetId: target.id, ...(target.url ? { url: target.url } : {}) } : {}) });
     services.render(list, target?.id);
     logs.setServices(list.map((service) => service.id));
   }

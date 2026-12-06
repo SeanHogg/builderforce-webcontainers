@@ -161,6 +161,12 @@ export interface ManifestService {
    * root. Read-only, and never a secret file inside them. No `..` segment, nothing inside `.bfwc`, nothing inside another service's `root`.
    */
   reads?: string[];
+  /**
+   * The website the launcher's preview shows first (`"preview": true`). At most one service sets it, and it must serve a page:
+   * it has a `port`. With none set the preview starts on the first service that serves a page, in manifest order.
+   * The choice is never remembered: every launch starts on this default.
+   */
+  preview?: boolean;
   readiness?: ManifestReadiness;
   restart?: ManifestRestart;
   /** Wins over everything the runtime injects. */

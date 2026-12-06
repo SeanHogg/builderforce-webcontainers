@@ -6,8 +6,9 @@
  * port, and a URL the runtime has assigned for that port (`ServiceSnapshot.url`, the
  * one place a preview URL is derived). A port-less one-off is never previewable.
  *
- * With nothing chosen the preview shows the default (`primaryServiceOf`: the first
- * frontend, else the first service serving a page). A chosen service stays chosen
+ * With nothing chosen the preview shows the default (`primaryServiceOf`: the service marked
+ * `preview: true`, else the first frontend, else the first service serving a page). The choice
+ * lasts for this launch only: nothing here is stored. A chosen service stays chosen
  * while it is on its way back — starting, stopping, a crash the runtime will restart
  * (`failed` with `error.willRestart`), or `stopped` during a restart the user asked for
  * (`held`): the default shows meanwhile (`waiting`), and the preview returns to it when
@@ -21,6 +22,8 @@ export interface PreviewableService {
   id: string;
   type: ServiceType;
   role?: string;
+  /** The manifest's `"preview": true`: the default preview when it is previewable. */
+  preview?: boolean;
   state: string;
   port?: number;
   url?: string;

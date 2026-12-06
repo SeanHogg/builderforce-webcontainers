@@ -13,6 +13,8 @@ import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
 import { planLaunch, projectReadOf } from './launchPlan.js';
+import { plannedServicesOf } from './launchSteps.js';
+import { createLoadingController, type LoadingController } from './loadingController.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
 import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
@@ -46,7 +48,13 @@ async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel,
   }
 }
 
-async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, labels: LauncherLabels, hold: { application?: ApplicationRuntime }): Promise<void> {
+interface LaunchHold {
+  application?: ApplicationRuntime;
+  /** The loading panel's driver, until the launch ends or a page is served. */
+  loading?: LoadingController;
+}
+
+async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, labels: LauncherLabels, hold: LaunchHold): Promise<void> {
   const plan = planLaunch(info, labels);
   view.header.setHeader(plan.header);
   view.problems.add(...plan.messages);
@@ -72,6 +80,8 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
+  const loading = createLoadingController({ labels, view, title: plan.header.name, planned: plannedServicesOf(plan.spec) });
+  hold.loading = loading;
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
     skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
@@ -84,7 +94,8 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   });
   await sync.connected;
   const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
-  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }));
+  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan));
+  loading.filesRead();
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {
     const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxMegabytes: PROJECT_LIMITS.maxTotalBytes / (1024 * 1024) };
@@ -96,7 +107,11 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   sync.attach(runtime.fs);
   hold.application = application;
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
-  const refresh = () => view.update(application.listServices());
+  const refresh = () => {
+    const services = application.listServices();
+    view.update(services);
+    loading.observe(services);
+  };
   application.onStateChange(refresh);
   application.onError(refresh);
   refresh();
@@ -113,6 +128,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
       starting: (index, total) => view.header.setStatus(formatLabel(labels.runningSetup, { step: String(index + 1), total: String(total) })),
     });
     if (!setup.ok) {
+      loading.stop();
       view.header.setError(formatLabel(labels.setupFailed, { command: setup.failure.command, reason: setup.failure.reason }));
       return;
     }
@@ -121,8 +137,10 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.header.setStatus(labels.startingServices);
   try {
     await application.start();
+    loading.stop();
     view.header.setStatus(labels.running, 'ok');
   } catch (error) {
+    loading.stop();
     view.header.setError(messageOf(error));
   } finally {
     refresh();
@@ -148,13 +166,16 @@ async function main(): Promise<void> {
     return;
   }
   const labels = resolveLabels(info.labels);
-  const hold: { application?: ApplicationRuntime } = {};
+  const hold: LaunchHold = {};
   const view = createLauncherView(container, labels, {
     restart: (serviceId) =>
       void hold.application?.restart(serviceId).catch((error: unknown) => view.problems.add({ severity: 'error', kind: 'issue', subject: serviceId, text: messageOf(error) })),
     showLogs: () => undefined,
   });
-  await run(client, info, view, labels, hold).catch((error: unknown) => view.header.setError(messageOf(error)));
+  await run(client, info, view, labels, hold).catch((error: unknown) => {
+    hold.loading?.stop();
+    view.header.setError(messageOf(error));
+  });
 }
 
 void main();

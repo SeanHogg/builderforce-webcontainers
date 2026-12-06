@@ -43,7 +43,8 @@ import { validateLaunchPage } from './launchPage.js';
 import { servePageOrigin } from './pageRoutes.js';
 import { servePreviewOrigin } from './previewRoutes.js';
 import { expandLinkedRoots } from './linkedRoots.js';
-import { readProjectTree, resolveExcludedDirectories, type ProjectLimits } from './projectFiles.js';
+import { planContextFor } from './filesPlanContext.js';
+import { resolveExcludedDirectories, streamProjectTree, type ProjectLimits } from './projectFiles.js';
 import { createProjectIgnore } from './projectIgnore.js';
 import { createProjectWatch } from './projectWatch.js';
 import { createReadScope, type ReadScope } from './readScope.js';
@@ -223,7 +224,10 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         files: async (first, only) => {
           const roots = await expandLinkedRoots(root, first, { excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`) });
           scope = only ? createReadScope(roots) : undefined;
-          return readProjectTree(root, options.limits, excluded, roots, ignore, scope);
+          const plan = await planContextFor({
+            root, launchInfo: buildInfo, labels, excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`),
+          });
+          return streamProjectTree(root, options.limits, excluded, roots, ignore, scope, plan);
         },
         inScope: (path) => !scope || scope.includes(path),
       });

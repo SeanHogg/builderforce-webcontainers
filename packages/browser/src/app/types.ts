@@ -52,6 +52,8 @@ export interface ServiceSnapshot {
   runtime: string;
   role: ServiceRole;
   state: ServiceState;
+  /** The spec's `preview: true`; absent otherwise. */
+  preview?: true;
   port?: number;
   /** Where a browser reaches it (the preview URL for its port), once it listens. */
   url?: string;

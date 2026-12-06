@@ -27,7 +27,9 @@ import { join, relative, sep } from 'node:path';
 import { WORKSPACE_DIR } from '../../manifest/locate.js';
 import { containedFile, isInside, readContained } from '../../shared/containedFile.js';
 import { mapLimit } from '../../shared/mapLimit.js';
+import { createSnapshotBuilder, type FilesLine } from '../filesStream.js';
 import { EXCLUDED_DIRECTORIES, PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { bareContext, planOf, type PlanContext } from './filesPlan.js';
 import { createProjectIgnore, type ProjectIgnore } from './projectIgnore.js';
 import type { ReadScope } from './readScope.js';
 import { reserveCandidates } from './reserveCandidates.js';
@@ -148,27 +150,41 @@ export function encodeFile(bytes: Uint8Array): { content: string } | { base64: s
   return { base64: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64') };
 }
 
+/** The most files read (and held) at once before their lines are written: concurrency stays {@link READ_CONCURRENCY}. */
+const READ_BATCH = READ_CONCURRENCY * 2;
+
+/** A file the walk selected: probed and within the caps, not yet read. */
+type Selected = { path: string; absolute: string; file: { real: string; size: number }; maxBytes: number };
+
 /**
- * Read the tree under `projectDir`: the `first` folders, then everything else, or with a `scope` (readScope.ts) only the
- * `first` folders and the workspace root's shared files, nothing a process could not open. `root` must be
+ * The tree under `root` as the files stream's lines (filesStream.ts), nothing buffered beyond one batch of reads:
+ * `plan` (counted from the walk, before any content is read), then each `file` as soon as it is read, then `end`
+ * (what was left out). `readProjectTree` is this stream gathered into the snapshot.
+ *
+ * The `first` folders, then everything else, or with a `scope` (readScope.ts) only the `first` folders and the
+ * workspace root's shared files, nothing a process could not open. `root` must be
  * its real path (`realpath`), so containment compares like with like. Entries the project's
  * `.gitignore` rules ignore (`ignore`: shared with the watcher; a fresh one per call by default)
- * are never listed, read or counted.
+ * are never listed, read or counted. `plan` says who the plan's folders are read for (default: nobody).
  */
-export async function readProjectTree(
+export async function* streamProjectTree(
   root: string,
   limits: ProjectLimits = PROJECT_LIMITS,
   excluded: ReadonlySet<string> = EXCLUDED,
   first: readonly string[] = [],
   ignore: ProjectIgnore = createProjectIgnore(root),
   scope?: ReadScope,
-): Promise<ProjectSnapshot> {
-  const snapshot: ProjectSnapshot = { files: {}, binary: {}, skipped: [], capped: 0 };
+  plan: PlanContext = bareContext(root),
+): AsyncGenerator<FilesLine, void, void> {
+  const skipped: string[] = [];
+  let capped = 0;
   const visited = new Set<string>();
   /** Directories whose ignore rules this read has loaded (a walk loads each directory it lists; the chain above a walk's start is loaded on demand). */
   const loaded = new Set<string>();
-  let count = 0;
-  let total = 0;
+  /** What the decide phase admitted, in read order: the files count and bytes it reserved. */
+  const selection: Selected[] = [];
+  let reservedCount = 0;
+  let reservedTotal = 0;
 
   /** Load the ignore rules of `directory` and every directory above it. */
   async function loadRulesAbove(directory: string): Promise<void> {
@@ -230,52 +246,61 @@ export async function readProjectTree(
   }
 
   /**
-   * Phases 2-4 over one walk's candidates, in order. Works in chunks no larger than the free file
-   * slots, so a file past the cap is counted from its entry alone (no filesystem call) and the
-   * probes never run far past what the caps can admit:
+   * Phases 2-3 over one walk's candidates, in order, adding to `selection` (nothing is read yet, so the plan's totals are
+   * exact). Works in chunks no larger than the free file slots, so a file past the cap is counted from its entry alone
+   * (no filesystem call) and the probes never run far past what the caps can admit:
    *  - probe: `containedFile` over the chunk, concurrently;
-   *  - decide: in candidate order, skipped / capped / selected, reserving each selected file's count and bytes;
-   *  - read: the selected files, concurrently, through {@link readContained} (its re-check after reading stays).
-   * A file that changed while being read (null) is `skipped` and its reservation released. In that
-   * rare race a file the reservation capped stays capped, so the snapshot can end slightly under a
-   * cap, never over: the byte total is re-checked against the bytes actually read.
+   *  - decide: in candidate order, skipped / capped / selected, reserving each selected file's count and bytes.
    */
-  async function processCandidates(candidates: Candidate[]): Promise<void> {
+  async function selectCandidates(candidates: Candidate[]): Promise<void> {
     let index = 0;
     while (index < candidates.length) {
-      if (count >= limits.maxFiles) {
-        snapshot.capped += candidates.length - index;
+      if (reservedCount >= limits.maxFiles) {
+        capped += candidates.length - index;
         return;
       }
-      const chunk = candidates.slice(index, index + Math.min(limits.maxFiles - count, MAX_CHUNK));
+      const chunk = candidates.slice(index, index + Math.min(limits.maxFiles - reservedCount, MAX_CHUNK));
       index += chunk.length;
       const probes = await mapLimit(chunk, READ_CONCURRENCY, ({ absolute }) => containedFile(root, absolute));
-      const { outcomes, selected } = reserveCandidates(probes, limits, { count, total });
+      const { outcomes, selected } = reserveCandidates(probes, limits, { count: reservedCount, total: reservedTotal });
+      // Results in candidate order, so the read order is deterministic.
+      outcomes.forEach((outcome, i) => {
+        if (outcome === 'none') return;
+        if (outcome === 'capped') capped++;
+        else if (outcome === 'skipped') skipped.push(chunk[i]!.path); // outside, a directory or oversize
+        else {
+          const { file, maxBytes } = selected[outcome]!;
+          selection.push({ path: chunk[i]!.path, absolute: chunk[i]!.absolute, file, maxBytes });
+          reservedCount++;
+          reservedTotal += file.size;
+        }
+      });
+    }
+  }
 
-      // Each file is encoded as it is read, so its raw bytes are freed at once, not held for the chunk.
-      const reads = await mapLimit(selected, READ_CONCURRENCY, async ({ index: at, file, maxBytes }) => {
-        const bytes = await readContained(root, chunk[at]!.absolute, file, maxBytes);
+  /**
+   * Phase 4: read the selected files, in order, a batch at a time (concurrently within it), through {@link readContained}
+   * (its re-check after reading stays). A file that changed while being read (null) is `skipped`. In that rare race the
+   * stream can end slightly under a cap, never over: the byte total is re-checked against the bytes actually read.
+   */
+  async function* readSelection(): AsyncGenerator<FilesLine, void, void> {
+    let total = 0;
+    for (let at = 0; at < selection.length; at += READ_BATCH) {
+      const batch = selection.slice(at, at + READ_BATCH);
+      // Each file is encoded as it is read, so its raw bytes are freed at once, not held for the batch.
+      const reads = await mapLimit(batch, READ_CONCURRENCY, async ({ absolute, file, maxBytes }) => {
+        const bytes = await readContained(root, absolute, file, maxBytes);
         return bytes ? { encoded: encodeFile(bytes), byteLength: bytes.byteLength } : null;
       });
-
-      // Results in candidate order, so the snapshot's key order is deterministic.
-      outcomes.forEach((outcome, i) => {
-        const path = chunk[i]!.path;
-        if (outcome === 'none') return;
-        if (outcome === 'capped') {
-          snapshot.capped++;
-          return;
-        }
-        const read = outcome === 'skipped' ? null : reads[outcome];
+      for (const [i, read] of reads.entries()) {
+        const path = batch[i]!.path;
         if (!read || total + read.byteLength > limits.maxTotalBytes) {
-          snapshot.skipped.push(path); // outside/directory/oversize, or it changed while being read (a link swapped in, a file replaced, grown past a cap)
-          return;
+          skipped.push(path); // it changed while being read (a link swapped in, a file replaced, grown past a cap)
+          continue;
         }
-        count++;
         total += read.byteLength;
-        if ('content' in read.encoded) snapshot.files[path] = read.encoded.content;
-        else snapshot.binary[path] = read.encoded.base64;
-      });
+        yield { kind: 'file', path, ...read.encoded };
+      }
     }
   }
 
@@ -285,13 +310,13 @@ export async function readProjectTree(
     if (!folder || isExcludedPath(folder, excluded) || isManifestStateEntry(folder, true)) continue;
     await loadRulesAbove(folder);
     if (!ignore.ignoresWithin(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
-      await processCandidates(await walk(folder));
+      await selectCandidates(await walk(folder));
     } else if (scope && !ignore.ignores(folder, false) && (await lstat(join(root, folder)).then((stat) => stat.isFile(), () => false))) {
       // A declared read may name one file: with a scope nothing else would read it.
-      await processCandidates([{ path: folder, absolute: join(root, folder) }]);
+      await selectCandidates([{ path: folder, absolute: join(root, folder) }]);
     }
   }
-  if (!scope) await processCandidates(await walk(''));
+  if (!scope) await selectCandidates(await walk(''));
   else {
     // Only what some view can open (readScope.ts): the `first` folders above, and the workspace root's shared files.
     await loadRulesAbove('');
@@ -299,9 +324,25 @@ export async function readProjectTree(
     const assets: Candidate[] = [];
     const entries = (await readdir(root, { withFileTypes: true })).filter((entry) => !entry.isDirectory() && scope.includes(entry.name));
     classifyEntries(root, entries, sources, assets, []);
-    await processCandidates([...sources, ...assets]);
+    await selectCandidates([...sources, ...assets]);
   }
-  return snapshot;
+  yield { kind: 'plan', ...planOf(selection.map(({ path, file }) => ({ path, size: file.size })), plan) };
+  yield* readSelection();
+  yield { kind: 'end', skipped, capped };
+}
+
+/** The tree under `root` as one snapshot: {@link streamProjectTree} gathered (same arguments, same caps and containment). */
+export async function readProjectTree(
+  root: string,
+  limits: ProjectLimits = PROJECT_LIMITS,
+  excluded: ReadonlySet<string> = EXCLUDED,
+  first: readonly string[] = [],
+  ignore: ProjectIgnore = createProjectIgnore(root),
+  scope?: ReadScope,
+): Promise<ProjectSnapshot> {
+  const builder = createSnapshotBuilder();
+  for await (const line of streamProjectTree(root, limits, excluded, first, ignore, scope)) builder.add(line);
+  return builder.snapshot();
 }
 
 /**
