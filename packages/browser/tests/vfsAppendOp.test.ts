@@ -90,7 +90,7 @@ describe('applyOpsToMount', () => {
 });
 
 describe('the VFS recovery checkpoint', () => {
-  it('keeps an append made after the snapshot pack', async () => {
+  it('regression: checkpoints and restores an append made after the snapshot pack', async () => {
     const fs = new VirtualFileSystem();
     fs.writeFile('/log', 'before;');
     const snapshots = new VfsSnapshots(fs);

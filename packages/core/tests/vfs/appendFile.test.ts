@@ -73,7 +73,7 @@ describe('VirtualFileSystem.appendFile', () => {
     const source = new VirtualFileSystem();
     source.writeFile('/a/log.txt', 'packed;');
     const fs = new VirtualFileSystem();
-    mountSnapshot(fs, { pack: packFileSystem(source), ops: [], seq: 0 });
+    mountSnapshot(fs, { pack: packFileSystem(source, 0), ops: [], seq: 0 });
     fs.appendFile('/a/log.txt', 'added');
     expect(fs.readFile('/a/log.txt')).toBe('packed;added');
     expect(fs.readdir('/a')).toEqual(['log.txt']);

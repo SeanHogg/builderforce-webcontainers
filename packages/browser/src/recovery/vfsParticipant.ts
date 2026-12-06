@@ -70,7 +70,7 @@ export function createVfsParticipant(options: VfsParticipantOptions): RecoveryPa
         return bytes;
       };
       const ops = record.ops.map((op): VfsOp => {
-        if (op.op !== 'write' && op.op !== 'append') return op;
+        if (!('payload' in op)) return op;
         const content: FileContent = op.text ? decoder.decode(payload(op.payload)) : payload(op.payload);
         return { op: op.op, path: op.path, content };
       });

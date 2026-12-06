@@ -35,7 +35,7 @@ const EXPECTED: Record<string, number> = { '/text.ts': encoded('export const x =
 
 const layered = (): VirtualFileSystem => {
   const fs = new VirtualFileSystem();
-  mountSnapshot(fs, { pack: packFileSystem(source()), ops: [], seq: 0 });
+  mountSnapshot(fs, { pack: packFileSystem(source(), 0), ops: [], seq: 0 });
   return fs;
 };
 
@@ -124,7 +124,7 @@ describe('PackLayer directory lookups', () => {
     const from = new VirtualFileSystem();
     from.writeFile('/dir/a.txt', 'a');
     from.writeFile('/other.txt', 'o');
-    mountSnapshot(fs, { pack: packFileSystem(from), ops: [], seq: 0 });
+    mountSnapshot(fs, { pack: packFileSystem(from, 0), ops: [], seq: 0 });
     expect(fs.isDirectory('/dir')).toBe(true);
     fs.rm('/dir');
     expect(fs.isDirectory('/dir')).toBe(false);
