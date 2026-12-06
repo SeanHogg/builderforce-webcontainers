@@ -1,5 +1,6 @@
 import type * as TS from 'typescript';
 import type { VirtualFileSystem } from '../vfs.js';
+import { globToRegExp } from '../glob.js';
 import { dirname, extname, join } from '../paths.js';
 import type { TypeStore } from './typeStore.js';
 
@@ -60,20 +61,6 @@ function forCheck(options: TS.CompilerOptions): TS.CompilerOptions {
     emitDeclarationOnly: false,
     tsBuildInfoFile: undefined,
   };
-}
-
-function globToRegExp(pattern: string): RegExp {
-  let source = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i]!;
-    if (ch === '*' && pattern[i + 1] === '*' && pattern[i + 2] === '/') {
-      source += '(?:[^/]+/)*';
-      i += 2;
-    } else if (ch === '*') source += '[^/]*';
-    else if (ch === '?') source += '[^/]';
-    else source += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${source}$`);
 }
 
 /** A tsconfig `include`/`exclude` spec as a matcher; a bare directory means everything under it. */

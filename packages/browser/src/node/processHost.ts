@@ -64,17 +64,17 @@ import { decisionFor, incompleteVerdict } from './writeScan.js';
 import { SpawnRefusedError } from './processQuota.js';
 import { ProcessIdentities, type ProcessShieldOptions, type SpawnOptions, type SpawnOrigin } from './processIdentity.js';
 import { ProcessPorts } from './processPorts.js';
-import { opEvidence } from './fsScope.js';
 import { IngressLimit } from '../security/ingressLimit.js';
 import { ViewSupplies } from './viewSupply.js';
 import type { Proc } from './procRecord.js';
 import { DevHandoffs } from './devHandoffs.js';
+import { describeWorkerFailure, type WorkerFailureEvent } from '../workerFailure.js';
 
 /** The part of `Worker` the host uses — a real Worker, or an in-thread fake in tests. */
 export interface WorkerLike {
   postMessage(message: unknown, transfer?: Transferable[]): void;
   onmessage: ((event: { data: unknown }) => void) | null;
-  onerror?: ((event: { message?: string }) => void) | null;
+  onerror?: ((event: WorkerFailureEvent) => void) | null;
   terminate(): void;
 }
 
@@ -148,7 +148,7 @@ export class ProcessHost {
     this.ports = new PortRegistry({ policy: this.portPolicy, onDecision: telemetry?.portDecision });
     this.ingress = new IngressLimit({ telemetry, maxBodyBytes: options.security?.maxBodyBytes });
     this.identities = new ProcessIdentities(options.cwd ?? '/', options.security, options.fs);
-    const onRefused = (context: SecurityContext | undefined, op: unknown, decision: ShieldDecision) => context && this.identities.report(context, decision, opEvidence(op));
+    const onRefused = (context: SecurityContext | undefined, op: unknown, decision: ShieldDecision) => context && this.identities.refused(context, op, decision);
     this.fsSync = new FsSync(options.fs, {
       send: (proc, ops) => this.post(proc, { type: 'fs', ops }),
       onRefused,
@@ -205,6 +205,16 @@ export class ProcessHost {
   /** An application's service directories (absolute), known before any of its processes spawns (`FsScopes.declare`). */
   declareServiceRoots(applicationId: string, roots: readonly string[], owner?: object): void {
     this.identities.declareRoots(applicationId, roots, owner);
+  }
+
+  /** Paths (absolute) the services of an application that run in `root` read beside it (`ProcessIdentities.declareReads`). */
+  declareServiceReads(applicationId: string, root: string, reads: readonly string[]): void {
+    this.identities.declareReads(applicationId, root, reads);
+  }
+
+  /** A directory (absolute) inside a platform path that one service's own processes may write: where the platform keeps its state. */
+  grantServiceState(context: SecurityContext, dir: string): void {
+    this.identities.grantState(context, dir);
   }
 
   /** An application was disposed for good: forget its service directories (a stop or restart never does; `killApplication` keeps them). */
@@ -267,7 +277,8 @@ export class ProcessHost {
     this.fsSync.add(proc, { view: admitted.view, context: this.identityOf(pid) });
     worker.onmessage = (event) => this.onWorkerMessage(proc, event.data as WorkerToHost);
     worker.onerror = (event) => {
-      for (const l of proc.stderr) l(`Process worker failed: ${event?.message ?? 'unknown error'}\n`);
+      // The whole cause (message, stack, failing module) and what the process was running: never a bare "failed".
+      for (const l of proc.stderr) l(`Process worker failed (${[command, ...args].join(' ')}): ${describeWorkerFailure(event)}\n`);
       proc.resolveExit(1);
     };
     this.post(proc, {

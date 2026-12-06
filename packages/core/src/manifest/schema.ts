@@ -115,6 +115,7 @@ export const APP_MANIFEST_SCHEMA_V1 = {
         role: { enum: ['frontend', 'backend'] },
         uses: stringList,
         dependsOn: stringList,
+        reads: stringList,
         readiness: ref('readiness'),
         restart: { enum: ['never', 'on-failure', 'always'] },
         env: { type: 'object', additionalProperties: { type: 'string' } },

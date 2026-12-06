@@ -148,7 +148,11 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
   /** Every service directory, told to the runtime before any process spawns (idempotent): on EVERY path that spawns. */
   // `owner` is this handle: two live handles that share an application id each keep their own declaration, and declaring again replaces this one's.
   const rootsOwner = {};
-  const declareRoots = () => options.runtime.declareServiceRoots?.(applicationId, spec.services.map((service) => service.root ?? '/'), rootsOwner);
+  const declareRoots = () => {
+    options.runtime.declareServiceRoots?.(applicationId, spec.services.map((service) => service.root ?? '/'), rootsOwner);
+    // What each service reads beside its own directory (`ServiceSpec.reads`), known before its first process as its directory is.
+    for (const service of spec.services) if (service.reads?.length) options.runtime.declareServiceReads?.(applicationId, service.root ?? '/', service.reads);
+  };
   const register = () => {
     storage.open();
     gateway?.open(); // a stop() closed the port; reopen it (same port, same env) before any service starts

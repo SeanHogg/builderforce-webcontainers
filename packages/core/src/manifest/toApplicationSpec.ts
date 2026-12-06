@@ -96,6 +96,7 @@ function applicationService(id: string, service: ManifestService, environment: R
   else if (service.args) spec.args = [...service.args];
   if (service.port !== undefined) spec.port = service.port;
   if (dependsOn.length > 0) spec.dependsOn = dependsOn;
+  if (service.reads && service.reads.length > 0) spec.reads = [...service.reads];
   if (readiness) spec.readiness = readiness;
   if (service.restart) spec.restartPolicy = service.restart;
   if (resourceUses.length > 0) spec.resourceUses = resourceUses;

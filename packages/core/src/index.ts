@@ -26,7 +26,7 @@ export type { PinnedCdnOptions } from './pinnedPackageCdn.js';
 export type { PackageCdn, PackageCdnFactory, FactoryBuildOptions, EsmShOptions, PackageDependencyFields, ManifestLoadOptions } from './packageCdn.js';
 export { createEsbuildTransformer, loaderFor } from './transformer.js';
 export type { Transformer, TransformRequest, Loader, EsbuildLike, TypeScriptOptions, EsbuildTypeScriptOptions } from './transformer.js';
-export { createEsbuildBundler } from './bundler.js';
+export { createEsbuildBundler, BundlerCrashError, isBundlerCrash } from './bundler.js';
 export type {
   Bundler,
   BundleRequest,

@@ -30,8 +30,8 @@ export interface BundleLoad {
 }
 
 export interface BundleHost {
-  /** Undefined means "cannot resolve", reported as a build error. */
-  resolve(specifier: string, importer: string | undefined, kind: ResolveKind): BundleResolution | undefined;
+  /** Undefined means "cannot resolve", reported as a build error. A host that must ask something first (is this module one the bundler can take?) answers with a promise. */
+  resolve(specifier: string, importer: string | undefined, kind: ResolveKind): BundleResolution | undefined | Promise<BundleResolution | undefined>;
   load(path: string, query: string | undefined): Promise<BundleLoad> | BundleLoad;
 }
 
@@ -43,11 +43,6 @@ export interface BundleRequest {
   define: Record<string, string>;
   jsx: { runtime: 'automatic' | 'classic'; importSource: string };
   minify: boolean;
-  /**
-   * Split shared code and dynamic imports into chunks (default true: a site loads them on demand). A single-file bundle (a Worker, as `wrangler`
-   * writes it) sets false: esbuild's chunk assignment walks the module graph recursively, which overflows the wasm stack on a graph of thousands of modules.
-   */
-  splitting?: boolean;
   /** The project's tsconfig options, for every module (a module's own {@link BundleLoad.typescript} wins). */
   typescript?: TypeScriptOptions;
 }
@@ -63,6 +58,17 @@ export interface BundleOutput {
   /** Per entry point (VFS path): its JS chunk and the CSS extracted from it. */
   entries: Record<string, { js?: string; css?: string }>;
 }
+
+/**
+ * The bundler's engine died mid-operation (esbuild-wasm ran out of stack in its Worker): the work in flight is lost, and the
+ * next call starts a fresh engine. Recognised by name ({@link isBundlerCrash}), so a copy of this module on the other side of a
+ * package boundary still matches.
+ */
+export class BundlerCrashError extends Error {
+  override readonly name = 'BundlerCrashError';
+}
+
+export const isBundlerCrash = (error: unknown): error is BundlerCrashError => error instanceof Error && error.name === 'BundlerCrashError';
 
 export interface Bundler {
   /** The per-module TS transform the bundler already owns, when it has one (a build host reuses it to strip types ahead of a compiler). */
@@ -92,7 +98,7 @@ interface EsbuildResolveResult {
 }
 
 interface EsbuildPluginBuild {
-  onResolve(options: { filter: RegExp }, callback: (args: EsbuildResolveArgs) => EsbuildResolveResult): void;
+  onResolve(options: { filter: RegExp }, callback: (args: EsbuildResolveArgs) => EsbuildResolveResult | Promise<EsbuildResolveResult>): void;
   onLoad(
     options: { filter: RegExp; namespace: string },
     callback: (args: EsbuildLoadArgs) => Promise<{ contents: string | Uint8Array; loader: BundleLoader }>,
@@ -184,7 +190,7 @@ export function createEsbuildBundler(esbuild: EsbuildBuildLike): Bundler {
         write: false,
         metafile: true,
         format: 'esm',
-        splitting: request.splitting ?? true,
+        splitting: true,
         target,
         outdir: OUT_DIR,
         entryNames: 'assets/[name]-[hash]',
@@ -200,12 +206,16 @@ export function createEsbuildBundler(esbuild: EsbuildBuildLike): Bundler {
           {
             name: 'bfwc-vfs',
             setup(build) {
-              build.onResolve({ filter: /.*/ }, (args) => {
-                const importer = args.importer || undefined;
-                const resolved = host.resolve(args.path, importer, KINDS[args.kind] ?? 'import');
+              const answer = (args: EsbuildResolveArgs, importer: string | undefined, resolved: BundleResolution | undefined): EsbuildResolveResult => {
                 if (!resolved) return { errors: [{ text: `Cannot resolve "${args.path}"${importer ? ` from ${importer}` : ''}` }] };
                 if ('external' in resolved) return { path: resolved.external, external: true };
                 return { path: resolved.path, namespace: NAMESPACE, ...(resolved.query ? { suffix: `?${resolved.query}` } : {}) };
+              };
+              build.onResolve({ filter: /.*/ }, (args) => {
+                const importer = args.importer || undefined;
+                const resolved = host.resolve(args.path, importer, KINDS[args.kind] ?? 'import');
+                // A promise only when the host returned one: every other import is answered in the same turn, as before.
+                return resolved instanceof Promise ? resolved.then((value) => answer(args, importer, value)) : answer(args, importer, resolved);
               });
               build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async (args) => {
                 const query = args.suffix?.startsWith('?') ? args.suffix.slice(1) : undefined;

@@ -25,7 +25,9 @@
  *   (`SHARED_NAME_PATTERNS`) — read-only, even to a service rooted at the
  *   workspace, so no application can plant code another one loads;
  * - platform paths (`/.bfwc/**`, at the file-system root and the workspace
- *   root) — read-only;
+ *   root) — read-only, except a state directory inside one that the platform granted
+ *   to ONE service (`grantState`: a Worker's KV/R2/Durable Object data), which that
+ *   service's own processes read and write and no other process sees;
  * - the directories above those, as directories (their names only);
  * - nothing else. Deliberately NOT shared: `.npmrc` (it carries registry
  *   tokens) and `.env*` at the workspace root (confidentiality is the point).
@@ -151,6 +153,8 @@ export class FsScopes {
   private entriesCache: readonly Known[] | undefined;
   /** Derived root lists, cleared with it. */
   private readonly memo = new Map<string, readonly string[]>();
+  /** Per (application, service): the state directories inside a platform path its own processes may write. */
+  private readonly stateDirs = new Map<string, string[]>();
 
   constructor(options: FsScopeOptions) {
     this.workspace = normalizePath(options.workspaceRoot);
@@ -266,6 +270,50 @@ export class FsScopes {
     return value;
   }
 
+  /**
+   * Let the processes of ONE service write `dir`, a directory inside a platform path (where the platform keeps that service's
+   * state). Only the platform calls this, never a process; a directory outside every platform path is refused, so a grant can
+   * never widen what a service writes in the project.
+   */
+  grantState(applicationId: string, serviceId: string, dir: string): void {
+    const at = normalizePath(dir);
+    if (!this.protectedPaths.some((held) => strictlyInside(at, held))) throw new TypeError(`${at} is not inside a platform path; a service's state directory is.`);
+    const key = keyOf(applicationId, serviceId);
+    const granted = this.stateDirs.get(key) ?? [];
+    if (granted.includes(at)) return;
+    this.stateDirs.set(key, [...granted, at]);
+    for (const view of this.views.values()) view.revision++; // a view made before the grant no longer shows that directory
+  }
+
+  /**
+   * `view` as the processes of `serviceId` hold it: the same view (services sharing a directory share it), plus writes into
+   * that service's own state directories. A service with none granted gets `view` itself.
+   */
+  forService(view: FsView, serviceId: string): FsView {
+    const granted = this.stateDirs.get(keyOf(view.applicationId, serviceId));
+    if (!granted) return view;
+    const scopes = this;
+    return {
+      applicationId: view.applicationId,
+      root: view.root,
+      get revision() { return view.revision; },
+      // Its own state (and the directories above it, as directories); everything else as the shared view has it.
+      visible: (path) => granted.some((dir) => isInsideDir(path, dir) || isInsideDir(dir, path)) || view.visible(path),
+      judge(op) {
+        const path = normalizePath(op.path);
+        // Inside its own state directory (never the directory itself, which the platform made and keeps).
+        if (!scopes.isSecret(path) && granted.some((dir) => strictlyInside(path, dir))) return ALLOW;
+        return view.judge(op);
+      },
+    };
+  }
+
+  /** Inside a state directory granted to some service. */
+  private isServiceState(path: string): boolean {
+    for (const dirs of this.stateDirs.values()) if (dirs.some((dir) => isInsideDir(path, dir))) return true;
+    return false;
+  }
+
   private isReadOnly(path: string): boolean {
     return this.protectedPaths.some((dir) => isInsideDir(path, dir)) || this.isShared(path);
   }
@@ -304,6 +352,8 @@ export class FsScopes {
         // Through a linked directory (not the service's own): never another application's files, never a secret file.
         if (hiddenThroughLink(path, root, linked, scopes.foreignRoots(foreignKey, applicationId, root))) return false;
         if (scopes.nestedRoots(nestedForeignKey, applicationId, root, true).some((dir) => isInsideDir(path, dir))) return false;
+        // A service's state directory is its own: this shared view shows none (`forService` adds the service's own back).
+        if (scopes.isServiceState(path)) return false;
         return readable.some((dir) => isInsideDir(path, dir) || isInsideDir(dir, path)) || scopes.isShared(path);
       },
       judge(op) {

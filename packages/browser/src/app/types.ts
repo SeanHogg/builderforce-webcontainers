@@ -94,6 +94,11 @@ export interface ApplicationHost extends AttributedProcesses {
    * leaves it out falls back to learning each root at its first spawn.
    */
   declareServiceRoots?(applicationId: string, roots: readonly string[], owner?: object): void;
+  /**
+   * Project paths (`ServiceSpec.reads`) the services of `applicationId` that run in `root` read beside it, told before any of them
+   * spawns. Read-only, and judged like a linked package: never inside another service's directory, never a secret file. A `PreviewRuntime` does.
+   */
+  declareServiceReads?(applicationId: string, root: string, reads: readonly string[]): void;
   /** The application was disposed for good (never on a stop or restart): its declared service directories are no one's any more. A `PreviewRuntime` does. */
   forgetServiceRoots?(applicationId: string, owner?: object): void;
   /**

@@ -21,12 +21,24 @@ import {
   type ProcessOptions,
   type SecurityContext,
   type ShieldDecision,
+  normalizePath,
 } from '@seanhogg/builderforce-webcontainers-core';
-import { FsScopes, type FsScopeOptions, type FsView } from './fsScope.js';
+import { FsScopes, opEvidence, type FsScopeOptions, type FsView } from './fsScope.js';
 import { linkedPackageDirs, type ManifestReader } from './linkedPackages.js';
 import { SpawnRefusedError, processQuota, type ProcessQuotaPolicy } from './processQuota.js';
 import type { CodeScanner, ScanIncompletePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import type { ShieldTelemetry } from '../security/shieldTelemetry.js';
+
+/** Why a process's file operation did not stay, for its service's log. */
+export function refusedFileMessage(op: string, path: string, reason: string): string {
+  const why = reason === 'fs.outside_app'
+    ? 'an application process writes only inside its own service directory'
+    : reason === 'fs.protected_path' ? 'that path is read-only to applications' : 'the operation is not one the runtime accepts';
+  return `The runtime refused ${op} ${path} (${reason}): ${why}. The change was undone, so the process will not find it.`;
+}
+
+/** The key of a service directory's declared `reads`. */
+const readsKey = (applicationId: string, root: string) => JSON.stringify([applicationId, normalizePath(root)]);
 
 /** A page-side start's options: a process's own options, plus who it is. */
 export interface SpawnOptions extends ProcessOptions {
@@ -81,6 +93,10 @@ export class ProcessIdentities {
   /** Running processes per application. */
   private readonly live = new Map<string, number>();
   private readonly scopes: FsScopes;
+  /** Per (application, service directory): the declared `reads`. */
+  private readonly reads = new Map<string, readonly string[]>();
+  /** Refused file operations already told to their service's log (one line per service, operation, path and reason). */
+  private readonly told = new Set<string>();
   private readonly quota: ProcessQuotaPolicy;
 
   /** `manifests`: where a service's `package.json` is read, to let its view read the local packages it links. */
@@ -108,8 +124,27 @@ export class ProcessIdentities {
       this.report(context, decision, { live: this.live.get(context.applicationId) ?? 0, depth, parentPid: 'parent' in origin ? origin.parent : null });
       throw new SpawnRefusedError(decision.reason);
     }
-    const view = inherited ? inherited.view : context.applicationId === WORKSPACE_APPLICATION ? undefined : this.scopes.view(context.applicationId, cwd, (accepts) => (this.manifests ? linkedPackageDirs(this.manifests, cwd, this.workspaceRoot, accepts, (message) => this.warn(context, message)) : []));
-    return { context, depth, view };
+    // What the view reads beside its directory: the packages its manifests link, and the paths its service declared (`reads`). Both go
+    // through the one linked policy (`FsScopes.view`): read-only, never inside another service's directory, never a secret file.
+    const view = inherited ? inherited.view : context.applicationId === WORKSPACE_APPLICATION ? undefined : this.scopes.view(context.applicationId, cwd, (accepts) => [
+      ...(this.manifests ? linkedPackageDirs(this.manifests, cwd, this.workspaceRoot, accepts, (message) => this.warn(context, message)) : []),
+      ...(this.reads.get(readsKey(context.applicationId, cwd)) ?? []),
+    ]);
+    // A child holds its parent's view; a service's first process gets the shared one plus that service's own state directories.
+    return { context, depth, view: inherited || !view ? view : this.scopes.forService(view, context.serviceId) };
+  }
+
+  /**
+   * Paths (absolute) the services of `applicationId` that run in `root` read beside it (the manifest's `reads`), known before any of
+   * them spawns. Declaring again replaces; it takes effect when the application's views are next built (a restart).
+   */
+  declareReads(applicationId: string, root: string, reads: readonly string[]): void {
+    this.reads.set(readsKey(applicationId, root), reads.map(normalizePath));
+  }
+
+  /** A directory inside a platform path that one service's own processes may write (`FsScopes.grantState`). */
+  grantState(context: SecurityContext, dir: string): void {
+    this.scopes.grantState(context.applicationId, context.serviceId, dir);
   }
 
   /** The service directories (absolute, in the process host's file system) an application will spawn in: known before any spawn. */
@@ -153,6 +188,20 @@ export class ProcessIdentities {
   attributedTo(pid: number, applicationId: string, serviceId?: string): boolean {
     const context = this.records.get(pid)?.context;
     return context !== undefined && context.applicationId === applicationId && (serviceId === undefined || context.serviceId === serviceId);
+  }
+
+  /**
+   * A file operation of a process was refused (its mirror is put back): reported like every decision, AND told once to the
+   * service's log, so the process's later "no such file" is never the only trace of why its write did not stay.
+   */
+  refused(context: SecurityContext, op: unknown, decision: ShieldDecision): void {
+    const evidence = opEvidence(op);
+    this.report(context, decision, evidence);
+    if (decision.allow) return;
+    const key = JSON.stringify([context.applicationId, context.serviceId, evidence.op, evidence.path, decision.reason]);
+    if (this.told.has(key)) return;
+    this.told.add(key);
+    this.warn(context, refusedFileMessage(evidence.op, evidence.path, decision.reason));
   }
 
   /** Tell `onWarning`; a throwing listener changes nothing. */

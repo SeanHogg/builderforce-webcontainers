@@ -21,7 +21,7 @@
  * data is kept under `/.bfwc/workers/<service>/`, outside the service's root.
  */
 import { readinessOf, type Acceptance, type RuntimeProvider, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
-import { resolveFrom, type Bundler, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
+import { projectToBase, resolveFrom, type Bundler, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { createNodeProvider, type NodeProviderOptions } from '../../app/nodeProvider.js';
 import type { NodeServiceHost } from '../../app/nodeReadiness.js';
 import { createEsbuildWasmBundler } from '../../esbuildWasm.js';
@@ -34,6 +34,12 @@ export interface WorkersProviderOptions extends NodeProviderOptions {
   fs: VirtualFileSystem;
   /** Default: esbuild-wasm, loaded on first use. */
   bundler?: () => Promise<Bundler>;
+  /**
+   * The project's directory as its processes see it (`PreviewRuntime.root`; default `/`). `fs` addresses the project from `/`;
+   * the Worker's process sees it below this, so every path handed to that process (the bundle, its state, a module left out of
+   * the bundle) is given below it.
+   */
+  root?: string;
 }
 
 export interface WorkersInvocation {
@@ -108,9 +114,12 @@ export function createWorkersProvider(host: NodeServiceHost, options: WorkersPro
       const root = service.root ?? '/';
       const config = readWorkerConfig(options.fs, root, invocation.config);
       const stateDir = `/.bfwc/workers/${service.id}`;
-      const entrySource = workerEntrySource(config.main, { bindings: config.bindings, crons: config.crons, root, stateDir, generateSecrets: invocation.generateSecrets, runCrons: invocation.runCrons });
-      const bundle = await bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig: config.tsconfig ?? pickTsconfig(root, (path) => options.fs.isFile(path)), outDir: `${stateDir}/dist` });
-      return startNode({ ...service, command: 'node', args: [bundle] }, context);
+      const inProcess = (path: string) => projectToBase(options.root ?? '/', path);
+      // The Worker's KV, R2 and Durable Object data: `/.bfwc` is read-only to application processes, this one directory is its own.
+      host.grantServiceState?.(context.security, stateDir);
+      const entrySource = workerEntrySource(config.main, { bindings: config.bindings, crons: config.crons, root: inProcess(root), stateDir: inProcess(stateDir), generateSecrets: invocation.generateSecrets, runCrons: invocation.runCrons });
+      const bundle = await bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig: config.tsconfig ?? pickTsconfig(root, (path) => options.fs.isFile(path)), outDir: `${stateDir}/dist`, inProcess, onWarning: (message) => host.warn?.(context.security, message) });
+      return startNode({ ...service, command: 'node', args: [inProcess(bundle)] }, context);
     },
   };
 }

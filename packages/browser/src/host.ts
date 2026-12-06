@@ -267,7 +267,9 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     portPolicy: processes.portPolicy,
     registerIngress: (applicationId, spec) => ingress.register(applicationId, spec),
     declareServiceRoots: (applicationId, roots, owner) => processes.declareServiceRoots(applicationId, serviceRootsInBase(root, roots), owner),
+    declareServiceReads: (applicationId, serviceRoot, reads) => processes.declareServiceReads(applicationId, projectToBase(root, serviceRoot), serviceRootsInBase(root, reads)),
     forgetServiceRoots: (applicationId, owner) => processes.forgetServiceRoots(applicationId, owner),
+    grantServiceState: (context, dir) => processes.grantServiceState(context, projectToBase(root, dir)),
     killApplication(applicationId, serviceId) {
       processes.killApplication(applicationId, serviceId);
       if (serviceId === undefined) origins.release(applicationId); // its relay closes; its origin stays its own
@@ -276,6 +278,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     createDatabaseWorker: () => databaseWorkers.create(),
     security: () => telemetry,
     onWarning: (listener) => warnings.on(({ context, message }) => listener(context, message)),
+    warn: (context, message) => warnings.emit({ context, message }),
     cookies,
     dispose() {
       stopRoots();

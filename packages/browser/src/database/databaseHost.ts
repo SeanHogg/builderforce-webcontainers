@@ -19,6 +19,7 @@ import { createChannelPair, type ByteChannel, type ConnectionHandler, type HttpH
 import { authenticateConnection, type ConnectionAuthenticator } from './pgAuthentication.js';
 import type { DatabaseControl } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { WorkerLike } from '../node/processHost.js';
+import { describeWorkerFailure } from '../workerFailure.js';
 import { RelayedChannels } from '../node/relayedChannels.js';
 import type { DatabaseLink, DatabaseOperation, FromDatabase } from './databaseProtocol.js';
 import { createLinkMux, workerLink } from './databaseLink.js';
@@ -208,7 +209,7 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
     role = 'owner';
     worker = options.createWorker();
     worker.onerror = (event) => {
-      options.log?.(`The database Worker failed: ${event?.message ?? 'unknown error'}`);
+      options.log?.(`The database Worker failed: ${describeWorkerFailure(event)}`);
       void end(1, 'The database Worker failed.');
     };
     const base = workerLink(worker);

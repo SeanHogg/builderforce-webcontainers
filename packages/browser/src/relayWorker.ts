@@ -12,6 +12,7 @@
 import type { WorkerLike } from './node/processHost.js';
 import type { WorkerKind } from './node/protocol.js';
 import { RELAY_SPAWN } from './protocol.js';
+import { describeWorkerFailure } from './workerFailure.js';
 
 type ToWorker = { kind: 'message'; data: unknown } | { kind: 'terminate' };
 /** `undeliverable`: the error is a message that could not cross between the origins (`messageerror`). */
@@ -78,7 +79,8 @@ export function bridgeWorker(port: MessagePort, worker: Worker): void {
     worker.terminate();
   };
   worker.onmessage = (event) => port.postMessage({ kind: 'message', data: event.data } satisfies FromWorker);
-  worker.onerror = (event) => port.postMessage({ kind: 'error', message: event.message || 'The process worker failed.' } satisfies FromWorker);
+  // The whole cause (message, stack, failing module): the ErrorEvent itself cannot cross to the host, so it crosses as its description.
+  worker.onerror = (event) => port.postMessage({ kind: 'error', message: describeWorkerFailure(event) } satisfies FromWorker);
   worker.onmessageerror = () => fail('from');
   port.onmessageerror = () => fail('to');
   port.onmessage = (event: MessageEvent<ToWorker>) => {

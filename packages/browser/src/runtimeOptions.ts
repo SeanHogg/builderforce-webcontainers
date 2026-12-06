@@ -341,8 +341,15 @@ export interface PreviewRuntime {
   registerIngress(applicationId: string, spec: ApplicationSpec): () => void;
   /** An application's service directories (`ServiceSpec.root`, project-relative), known before its services spawn: `startApplicationRuntime` calls it. */
   declareServiceRoots(applicationId: string, roots: readonly string[], owner?: object): void;
+  /** `ApplicationHost.declareServiceReads`: project paths the services in `root` read beside it (read-only, under the linked-package policy). */
+  declareServiceReads(applicationId: string, root: string, reads: readonly string[]): void;
   /** The application was disposed for good: `startApplicationRuntime` calls it (never on a stop or restart). */
   forgetServiceRoots(applicationId: string, owner?: object): void;
+  /**
+   * Let ONE service's own processes write `dir` (a project path inside `/.bfwc`): where a runtime provider keeps that service's
+   * state (a Worker's KV, R2 and Durable Object data). Every other process still only reads it; `/.bfwc` stays read-only otherwise.
+   */
+  grantServiceState(context: SecurityContext, dir: string): void;
   /** End every process attributed to an application (or one of its services): pass the runtime as `startApplicationRuntime`'s `processes`. */
   killApplication(applicationId: string, serviceId?: string): void;
   /** The application was disposed (`startApplicationRuntime` calls it): drop its `pip install` record and training state. */
@@ -357,6 +364,8 @@ export interface PreviewRuntime {
   security(): ShieldTelemetry;
   /** Warnings about a service (its linked-package list was cut short, a tsconfig alias has no owning package), with its identity; `startApplicationRuntime` writes them into the service's log. Returns the unsubscribe. */
   onWarning(listener: (context: SecurityContext, message: string) => void): () => void;
+  /** Raise such a warning: a runtime provider's own (the workers runtime left a module out of a Worker's bundle). Every `onWarning` listener hears it. */
+  warn(context: SecurityContext, message: string): void;
   /**
    * Cookies virtual servers set, per port. A service worker cannot set cookies,
    * so the runtime keeps them and sends them back on later requests (and

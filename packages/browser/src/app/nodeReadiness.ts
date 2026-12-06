@@ -35,6 +35,10 @@ export interface NodeServiceHost {
    * of waiting out its readiness timeout.
    */
   listProcesses?(): ReadonlyArray<{ ports: readonly number[] }>;
+  /** `PreviewRuntime.grantServiceState`: one service's own processes may write `dir` (a project path inside `/.bfwc`). A host without file scopes has nothing to grant. */
+  grantServiceState?(context: SecurityContext, dir: string): void;
+  /** A warning about a service, for its log (`PreviewRuntime.warn`). A host without the seam drops it. */
+  warn?(context: SecurityContext, message: string): void;
 }
 
 /** 2xx and 3xx count as answering. */

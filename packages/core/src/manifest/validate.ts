@@ -97,6 +97,24 @@ function validateReadiness(readiness: unknown, path: string, issues: Issues): vo
   checkDuration(readiness.timeout, `${path}.timeout`, issues);
 }
 
+/** A project path as its segments (`/scripts/lib`, `scripts\lib/` → `['scripts', 'lib']`). */
+const pathSegments = (path: string): string[] => path.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.');
+
+/** Why a service may not declare `read` in its `reads`, or undefined when it may. */
+function readPathProblem(read: string, serviceId: string, services: Record<string, unknown>): string | undefined {
+  const segments = pathSegments(read);
+  if (segments.length === 0) return 'Expected a path below the project root, such as "/scripts/lib".';
+  if (segments.includes('..')) return 'It has a ".." segment.';
+  if (segments.includes('.bfwc')) return 'It is inside .bfwc, which belongs to the runtime.';
+  for (const [otherId, other] of Object.entries(services)) {
+    if (otherId === serviceId || !isRecord(other) || typeof other.root !== 'string') continue;
+    const root = pathSegments(other.root);
+    // A service without a root (or rooted at the project) owns no directory of its own to keep others out of.
+    if (root.length > 0 && root.every((segment, at) => segments[at] === segment)) return `It is inside the root of service "${otherId}"; one service never reads another's directory.`;
+  }
+  return undefined;
+}
+
 function validateServices(services: Record<string, unknown>, resources: Record<string, unknown>, issues: Issues): void {
   const portOwners = new Map<number, string[]>();
   for (const [id, entry] of Object.entries(services)) {
@@ -124,6 +142,10 @@ function validateServices(services: Record<string, unknown>, resources: Record<s
     for (const dependency of stringArray(entry.dependsOn, `${path}.dependsOn`, issues)) {
       if (!hasOwnKey(services, dependency)) issues.push(manifestIssue('unknown-service', `${path}.dependsOn`, { value: dependency }));
     }
+    stringArray(entry.reads, `${path}.reads`, issues).forEach((read, index) => {
+      const detail = readPathProblem(read, id, services);
+      if (detail) issues.push(manifestIssue('invalid-value', `${path}.reads.${index}`, { value: read, detail }));
+    });
     validateReadiness(entry.readiness, `${path}.readiness`, issues);
     checkEnum(entry.restart, RESTARTS, `${path}.restart`, issues);
     if (entry.env !== undefined && !(isRecord(entry.env) && Object.values(entry.env).every((value) => typeof value === 'string'))) {

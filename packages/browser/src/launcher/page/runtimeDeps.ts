@@ -30,6 +30,6 @@ export const runtimeDeps: BootDeps = {
     createPhpProvider(runtime, { fs: runtime.fs, php: PHP_OPTIONS, platform: runtime.phpPlatform }),
     createDotnetProvider(runtime, { fs: runtime.fs }),
     createRustProvider(runtime, { fs: runtime.fs }),
-    createWorkersProvider(runtime, { fs: runtime.fs }),
+    createWorkersProvider(runtime, { fs: runtime.fs, root: runtime.root }),
   ],
 };

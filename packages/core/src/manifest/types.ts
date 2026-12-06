@@ -156,6 +156,11 @@ export interface ManifestService {
   uses?: string[];
   /** Service ids that must be ready first. */
   dependsOn?: string[];
+  /**
+   * Project paths outside `root` this service READS (`"/scripts/lib"`: a monorepo's shared scripts or config), from the project
+   * root. Read-only, and never a secret file inside them. No `..` segment, nothing inside `.bfwc`, nothing inside another service's `root`.
+   */
+  reads?: string[];
   readiness?: ManifestReadiness;
   restart?: ManifestRestart;
   /** Wins over everything the runtime injects. */

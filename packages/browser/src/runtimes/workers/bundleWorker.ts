@@ -3,12 +3,13 @@
  * runtime without workerd: ESM, the `workerd`/`worker` package conditions,
  * tsconfig `paths`, and the platform modules (`cloudflare:workers`,
  * `@cloudflare/containers`) swapped for the shims in `shims/`. Node built-ins stay
- * external, for the runtime to provide. The output is written under `outDir` in
- * the VFS.
+ * external, for the runtime to provide; so does a module the bundler's engine cannot
+ * take (unparseableModules.ts). The output is written under `outDir` in the VFS.
  */
 import { IMPORT_CONDITIONS, aliasTargets, dirname, pathAliasesFrom, resolveFrom, resolveNodeModule, type Bundler, type BundleHost, type BundleResolution, type PathAlias, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { jsonc } from '../../shared/jsonc.js';
 import { SHIM_ALIASES, SHIM_ROOT, SHIM_SOURCES } from './shims/index.js';
+import { bundleLeavingOutUnparseable } from './unparseableModules.js';
 
 const CONDITIONS = ['workerd', 'worker', 'browser', ...IMPORT_CONDITIONS.filter((condition) => condition !== 'node')];
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.mjs', '.cjs', '.json'];
@@ -90,13 +91,18 @@ export interface BundleWorkerOptions {
   entrySource: string;
   tsconfig?: string;
   outDir: string;
+  /** Told of each module left out of the bundle (unparseableModules.ts), for the service's log. */
+  onWarning?(message: string): void;
+  /** A project path as the process that runs the bundle sees it (default: unchanged): where a module left out of the bundle is imported from. */
+  inProcess?(path: string): string;
 }
 
 /** Bundle `entrySource`, write every output file under `outDir`; the path of the entry's bundle. */
 export async function bundleWorker(options: BundleWorkerOptions): Promise<string> {
   const entry = `${SHIM_ROOT}/entry.js`;
   const host = createWorkerHost(options.fs, options.tsconfig, { [entry]: options.entrySource });
-  const output = await options.bundler.bundle({ entryPoints: [entry], host, define: {}, jsx: { runtime: 'automatic', importSource: 'react' }, minify: false, splitting: false });
+  const output = await bundleLeavingOutUnparseable({ fs: options.fs, bundler: options.bundler, onWarning: options.onWarning, inProcess: options.inProcess }, host, (guarded) =>
+    options.bundler.bundle({ entryPoints: [entry], host: guarded, define: {}, jsx: { runtime: 'automatic', importSource: 'react' }, minify: false }));
   const js = output.entries[entry]?.js;
   if (!js) throw new Error('The bundler produced no output for the Worker.');
   for (const file of output.files) {

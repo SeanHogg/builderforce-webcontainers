@@ -14,7 +14,7 @@ import type { VirtualFileSystem } from '../vfs.js';
 import { dirname, extname, join } from '../paths.js';
 import { esmToCjs, ESM_MARK, hasModuleSyntax, mayBeEsm, rewriteDynamicImports, WAIT_FOR_IMPORTS } from './esm.js';
 import { createEsmRuntime } from './esmRuntime.js';
-import { modulePatches, type ModulePatchRegistry } from './modulePatches.js';
+import { modulePatches, moduleReplacements, type ModulePatchRegistry, type ModuleReplacementRegistry } from './modulePatches.js';
 import { findPackageScope, IMPORT_CONDITIONS, nodeModulePaths, REQUIRE_CONDITIONS, resolveMap, resolveNodeModule, type Resolution } from './resolve.js';
 
 export interface LoaderOptions {
@@ -30,6 +30,8 @@ export interface LoaderOptions {
   syncSpawn?: boolean;
   /** Patches applied to a package's main entry on first load. Defaults to the runtime's registry. */
   patches?: ModulePatchRegistry;
+  /** Packages whose main entry the runtime answers itself (a native addon). Defaults to the runtime's registry. */
+  replacements?: ModuleReplacementRegistry;
 }
 
 export interface NodeModule {
@@ -296,47 +298,60 @@ export function createModuleSystem(options: LoaderOptions) {
       module.id = '.';
     }
     cache[filename] = module;
-    try {
-      const handler = Module._extensions[extname(filename)] ?? Module._extensions['.js']!;
-      handler(module, filename);
-    } catch (error) {
-      delete cache[filename];
-      throw error;
+    if (!replacePackageMain(module, filename)) {
+      try {
+        const handler = Module._extensions[extname(filename)] ?? Module._extensions['.js']!;
+        handler(module, filename);
+      } catch (error) {
+        delete cache[filename];
+        throw error;
+      }
+      patchPackageMain(module, filename);
     }
-    patchPackageMain(module, filename);
     module.loaded = true;
     return module;
+  }
+
+  /**
+   * The registered package `filename` is the MAIN entry of, if any. The name comes from the path (`…/node_modules/<name>/…`,
+   * `@scope/name` too), so a file outside any registered package returns before any package.json is read.
+   */
+  function registeredMainOf(filename: string, registry: { has(name: string): boolean; size: number }): string | undefined {
+    if (!registry.size) return undefined;
+    const lastNodeModules = filename.lastIndexOf('/node_modules/');
+    if (lastNodeModules < 0) return undefined;
+    const segments = filename.slice(lastNodeModules + '/node_modules/'.length).split('/');
+    const name = segments[0]!.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]!;
+    if (!registry.has(name)) return undefined;
+    const root = filename.slice(0, lastNodeModules + '/node_modules/'.length) + name;
+    const pkg = findPackageScope(fs, root)?.pkg;
+    if (!pkg) return undefined;
+    // The main entry is `exports["."]` (require condition) when the package declares exports, else the directory's `main`.
+    const exported = pkg.exports !== undefined && pkg.exports !== null ? resolveMap(pkg.exports, '.', REQUIRE_CONDITIONS) : undefined;
+    if (typeof exported === 'string') return join(root, exported) === filename ? name : undefined;
+    try {
+      const main = resolveNodeModule(fs, root, '/', { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin, extensions: probeExtensions });
+      return 'path' in main && main.path === filename ? name : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** The one seam for module patches: a package's main entry gets its registered patch, once, as it first loads. */
   function patchPackageMain(module: Module, filename: string): void {
     const patches = options.patches ?? modulePatches;
-    if (!patches.size) return;
-    // The name comes from the path (`…/node_modules/<name>/…`, `@scope/name` too), so a file outside any
-    // registered package returns before any package.json is read.
-    const lastNodeModules = filename.lastIndexOf('/node_modules/');
-    if (lastNodeModules < 0) return;
-    const segments = filename.slice(lastNodeModules + '/node_modules/'.length).split('/');
-    const name = segments[0]!.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]!;
-    const patch = patches.get(name);
-    if (!patch) return;
-    const root = filename.slice(0, lastNodeModules + '/node_modules/'.length) + name;
-    const pkg = findPackageScope(fs, root)?.pkg;
-    if (!pkg) return;
-    // The main entry is `exports["."]` (require condition) when the package declares exports, else the directory's `main`.
-    let isMain = false;
-    const exported = pkg.exports !== undefined && pkg.exports !== null ? resolveMap(pkg.exports, '.', REQUIRE_CONDITIONS) : undefined;
-    if (typeof exported === 'string') {
-      isMain = join(root, exported) === filename;
-    } else {
-      try {
-        const main = resolveNodeModule(fs, root, '/', { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin, extensions: probeExtensions });
-        isMain = 'path' in main && main.path === filename;
-      } catch {
-        return;
-      }
-    }
-    if (isMain) module.exports = patch(module.exports, { packageName: name, syncSpawn: options.syncSpawn === true, env: (options.globals.process as { env?: Record<string, string | undefined> } | undefined)?.env ?? {} });
+    const name = registeredMainOf(filename, patches);
+    if (name === undefined) return;
+    module.exports = patches.get(name)!(module.exports, { packageName: name, syncSpawn: options.syncSpawn === true, env: (options.globals.process as { env?: Record<string, string | undefined> } | undefined)?.env ?? {} });
+  }
+
+  /** The seam for module replacements: a registered package's main entry is not run; the runtime's implementation is its exports. */
+  function replacePackageMain(module: Module, filename: string): boolean {
+    const replacements = options.replacements ?? moduleReplacements;
+    const name = registeredMainOf(filename, replacements);
+    if (name === undefined) return false;
+    module.exports = replacements.get(name)!({ packageName: name, builtin: (builtin) => options.builtin(builtin) });
+    return true;
   }
 
   function makeRequire(module: Module) {

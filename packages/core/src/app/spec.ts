@@ -77,6 +77,8 @@ export interface ServiceSpec {
   port?: number;
   /** Services that must be ready before this one starts. */
   dependsOn?: string[];
+  /** Project paths outside `root` the service's processes read (read-only; a secret file inside one stays hidden). */
+  reads?: string[];
   /** Default `{ kind: 'started' }` for a `training` service, else `{ kind: 'port' }` when it has a port, else `{ kind: 'exit-zero' }`. */
   readiness?: ReadinessSpec;
   /** Default `never` for a `training` service, else `on-failure`. */
