@@ -22,7 +22,7 @@
  * batch is sent. The VFS has no symbolic links: a link reaches the page as a
  * copy of what it points to.
  */
-import { dirname, join, normalizePath, type VfsOp, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
+import { dirname, join, joinContents, normalizePath, type VfsOp, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 
 export const PROJECT_MOUNT = '/project';
 
@@ -110,6 +110,10 @@ export function applyOpsToMount(FS: EmscriptenFsCore, ops: readonly VfsOp[]): vo
       FS.mkdirTree(dirname(target));
       if (isDirectory(FS, target)) removeTree(FS, target);
       FS.writeFile(target, op.content);
+    } else if (op.op === 'append') {
+      FS.mkdirTree(dirname(target));
+      if (isDirectory(FS, target)) removeTree(FS, target);
+      FS.writeFile(target, isFile(FS, target) ? joinContents(FS.readFile(target), op.content) : op.content);
     } else if (op.op === 'mkdir') FS.mkdirTree(target);
     else removeTree(FS, target);
   }

@@ -7,7 +7,7 @@
  * database's bytes never pass through here: each database participant owns its
  * own export.
  */
-import { mountSnapshot, PERSISTED_FORMAT_VERSION, type FileContent, type VfsOp, type VfsSnapshots, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
+import { carriesContent, mountSnapshot, PERSISTED_FORMAT_VERSION, type FileContent, type VfsOp, type VfsSnapshots, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { wholePack } from '../node/blobPack.js';
 import type { SnapshotStore } from '../snapshotStore.js';
 import type { RecoveryParticipant } from './environmentRecovery.js';
@@ -26,8 +26,8 @@ export interface VfsParticipantOptions {
   id?: string;
 }
 
-/** A recorded op; a write's contents are payload `payload` (text when `text`). */
-type RecordedOp = { op: 'write'; path: string; payload: number; text: boolean } | { op: 'remove' | 'mkdir'; path: string };
+/** A recorded op; a write's (or an append's) contents are payload `payload` (text when `text`). */
+type RecordedOp = { op: 'write' | 'append'; path: string; payload: number; text: boolean } | { op: 'remove' | 'mkdir'; path: string };
 
 interface VfsRecord extends PersistedRecord {
   kind: 'vfs';
@@ -52,11 +52,11 @@ export function createVfsParticipant(options: VfsParticipantOptions): RecoveryPa
       const snapshot = options.snapshots.snapshot();
       const payloads: Uint8Array[] = [await wholePack(snapshot)]; // the contents may live in a Blob (node/blobPack.ts)
       const ops = snapshot.ops.map((op): RecordedOp => {
-        if (op.op !== 'write') return op;
+        if (!carriesContent(op)) return op;
         const content = op.content;
         const text = typeof content === 'string';
         payloads.push(text ? encoder.encode(content) : content);
-        return { op: 'write', path: op.path, payload: payloads.length - 1, text };
+        return { op: op.op, path: op.path, payload: payloads.length - 1, text };
       });
       await saveRecord<VfsRecord>(options.store, options.key, { formatVersion: PERSISTED_FORMAT_VERSION, kind: 'vfs', seq: snapshot.seq, ops }, payloads, redact);
     },
@@ -70,9 +70,9 @@ export function createVfsParticipant(options: VfsParticipantOptions): RecoveryPa
         return bytes;
       };
       const ops = record.ops.map((op): VfsOp => {
-        if (op.op !== 'write') return op;
+        if (op.op !== 'write' && op.op !== 'append') return op;
         const content: FileContent = op.text ? decoder.decode(payload(op.payload)) : payload(op.payload);
-        return { op: 'write', path: op.path, content };
+        return { op: op.op, path: op.path, content };
       });
       const pack = payload(PACK_PAYLOAD);
       mountSnapshot(options.fs, { pack: pack.buffer.slice(pack.byteOffset, pack.byteOffset + pack.byteLength) as ArrayBuffer, ops, seq: record.seq });

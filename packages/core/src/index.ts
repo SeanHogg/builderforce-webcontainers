@@ -1,4 +1,4 @@
-export { VirtualFileSystem } from './vfs.js';
+export { VirtualFileSystem, joinContents } from './vfs.js';
 export type { FileContent, FileTree, FlatFiles, FsChange } from './vfs.js';
 export type { DirectoryEntry, HeldContent, MountStats, SeedContent, VirtualFileSystemOptions, WatchOptions } from './vfs.js';
 export { applyOps, carriesContent, changeToOp } from './vfs/journal.js';

@@ -81,12 +81,12 @@ export interface FsView {
   judge(op: VfsOp): OpVerdict;
 }
 
-/** Exactly the journal's op kinds, with a string path and (for a write) string or byte content. */
+/** Exactly the journal's op kinds, with a string path and (for a write or an append) string or byte content. */
 export function isJournalOp(op: unknown): op is VfsOp {
   if (typeof op !== 'object' || op === null) return false;
   const { op: kind, path, content } = op as { op?: unknown; path?: unknown; content?: unknown };
   if (typeof path !== 'string' || path === '') return false;
-  if (kind === 'write') return typeof content === 'string' || content instanceof Uint8Array;
+  if (kind === 'write' || kind === 'append') return typeof content === 'string' || content instanceof Uint8Array;
   return kind === 'remove' || kind === 'mkdir';
 }
 

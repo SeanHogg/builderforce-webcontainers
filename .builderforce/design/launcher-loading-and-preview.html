@@ -161,7 +161,7 @@ table.impact th{color:var(--bf-muted);font-weight:600}
 </div>
 
 <h2 class="section">B. More than one website: choosing what the preview shows</h2>
-<p class="why">Every service that serves a page gets a button at the top of the Preview panel. The default is the first frontend, as today (<span class="mono">primaryServiceOf</span>), marked "default". A service that isn't serving yet shows its state and can't be clicked. The choice is remembered per project. The service card header switch stays, labelled "Shown in preview".</p>
+<p class="why">Every service that serves a page gets a button at the top of the Preview panel. The default is the first frontend, as today (<span class="mono">primaryServiceOf</span>), marked "default". A service that isn't serving yet shows its state and can't be clicked. The service card header switch stays, labelled "Shown in preview".</p>
 
 <div class="frame">
   <div class="bf-header">
@@ -191,7 +191,7 @@ table.impact th{color:var(--bf-muted);font-weight:600}
 </div>
 <div class="callouts">
   <div class="callout"><b>Who gets a button</b>Services that serve HTTP pages (<span class="mono">isPreviewable</span>): a frontend, or a worker whose role is "site". APIs are listed under Services but don't get a preview button. The switcher stays hidden while there is only one website.</div>
-  <div class="callout"><b>Default</b>The first frontend in the manifest, unchanged. An optional <span class="mono">"preview": true</span> on a service in builderforce.json would choose it explicitly (open question 1).</div>
+  <div class="callout"><b>Default</b>The first frontend in the manifest, unchanged. A service marked <span class="mono">"preview": true</span> in builderforce.json is the default; with none marked, the first website.</div>
   <div class="callout"><b>Not serving yet</b>The button shows the service's state and can't be clicked. If the chosen site restarts, the existing "returns to it when it is serving" rule applies and its button shows "restarting".</div>
   <div class="callout"><b>URL bar</b>Shows exactly which origin is framed, with reload and open-in-new-tab, so a 200 or 404 in the frame can be checked outside it.</div>
 </div>
@@ -211,10 +211,10 @@ table.impact th{color:var(--bf-muted);font-weight:600}
   </tbody>
 </table>
 
-<h2 class="section">Open questions</h2>
+<h2 class="section">Decisions (user, 2026-12-06)</h2>
 <div class="open"><ol>
-  <li>Default website: keep "first frontend in the manifest", or add an explicit <span class="mono">"preview": true</span> flag in builderforce.json?</li>
-  <li>Remember the chosen website per project across launches (localStorage), or reset to the default each launch?</li>
+  <li>Default website: the service marked <span class="mono">"preview": true</span> in builderforce.json. If none is marked, the first website (first previewable service in manifest order).</li>
+  <li>No remembering: every launch starts on the default. A choice lasts only for that launch.</li>
 </ol></div>
 </main>
 <script>

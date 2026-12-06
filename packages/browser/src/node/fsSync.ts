@@ -26,6 +26,7 @@
  */
 import {
   applyOps,
+  carriesContent,
   changeToOp,
   isInsideDir,
   normalizePath,
@@ -158,7 +159,7 @@ export class FsSync<Peer> {
   /** Send the code files a process wrote to the scanner. */
   private queueScan(outbox: Outbox, applied: readonly FsOp[]): void {
     if (!this.scanGate) return;
-    const paths = applied.filter((op) => op.op === 'write' && isScannableCodePath(op.path)).map((op) => op.path);
+    const paths = applied.filter((op) => carriesContent(op) && isScannableCodePath(op.path)).map((op) => op.path);
     if (paths.length) this.scanGate.enqueue(outbox.context, paths);
   }
 
