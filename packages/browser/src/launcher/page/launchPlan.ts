@@ -164,9 +164,14 @@ export interface PreviewCandidate {
  * here and is never remembered (`previewTarget.ts`).
  */
 export function primaryServiceOf<T extends PreviewCandidate>(services: readonly T[]): T | undefined {
-  return (
-    services.find((service) => service.preview && service.url) ??
-    services.find((service) => service.role === 'frontend' && service.url) ??
-    services.find((service) => service.url)
-  );
+  const withUrl = services.filter((service) => service.url);
+  return preferredSiteOf(withUrl) ?? withUrl[0];
+}
+
+/**
+ * The ONE preference rule for which service is the website, in manifest order: the one marked `preview: true`, else the
+ * first `frontend` or `site`. Both `primaryServiceOf` (among the ones with a URL) and `intendedPreviewOf` (among all) use it.
+ */
+export function preferredSiteOf<T extends Pick<PreviewCandidate, 'role' | 'preview'>>(services: readonly T[]): T | undefined {
+  return services.find((service) => service.preview) ?? services.find((service) => service.role === 'frontend' || service.role === 'site');
 }

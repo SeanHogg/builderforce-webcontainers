@@ -103,6 +103,27 @@ describe('launchLog', () => {
     });
   });
 
+  it('regression: a one-shot that exits 0 logs "<service> finished" once', () => {
+    const { log, lines, at } = make();
+    at(3000);
+    log.services([{ id: 'install-api', oneShot: true, state: 'stopped', exitCode: 1 }]);
+    expect(lines).toEqual([]);
+    log.services([{ id: 'install-api', oneShot: true, state: 'stopped', exitCode: 0 }]);
+    log.services([{ id: 'install-api', oneShot: true, state: 'stopped', exitCode: 0 }]);
+    expect(lines).toEqual(['0:03 install-api finished']);
+    expect(log.timings().services).toEqual([{ id: 'install-api', event: 'finished', atMs: 3000 }]);
+  });
+
+  it('regression: a service logs "<service> ready (port N)" once, without a port just "ready"', () => {
+    const { log, lines, at } = make();
+    log.services([{ id: 'api', oneShot: false, state: 'starting', port: 8787 }]);
+    expect(lines).toEqual([]);
+    at(12_000);
+    log.services([{ id: 'api', oneShot: false, state: 'running', port: 8787 }, { id: 'db', oneShot: false, state: 'running' }]);
+    log.services([{ id: 'api', oneShot: false, state: 'running', port: 8787 }]);
+    expect(lines).toEqual(['0:12 api ready (port 8787)', '0:12 db ready']);
+  });
+
   it('writes under the id the log panel and diagnostics print as [launcher]', () => {
     expect(LAUNCH_LOG_ID).toBe('launcher');
   });
@@ -130,6 +151,15 @@ describe('diagnostics: Launch timings', () => {
     expect(report).toContain('- files: start 0:00, took 1:23');
     expect(report).toContain('- build: start 1:23, running');
     expect(report).toContain('Total: 1:30');
+  });
+
+  it('regression: the report lists each service\'s ready or finished time', () => {
+    const report = buildDiagnosticsReport({
+      ...base,
+      timings: { steps: [], services: [{ id: 'install-api', event: 'finished', atMs: 5000 }, { id: 'web', event: 'ready', atMs: 65_000 }] },
+    });
+    expect(report).toContain('- service install-api: finished at 0:05');
+    expect(report).toContain('- service web: ready at 1:05');
   });
 
   it('without timings there is no such section', () => {

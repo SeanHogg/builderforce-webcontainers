@@ -5,7 +5,7 @@
  * fails or disappears.
  */
 import { describe, expect, it } from 'vitest';
-import { createPreviewSelection, defaultPreviewOf, isPreviewable, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
+import { createPreviewSelection, defaultPreviewOf, isPreviewable, previewUrlOf, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
 
 const db: PreviewableService = { id: 'db', type: 'database', state: 'running', port: 5432 };
 const install: PreviewableService = { id: 'install-web', type: 'application', state: 'stopped' };
@@ -25,7 +25,9 @@ describe('isPreviewable', () => {
   it('not while stopped or failed, even with the URL it last had', () => {
     expect(isPreviewable({ ...api, state: 'failed' })).toBe(false);
     expect(isPreviewable({ ...api, state: 'stopped' })).toBe(false);
-    expect(defaultPreviewOf([{ ...web, state: 'failed' }, api])?.id).toBe('api');
+    // The frontend is the intended site: while it is down there is no default (the backend does not take its place).
+    expect(defaultPreviewOf([{ ...web, state: 'failed' }, api])).toBeUndefined();
+    expect(defaultPreviewOf([{ ...api, state: 'failed' }, { ...db, state: 'running' }, { ...install }])).toBeUndefined();
   });
 
   it('never a database, by type — whatever it is named or serves', () => {
@@ -135,5 +137,21 @@ describe('regression: a crash the runtime restarts', () => {
 
   it('a held stop step waits in the pure resolver', () => {
     expect(resolvePreviewTarget([db, { ...api, state: 'stopped', url: undefined }, web], 'api', true)).toEqual({ target: web, selected: 'api', waiting: 'api' });
+  });
+});
+
+describe('previewUrlOf', () => {
+  it('joins the path under a url that ends with a slash', () => {
+    expect(previewUrlOf('https://x.example/__port/8788/', '/health')).toBe('https://x.example/__port/8788/health');
+  });
+
+  it('joins the path under a url with no trailing slash', () => {
+    expect(previewUrlOf('https://x.example/__port/8788', '/health')).toBe('https://x.example/__port/8788/health');
+    expect(previewUrlOf('https://x.example/__port/8788/', 'health')).toBe('https://x.example/__port/8788/health');
+  });
+
+  it('is the url itself with no path (or "/")', () => {
+    expect(previewUrlOf('https://x.example/__port/8788/', undefined)).toBe('https://x.example/__port/8788/');
+    expect(previewUrlOf('https://x.example/__port/8788/', '/')).toBe('https://x.example/__port/8788/');
   });
 });

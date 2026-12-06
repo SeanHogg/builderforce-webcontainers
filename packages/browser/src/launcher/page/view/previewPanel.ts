@@ -8,8 +8,9 @@
  * While no service serves a page, the body can hold the loading panel (`showLoading`); it
  * gives way to the frame the first time a page is served and never comes back.
  */
-import type { LauncherLabels } from '../../labels.js';
+import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { previewPageHref } from '../../protocol.js';
+import { previewUrlOf } from '../previewTarget.js';
 import { el, replaceChildren } from './dom.js';
 import { createPreviewSwitcher, type PreviewSwitcherProps } from './previewSwitcher.js';
 
@@ -19,7 +20,9 @@ export interface PreviewPanelActions {
 }
 
 export function createPreviewPanel(labels: LauncherLabels, actions: PreviewPanelActions = {}) {
-  const emptyBody = () => [el('p', { className: 'bf-empty', text: labels.noPreview })];
+  // The empty state's text: "No service serves a page yet", or what the intended site is doing (`waiting`).
+  let emptyText = labels.noPreview;
+  const emptyBody = () => [el('p', { className: 'bf-empty', text: emptyText })];
   const body = el('div', { className: 'bf-preview-body' }, emptyBody());
   const link = el('a', { className: 'bf-link', attrs: { target: '_blank', rel: 'noopener noreferrer', hidden: '' }, text: labels.openInNewTab });
   const title = el('h2', { text: labels.preview });
@@ -54,9 +57,15 @@ export function createPreviewPanel(labels: LauncherLabels, actions: PreviewPanel
   return {
     root,
     /** Show `url` (the service `serviceId` serves); undefined clears the frame. `note` (or none) is the live notice beside it. */
-    show(url: string | undefined, serviceId?: string, note?: string): void {
+    show(url: string | undefined, serviceId?: string, note?: string, healthPath?: string): void {
       if (notice.textContent !== (note ?? '')) notice.textContent = note ?? '';
-      if (url === shown) return;
+      // A backend has no page at "/": the caller gives the health path it answers, and `url` is framed under it.
+      if (url && healthPath) url = previewUrlOf(url, healthPath);
+      const heading = !serviceId ? labels.preview : healthPath ? `${labels.preview} · ${formatLabel(labels.previewHealth, { service: serviceId, path: healthPath })}` : `${labels.preview} · ${serviceId}`;
+      if (url === shown) {
+        if (title.textContent !== heading && url) title.textContent = heading;
+        return;
+      }
       shown = url;
       if (!url) {
         link.hidden = true;
@@ -67,8 +76,15 @@ export function createPreviewPanel(labels: LauncherLabels, actions: PreviewPanel
       loading = undefined;
       link.href = previewPageHref(url);
       link.hidden = false;
-      title.textContent = serviceId ? `${labels.preview} · ${serviceId}` : labels.preview;
+      title.textContent = heading;
       replaceChildren(body, [el('iframe', { className: 'bf-frame', attrs: { src: url, title: serviceId ?? labels.preview } })]);
+    },
+    /** Say in the empty state what the intended site is doing (undefined: the generic text). It never replaces a frame or the loading panel. */
+    waiting(text?: string): void {
+      const next = text ?? labels.noPreview;
+      if (next === emptyText) return;
+      emptyText = next;
+      if (!shown && !loading) replaceChildren(body, emptyBody());
     },
     /** Put `panel` (the loading panel) in the body until a page is served. A no-op once one was. */
     showLoading(panel: HTMLElement): void {

@@ -140,4 +140,9 @@ describe('primaryServiceOf', () => {
     expect(primaryServiceOf([{ id: 'web', role: 'frontend' }, { id: 'api', url: 'a' }])?.id).toBe('api');
     expect(primaryServiceOf([{ id: 'db' }])).toBeUndefined();
   });
+
+  it('shares the preference rule with intendedPreviewOf: preview first, then frontend or site', () => {
+    expect(primaryServiceOf([{ id: 'api', url: 'a' }, { id: 'docs', role: 'site', url: 'd' }])?.id).toBe('docs');
+    expect(primaryServiceOf([{ id: 'web', role: 'frontend', url: 'w' }, { id: 'console', preview: true, url: 'c' }])?.id).toBe('console');
+  });
 });

@@ -4,19 +4,24 @@
  * manifest produced and the runtime's service states: no service is named here.
  */
 import { readinessOf, roleOf, type ApplicationSpec, type ServiceState } from '@seanhogg/builderforce-webcontainers-core/app';
+import { formatLabel, type LauncherLabels } from '../labels.js';
 import type { FilesPlan, FilesProgress, LaunchStep, PlannedService } from './launchProgress.js';
 import { formatCount as count } from './loadingMath.js';
 
 /** The manifest's services as the launch plans them, in manifest order (the spec is the one derivation of them, databases included). */
 export function plannedServicesOf(spec: ApplicationSpec): PlannedService[] {
-  return spec.services.map((service) => ({
-    id: service.id,
-    type: service.type,
-    ...(service.type === 'application' ? { role: roleOf(service) } : {}),
-    ...(service.port !== undefined ? { port: service.port } : {}),
-    oneShot: readinessOf(service).kind === 'exit-zero',
-    dependsOn: [...(service.dependsOn ?? [])],
-  }));
+  return spec.services.map((service) => {
+    const readiness = readinessOf(service);
+    return {
+      id: service.id,
+      type: service.type,
+      ...(service.type === 'application' ? { role: roleOf(service) } : {}),
+      ...(service.port !== undefined ? { port: service.port } : {}),
+      ...(readiness.kind === 'http' ? { healthPath: readiness.path } : {}),
+      oneShot: readiness.kind === 'exit-zero',
+      dependsOn: [...(service.dependsOn ?? [])],
+    };
+  });
 }
 
 /** A service as the steps read it: the runtime's state for it (`discovered` before it reports), and whether it runs to completion. */
@@ -31,6 +36,8 @@ export interface LaunchStepsInput {
   progress?: FilesProgress;
   filesDone: boolean;
   services: readonly StepService[];
+  /** The start step's detail templates. */
+  labels: Pick<LauncherLabels, 'startRunning' | 'startRunningStarting'>;
 }
 
 /** The state the runtime gives a service while it builds (`preparing`: its install and bundle, before it starts). */
@@ -73,8 +80,15 @@ export function launchStepsOf(input: LaunchStepsInput): LaunchStep[] {
   steps.push({ id: 'build', state: stateOf([], filesDone, filesDone && built, building) });
 
   if (running.length > 0) {
-    const up = running.every((service) => service.state === 'running');
-    steps.push({ id: 'start', state: stateOf(running, filesDone, up, running.some((service) => UNDER_WAY.has(service.state) && !BUILDING.has(service.state))), detail: String(running.length) });
+    const notUp = running.filter((service) => service.state !== 'running');
+    const up = notUp.length === 0;
+    const text = input.labels;
+    const values = { ready: running.length - notUp.length, total: running.length, ids: notUp.map((service) => service.id).join(', ') };
+    steps.push({
+      id: 'start',
+      state: stateOf(running, filesDone, up, running.some((service) => UNDER_WAY.has(service.state) && !BUILDING.has(service.state))),
+      detail: formatLabel(up ? text.startRunning : text.startRunningStarting, values),
+    });
   }
   return steps;
 }

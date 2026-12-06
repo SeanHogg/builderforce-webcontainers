@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { primaryServiceOf } from '../../src/launcher/page/launchPlan.js';
-import { createPreviewSelection, defaultPreviewOf, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
+import { createPreviewSelection, defaultPreviewOf, intendedPreviewOf, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
 
 const site = (id: string, extra: Partial<PreviewableService> = {}): PreviewableService => ({ id, type: 'application', role: 'frontend', state: 'running', port: 3000, url: `https://${id}.example/`, ...extra });
 
@@ -31,13 +31,41 @@ describe('the default preview', () => {
     expect(defaultPreviewOf([api, site('worker', { role: 'backend' })])?.id).toBe('api');
   });
 
-  it('a marked service that is not previewable now (stopped, or no URL yet) gives way to the first previewable one', () => {
-    expect(defaultPreviewOf([site('web'), site('docs', { preview: true, state: 'stopped' })])?.id).toBe('web');
-    expect(defaultPreviewOf([site('docs', { preview: true, url: undefined }), site('web')])?.id).toBe('web');
+  it('a marked service that is not previewable now (stopped, or no URL yet) is still the intended one: no default until it serves', () => {
+    expect(defaultPreviewOf([site('web'), site('docs', { preview: true, state: 'stopped' })])).toBeUndefined();
+    expect(defaultPreviewOf([site('docs', { preview: true, url: undefined }), site('web')])).toBeUndefined();
   });
 
   it('a marked backend is the default even with a frontend before it', () => {
     expect(defaultPreviewOf([site('web'), site('console', { role: 'backend', preview: true })])?.id).toBe('console');
+  });
+
+  it('regression: a backend that serves first does not become the default preview while the frontend is starting', () => {
+    const documents = site('documents', { role: 'backend', port: 8788 });
+    const web = site('web', { state: 'starting', url: undefined });
+    expect(defaultPreviewOf([documents, web])).toBeUndefined();
+    expect(resolvePreviewTarget([documents, web]).target).toBeUndefined();
+    expect(intendedPreviewOf([documents, web])?.id).toBe('web');
+  });
+
+  it('regression: the default preview is the frontend once it is running', () => {
+    const documents = site('documents', { role: 'backend', port: 8788 });
+    expect(defaultPreviewOf([documents, site('web')])?.id).toBe('web');
+    expect(resolvePreviewTarget([documents, site('web')]).target?.id).toBe('web');
+  });
+
+  it('regression: with no frontend or preview service, the first running service is the default', () => {
+    const starting = site('documents', { role: 'backend', state: 'starting', url: undefined });
+    const api = site('api', { role: 'backend', port: 8787 });
+    expect(intendedPreviewOf([starting, api])).toBeUndefined();
+    expect(defaultPreviewOf([starting, api])?.id).toBe('api');
+  });
+
+  it('the intended site is never a database, and an explicit choice may still be a starting service with a URL', () => {
+    const db = site('db', { type: 'database', role: 'frontend', preview: true });
+    expect(intendedPreviewOf([db])).toBeUndefined();
+    const starting = site('web', { state: 'starting' });
+    expect(resolvePreviewTarget([starting, site('api', { role: 'backend' })], 'web').target?.id).toBe('web');
   });
 
   it('regression: a choice made during a launch is kept in memory only: a fresh selection starts on the default', () => {

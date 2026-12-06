@@ -92,14 +92,17 @@ describe('loadingController', () => {
     expect(view.header.setStatus.mock.calls.length).toBe(during);
   });
 
-  it('regression: observe latches once a page is served: later events and stop() change nothing', () => {
+  it('regression: pageShown latches once a page is served: later events and stop() change nothing', () => {
     const { controller, view, panel, flush } = setup();
     controller.observe([serving]);
+    expect(vi.getTimerCount()).toBe(1);
+    controller.pageShown();
     expect(vi.getTimerCount()).toBe(0);
     const heading = panel.querySelector('h2')!.textContent;
     const calls = view.services.setPlanned.mock.calls.length;
+    const queued = frames.length; // observe() above only asked for a redraw; nothing after pageShown() may ask for another
     controller.onProgress({ files: 5, bytes: MB, folder: 'web', path: 'web/a' });
-    expect(frames).toHaveLength(0);
+    expect(frames).toHaveLength(queued);
     controller.stop('failed');
     flush();
     expect(panel.querySelector('h2')!.textContent).toBe(heading);
@@ -148,5 +151,44 @@ describe('loadingController', () => {
     controller.onPlan(plan);
     expect(view.logs.append.mock.calls[0]![0]).toMatchObject({ serviceId: 'launcher', source: 'runtime' });
     expect(logLines().some((text) => text.includes('plan: 100 files, 100 MB in 1 folders'))).toBe(true);
+  });
+});
+
+describe('loadingController: services', () => {
+  const documents: ServiceSnapshot = { id: 'documents', type: 'application', runtime: 'workers', role: 'backend', state: 'running', restarts: 0, port: 8788, url: 'https://documents-8788.preview.localhost/' };
+  const installDone: ServiceSnapshot = { id: 'install', type: 'application', runtime: 'node', role: 'backend', state: 'stopped', exitCode: 0, restarts: 0 };
+
+  it('regression: the loading panel does not end when only a backend serves (only the view framing a page ends it)', () => {
+    const { controller, view, panel, flush, logLines } = setup();
+    controller.filesRead();
+    controller.observe([installDone, documents, starting]);
+    flush();
+    expect(vi.getTimerCount()).toBe(1);
+    expect(logLines().some((text) => text.includes('launch ended'))).toBe(false);
+    expect(panel.textContent).toContain('0 of 1 running · starting: web');
+    expect(view.services.setPlanned).toHaveBeenLastCalledWith(planned, false);
+    controller.pageShown();
+    controller.pageShown();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(logLines().filter((text) => text.includes('launch ended'))).toHaveLength(1);
+  });
+
+  it(`regression: a service's first running state logs "<service> ready (port N)" once, also after the panel ended`, () => {
+    const { controller, logLines } = setup();
+    controller.observe([serving]);
+    controller.pageShown();
+    expect(logLines().filter((text) => text.includes('web ready (port 3000)'))).toHaveLength(1);
+    controller.observe([serving, documents]);
+    controller.observe([serving, documents]);
+    expect(logLines().filter((text) => text.includes('documents ready (port 8788)'))).toHaveLength(1);
+    expect(logLines().filter((text) => text.includes('web ready'))).toHaveLength(1);
+  });
+
+  it('regression: a one-shot that exits 0 logs "<service> finished" once', () => {
+    const { controller, logLines } = setup();
+    controller.observe([installDone]);
+    controller.observe([installDone]);
+    expect(logLines().filter((text) => text.includes('install finished'))).toHaveLength(1);
+    expect(controller.timings().services).toEqual([{ id: 'install', event: 'finished', atMs: 0 }]);
   });
 });

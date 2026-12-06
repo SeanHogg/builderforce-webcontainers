@@ -8,10 +8,9 @@
 import type { ServiceSnapshot } from '../../app/types.js';
 import type { LauncherLabels } from '../labels.js';
 import { launchStepsOf, type StepService } from './launchSteps.js';
-import { createLaunchLog, LAUNCH_LOG_ID, type ScanReport } from './launchLog.js';
+import { createLaunchLog, LAUNCH_LOG_ID, type ScanReport, type ServiceReport } from './launchLog.js';
 import type { FilesPlan, FilesProgress, PlannedService } from './launchProgress.js';
 import { filesPercent, loadingStatusOf, type LoadingOutcome } from './loadingMath.js';
-import { defaultPreviewOf } from './previewTarget.js';
 import { createLoadingPanel } from './view/loadingPanel.js';
 import type { LauncherView } from './view/launcherView.js';
 
@@ -33,6 +32,12 @@ const nextFrame = (draw: () => void): void => {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => draw());
   else setTimeout(draw, 16);
 };
+
+/** A runtime snapshot as the launch log reads it: its state, port and exit code, and whether the manifest plans it as a one-shot. */
+function serviceReportOf(snapshot: ServiceSnapshot, planned: readonly PlannedService[]): ServiceReport {
+  const { id, state, port, exitCode } = snapshot;
+  return { id, state, oneShot: planned.find((entry) => entry.id === id)?.oneShot ?? false, ...(port !== undefined ? { port } : {}), ...(exitCode !== undefined ? { exitCode } : {}) };
+}
 
 export function createLoadingController(options: LoadingControllerOptions) {
   const { labels, view, planned } = options;
@@ -61,7 +66,7 @@ export function createLoadingController(options: LoadingControllerOptions) {
   function draw(withStatus = true, outcome?: LoadingOutcome): void {
     queued = false;
     if (finished) return;
-    const steps = launchStepsOf({ ...(plan ? { plan } : {}), ...(progress ? { progress } : {}), filesDone, services: stepServices() });
+    const steps = launchStepsOf({ ...(plan ? { plan } : {}), ...(progress ? { progress } : {}), filesDone, services: stepServices(), labels });
     log.steps(steps);
     panel.update({
       title: options.title,
@@ -116,17 +121,20 @@ export function createLoadingController(options: LoadingControllerOptions) {
       view.services.setPlanned(planned, false);
       request();
     },
-    /** The runtime's services changed: the steps follow them; the panel goes away once a page is served. */
+    /** The runtime's services changed: the steps follow them; the panel goes away once the intended site is running. Service ready/finished lines keep being logged after that. */
     observe(list: readonly ServiceSnapshot[]): void {
       snapshots = list;
-      if (!finished && defaultPreviewOf(list)) {
-        draw(false);
-        log.end('page');
-        finished = true;
-        clearInterval(clock);
-        return;
-      }
+      // The log keeps recording each service's first ready / finished after the panel is gone.
+      log.services(list.map((snapshot) => serviceReportOf(snapshot, planned)));
       request();
+    },
+    /** The preview started framing a service (the view's one resolver decided, or the user picked one): the panel ends and its clock stops. Once. */
+    pageShown(): void {
+      if (finished) return;
+      draw(false);
+      log.end('page');
+      finished = true;
+      clearInterval(clock);
     },
     /**
      * The launch ended with no page served (`failed`, or services up and none serving): the panel says so, the clock stops

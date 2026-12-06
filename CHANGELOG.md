@@ -5,6 +5,20 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.46
+
+- **The launcher waits for your website, not the first thing that listens.** The default preview is the service marked
+  `"preview": true`, else the first frontend or site, and the loading panel stays up until that service is running. A
+  backend that starts first no longer takes over the preview or ends the loading panel.
+- **You can see services start.** The "Start services" step reads "3 of 4 running · starting: web". The log adds one
+  line per service as it becomes ready ("documents ready (port 8788)") or finishes ("migrate finished"), also after the
+  panel has gone, and Copy diagnostics lists each service's time under "Launch timings".
+- **While the website is down the preview says so.** "web is starting…", "web is restarting…" or "web stopped: see its
+  Logs", instead of an empty frame.
+- **A backend in the preview shows its health check.** Choosing an API Worker frames its readiness path (for example
+  `/health`) instead of "/", which it does not serve, and the preview title says so. Picking a card during loading
+  ends the loading panel.
+
 ## What's new in 2026.11.45
 
 - **The launcher no longer freezes while reading a large project.** On Node 26 the read stopped after about 8 MB

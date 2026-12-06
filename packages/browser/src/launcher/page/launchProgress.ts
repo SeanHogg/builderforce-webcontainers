@@ -66,6 +66,8 @@ export interface PlannedService {
   type: string;
   role?: string;
   port?: number;
+  /** The path its http readiness probes (`/health`): what the preview frames for a backend with no page at `/`. */
+  healthPath?: string;
   /** One-shot (runs to completion: installs, migrations) rather than long-running. */
   oneShot: boolean;
   /** Ids this service waits for (manifest dependencies). */

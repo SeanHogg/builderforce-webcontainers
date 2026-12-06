@@ -59,6 +59,12 @@ export interface LauncherLabels {
   copyDiagnosticsFailed: string;
   preview: string;
   openInNewTab: string;
+  /** The preview title when a backend shows its health page: `{service}`, `{path}`. */
+  previewHealth: string;
+  /** The preview's empty state while the intended site is not running: `{service}`. */
+  previewWaitingStarting: string;
+  previewWaitingRestarting: string;
+  previewWaitingStopped: string;
   noPreview: string;
   /** A preview tab or frame no service worker serves yet (the preview origin's bootstrap page). */
   previewStarting: string;
@@ -185,6 +191,16 @@ export interface LauncherLabels {
   /** `{outcome}`: one of `launchLogPageServed`, `loadingFailed`, `loadingEndedNoPage`. */
   launchLogEnded: string;
   launchLogPageServed: string;
+  /** `{service}`. */
+  launchLogServiceReady: string;
+  /** `{service}`, `{port}`. */
+  launchLogServiceReadyPort: string;
+  /** `{service}`. */
+  launchLogServiceFinished: string;
+  /** The start step's detail: `{ready}` of `{total}` long-running services are running. */
+  startRunning: string;
+  /** The same while some are not up: `{ids}` are still starting. */
+  startRunningStarting: string;
   /** The launcher server cannot be reached (header, loading panel and issues). */
   connectionLost: string;
   /** Shown in the loading panel and logged when this tab already started this launch. */
@@ -239,6 +255,10 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   copyDiagnosticsFailed: 'Copy failed',
   preview: 'Preview',
   openInNewTab: 'Open in new tab',
+  previewHealth: '{service} · health ({path})',
+  previewWaitingStarting: '{service} is starting…',
+  previewWaitingRestarting: '{service} is restarting…',
+  previewWaitingStopped: '{service} stopped: see its Logs',
   noPreview: 'No service serves a page yet.',
   previewStarting: 'Starting the preview…',
   previewNotRunning: 'This preview is not running. Keep the launcher tab open, or start the project again with bfwc-launch.',
@@ -323,6 +343,11 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   launchLogScan: 'scanning: {files} files found · now {folder}',
   launchLogEnded: 'launch ended: {outcome}',
   launchLogPageServed: 'a page is served',
+  launchLogServiceReady: '{service} ready',
+  launchLogServiceReadyPort: '{service} ready (port {port})',
+  launchLogServiceFinished: '{service} finished',
+  startRunning: '{ready} of {total} running',
+  startRunningStarting: '{ready} of {total} running · starting: {ids}',
   connectionLost: 'Lost the connection to the launcher. Is bfwc-launch still running? If it was restarted, open its new link once it is running.',
   pageReloaded: 'Page reloaded: restarting the launch. Builds and the database are reused.',
   hideFinished: 'Hide finished ({count})',

@@ -6,7 +6,8 @@
  * No DOM and no clock of its own: `now` and `write` are given, so every line is tested with a fake clock.
  */
 import { formatLabel, type LauncherLabels } from '../labels.js';
-import type { FilesPlan, FilesProgress, LaunchStep, LaunchStepId } from './launchProgress.js';
+import type { ServiceSnapshot } from '../../app/types.js';
+import type { FilesPlan, FilesProgress, LaunchStep, LaunchStepId, PlannedService } from './launchProgress.js';
 import { clockOf, filesPercent, formatCount, megabytesOf, stepName, type LoadingOutcome } from './loadingMath.js';
 
 /** The log's service id: the Logs panel and the diagnostics print it as `[launcher]`. */
@@ -26,9 +27,14 @@ export interface LaunchTimings {
   plan?: { files: number; bytes: number; folders: number };
   /** Each step that began: when (ms since the launch started) and how long it took (absent while it runs). */
   steps: { id: LaunchStepId; startMs: number; durationMs?: number }[];
+  /** Each service's first time up (`ready`, long-running) or done (`finished`, a one-shot that exited 0), ms since the launch started. */
+  services?: { id: string; event: 'ready' | 'finished'; atMs: number }[];
   /** The launch's length once it ended. */
   totalMs?: number;
 }
+
+/** A service as the log reads it each time the runtime reports: the runtime's state, port and exit code, and the manifest's one-shot-ness. */
+export type ServiceReport = Pick<ServiceSnapshot, 'id' | 'state' | 'port' | 'exitCode'> & Pick<PlannedService, 'oneShot'>;
 
 export type LaunchEnd = 'page' | LoadingOutcome;
 
@@ -93,6 +99,24 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
         }
       }
     },
+    /**
+     * What the runtime reports: a line the first time a long-running service is `running` ("web ready (port 3000)") and the
+     * first time a one-shot is `stopped` with exit 0 ("install-web finished"), each also kept in the timings.
+     */
+    services(list: readonly ServiceReport[]): void {
+      for (const service of list) {
+        const event = service.oneShot ? (service.state === 'stopped' && service.exitCode === 0 ? 'finished' : undefined) : service.state === 'running' ? 'ready' : undefined;
+        if (!event || (timings.services ?? []).some((known) => known.id === service.id && known.event === event)) continue;
+        (timings.services ??= []).push({ id: service.id, event, atMs: elapsed() });
+        line(
+          event === 'finished'
+            ? formatLabel(labels.launchLogServiceFinished, { service: service.id })
+            : service.port === undefined
+              ? formatLabel(labels.launchLogServiceReady, { service: service.id })
+              : formatLabel(labels.launchLogServiceReadyPort, { service: service.id, port: service.port }),
+        );
+      }
+    },
     /** A scan of the project, for the scan that runs before the plan: a line at most every 5 s. */
     scan(report: ScanReport): void {
       const at = now();
@@ -112,7 +136,7 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
       line(text);
     },
     timings(): LaunchTimings {
-      return { ...timings, steps: timings.steps.map((step) => ({ ...step })) };
+      return { ...timings, steps: timings.steps.map((step) => ({ ...step })), ...(timings.services ? { services: timings.services.map((service) => ({ ...service })) } : {}) };
     },
   };
 }

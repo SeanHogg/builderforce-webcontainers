@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApplicationSpec, ServiceSpec, ServiceState } from '@seanhogg/builderforce-webcontainers-core/app';
 import { launchStepsOf, plannedServicesOf, type StepService } from '../../src/launcher/page/launchSteps.js';
+import { DEFAULT_LAUNCHER_LABELS as labels } from '../../src/launcher/labels.js';
 import type { FilesPlan } from '../../src/launcher/page/launchProgress.js';
 
 const app = (...services: ServiceSpec[]): ApplicationSpec => ({ projectId: 'p', services });
@@ -22,6 +23,12 @@ describe('plannedServicesOf', () => {
     ]);
   });
 
+  it('regression: plannedServicesOf carries healthPath from an http readiness, and only from that', () => {
+    const planned = plannedServicesOf(app(node('documents', { port: 8788, readiness: { kind: 'http', path: '/health' } }), node('api', { port: 8787 })));
+    expect(planned[0]).toMatchObject({ id: 'documents', healthPath: '/health' });
+    expect(planned[1]).not.toHaveProperty('healthPath');
+  });
+
   it('a service with no port and no readiness is one-shot (the default readiness is exit-zero); one with a port is not', () => {
     expect(plannedServicesOf(app(node('a'), node('b', { port: 1234 }))).map((service) => service.oneShot)).toEqual([true, false]);
   });
@@ -30,7 +37,7 @@ describe('plannedServicesOf', () => {
 const plan: FilesPlan = { root: '/p', totalFiles: 7708, totalBytes: 100, folders: [], skipped: [] };
 const at = (id: string, state: ServiceState, oneShot = false): StepService => ({ id, state, oneShot });
 const steps = (services: StepService[], extra: { filesDone?: boolean; files?: number } = {}) =>
-  launchStepsOf({ plan, ...(extra.files !== undefined ? { progress: { files: extra.files, bytes: 0, folder: '', path: '' } } : {}), filesDone: extra.filesDone ?? false, services });
+  launchStepsOf({ plan, ...(extra.files !== undefined ? { progress: { files: extra.files, bytes: 0, folder: '', path: '' } } : {}), filesDone: extra.filesDone ?? false, services, labels });
 const states = (list: ReturnType<typeof steps>) => Object.fromEntries(list.map((step) => [step.id, step.state]));
 
 describe('launchStepsOf', () => {
@@ -44,7 +51,7 @@ describe('launchStepsOf', () => {
   });
 
   it('without a plan yet, files is active with no detail', () => {
-    expect(launchStepsOf({ filesDone: false, services: [] })[0]).toEqual({ id: 'files', state: 'active' });
+    expect(launchStepsOf({ filesDone: false, services: [], labels })[0]).toEqual({ id: 'files', state: 'active' });
   });
 
   it('tasks are the one-shot services, named by id, done once every one has completed', () => {
@@ -64,9 +71,16 @@ describe('launchStepsOf', () => {
     expect(states(steps([at('install-x', 'stopped', true), at('one', 'starting'), at('two', 'starting')], { filesDone: true })).build).toBe('done');
   });
 
+  it('regression: the start step reads "3 of 4 running · starting: web"', () => {
+    const list = steps([at('install-x', 'stopped', true), at('db', 'running'), at('documents', 'running'), at('api', 'running'), at('web', 'starting')], { filesDone: true });
+    expect(list.find((step) => step.id === 'start')?.detail).toBe('3 of 4 running · starting: web');
+    const all = steps([at('db', 'running'), at('web', 'running')], { filesDone: true });
+    expect(all.find((step) => step.id === 'start')?.detail).toBe('2 of 2 running');
+  });
+
   it('start is done when every long-running service is running, with their count', () => {
     const list = steps([at('install-x', 'stopped', true), at('one', 'running'), at('two', 'starting')], { filesDone: true });
-    expect(list.find((step) => step.id === 'start')).toEqual({ id: 'start', state: 'active', detail: '2' });
+    expect(list.find((step) => step.id === 'start')).toEqual({ id: 'start', state: 'active', detail: '1 of 2 running · starting: two' });
     expect(states(steps([at('install-x', 'stopped', true), at('one', 'running'), at('two', 'running')], { filesDone: true })).start).toBe('done');
   });
 

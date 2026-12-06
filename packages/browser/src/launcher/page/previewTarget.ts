@@ -6,8 +6,9 @@
  * port, and a URL the runtime has assigned for that port (`ServiceSnapshot.url`, the
  * one place a preview URL is derived). A port-less one-off is never previewable.
  *
- * With nothing chosen the preview shows the default (`primaryServiceOf`: the service marked
- * `preview: true`, else the first frontend, else the first service serving a page). The choice
+ * With nothing chosen the preview shows the default (`defaultPreviewOf`: the intended site (the service marked
+ * `preview: true`, else the first frontend or site) once it is running; with none intended, `primaryServiceOf` over the
+ * running ones). Until then there is no default and the loading panel stays. The choice
  * lasts for this launch only: nothing here is stored. A chosen service stays chosen
  * while it is on its way back — starting, stopping, a crash the runtime will restart
  * (`failed` with `error.willRestart`), or `stopped` during a restart the user asked for
@@ -16,7 +17,7 @@
  * and the default shows, with the choice reported as `lost`.
  */
 import type { ServiceType } from '@seanhogg/builderforce-webcontainers-core/app';
-import { primaryServiceOf } from './launchPlan.js';
+import { preferredSiteOf, primaryServiceOf } from './launchPlan.js';
 
 export interface PreviewableService {
   id: string;
@@ -49,9 +50,42 @@ export interface PreviewResolution<T> {
   lost?: string;
 }
 
-/** The default preview: the primary service among the previewable ones. */
+/**
+ * The service the manifest means the preview to show, in manifest order: the one marked `preview: true`, else the first
+ * `frontend` or `site`, else none. It looks at every service, serving or not (a database never), so a backend that serves
+ * first cannot take the place of a site that is still compiling.
+ */
+export function intendedPreviewOf<T extends PreviewableService>(services: readonly T[]): T | undefined {
+  return preferredSiteOf(services.filter((service) => service.type !== 'database'));
+}
+
+export type WaitingState = 'starting' | 'restarting' | 'stopped';
+
+/**
+ * What the preview says about the intended site while it is not running: `restarting` (a restart the user asked for is
+ * under way, or a crash the runtime restarts), `stopped` (stopped or failed for good: see its Logs) or `starting`.
+ */
+export function waitingStateOf(service: PreviewableService, restartAsked: boolean): WaitingState {
+  if (restartAsked || (service.state === 'failed' && service.error?.willRestart === true) || service.state === 'stopping') return 'restarting';
+  return service.state === 'stopped' || service.state === 'failed' ? 'stopped' : 'starting';
+}
+
+const isReady = (service: PreviewableService): boolean => isPreviewable(service) && service.state === 'running';
+
+/**
+ * The default preview: the intended site once it is running, else nothing yet (the caller keeps waiting). With no intended
+ * site, the primary service among the running ones that serve a page.
+ */
 export function defaultPreviewOf<T extends PreviewableService>(services: readonly T[]): T | undefined {
-  return primaryServiceOf(services.filter(isPreviewable));
+  const intended = intendedPreviewOf(services);
+  if (intended) return isReady(intended) ? intended : undefined;
+  return primaryServiceOf(services.filter(isReady));
+}
+
+/** `url` (a preview URL, usually ending in `/`) with `path` under it: `…/__port/8788/` + `/health` is `…/__port/8788/health`. No path (or `/`) is `url` itself. */
+export function previewUrlOf(url: string, path?: string): string {
+  if (!path || path === '/') return url;
+  return `${url.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 }
 
 /** True when `service`, not serving now, is coming back on its own (or through the restart `held` names). */

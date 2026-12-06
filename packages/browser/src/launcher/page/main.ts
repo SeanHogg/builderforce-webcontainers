@@ -84,8 +84,11 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
-  const loading = createLoadingController({ labels, view, title: plan.header.name, planned: plannedServicesOf(plan.spec), reloaded: hold.reloaded === true });
+  const planned = plannedServicesOf(plan.spec);
+  view.setPlannedServices(planned);
+  const loading = createLoadingController({ labels, view, title: plan.header.name, planned, reloaded: hold.reloaded === true });
   hold.loading = loading;
+  view.onFramed(loading.pageShown);
   view.setLaunchTimings(loading.timings);
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
@@ -115,8 +118,9 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
   const refresh = () => {
     const services = application.listServices();
-    view.update(services);
+    // The loading controller first, so its ready lines come before the line that says the launch ended (the view frames a page).
     loading.observe(services);
+    view.update(services);
   };
   application.onStateChange(refresh);
   application.onError(refresh);

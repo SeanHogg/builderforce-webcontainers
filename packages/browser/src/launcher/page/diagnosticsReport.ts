@@ -56,10 +56,11 @@ export interface DiagnosticsState {
 }
 
 function timingsSection(timings: LaunchTimings): string[] {
-  const { plan, steps, totalMs } = timings;
+  const { plan, steps, services = [], totalMs } = timings;
   const lines = [
     plan ? `Plan: ${plan.files} files, ${megabytesOf(plan.bytes)} MB, ${plan.folders} folders` : 'Plan: (not received)',
     ...steps.map((step) => `- ${step.id}: start ${clockOf(step.startMs)}, ${step.durationMs === undefined ? 'running' : `took ${clockOf(step.durationMs)}`}`),
+    ...services.map((service) => `- service ${service.id}: ${service.event} at ${clockOf(service.atMs)}`),
   ];
   if (totalMs !== undefined) lines.push(`Total: ${clockOf(totalMs)}`);
   return section('Launch timings', lines, '(none)');
