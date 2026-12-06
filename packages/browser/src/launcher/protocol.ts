@@ -17,6 +17,9 @@ export const LAUNCH_TOKEN_PARAM = 'token';
 /** The files request's query parameter naming a folder to read first; repeated, one per folder. */
 export const FILES_FIRST_PARAM = 'first';
 
+/** The files request's flag (`only=1`): read only what some process's view can open (server/readScope.ts), not the rest of the project. */
+export const FILES_ONLY_PARAM = 'only';
+
 /** The launcher's API paths, on the host page's origin only. */
 export const LAUNCH_PATHS = {
   launch: '/__bf/launch.json',

@@ -5,13 +5,17 @@
  *
  * ONE port, ONE adapter: sucrase (pure JS). Every caller that needs a sync
  * transpile — the esbuild module patch today, anything like it later — goes
- * through `transformSync` here; nothing else imports sucrase.
+ * through `transformSync` here, and one that needs a script's top-level
+ * declarations (the `vm` module) through `topLevelFunctionDeclarations`;
+ * nothing else imports sucrase.
  *
  * Limits (sucrase is a transpiler, not a type checker or a downleveler): types
  * are stripped without type information (no `const enum` inlining across files,
  * no `isolatedModules` diagnostics), and syntax is never lowered to a `target`.
  */
 import { transform, type Transform } from 'sucrase';
+import { parse } from 'sucrase/dist/parser/index.js';
+import { IdentifierRole } from 'sucrase/dist/parser/tokenizer/index.js';
 
 export type SyncLoader = 'ts' | 'tsx' | 'js' | 'jsx';
 
@@ -92,4 +96,25 @@ export function transformSync(code: string, options: SyncTransformOptions): Sync
   }
   const map = options.sourcemap && result.sourceMap ? JSON.stringify({ ...result.sourceMap, sourcesContent: [code] }) : '';
   return { code: result.code, map, warnings: [] };
+}
+
+/**
+ * The names of a script's top-level function declarations (`function f`, `async function f`, `function* f`,
+ * `async function* f`), read by sucrase's parser: never a function in a block, a class body, an object or an expression.
+ * Throws the parser's error for a script it cannot read.
+ */
+export function topLevelFunctionDeclarations(code: string): string[] {
+  // A `#!` line is not JavaScript the parser takes; blanking it keeps every offset.
+  const source = code.startsWith('#!') ? code.replace(/^#![^\n]*/, (line) => ' '.repeat(line.length)) : code;
+  const { tokens } = parse(source, false, false, false);
+  const names: string[] = [];
+  for (let at = 1; at < tokens.length; at++) {
+    const token = tokens[at]!;
+    if (token.identifierRole !== IdentifierRole.TopLevelDeclaration) continue;
+    // The name of a declaration whose keyword is `function` (or `function*`).
+    const before = tokens[at - 1]!;
+    const keyword = source.slice(before.start, before.end) === '*' && at > 1 ? tokens[at - 2]! : before;
+    if (source.slice(keyword.start, keyword.end) === 'function') names.push(source.slice(token.start, token.end));
+  }
+  return [...new Set(names)];
 }

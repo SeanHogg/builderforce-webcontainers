@@ -4,7 +4,7 @@ import { ctorParameterEdits } from './ctorParameters.js';
 import { scanSource } from './imports.js';
 import { resourceEdits } from './resources.js';
 import { signalMemberEdits } from './signalMembers.js';
-import { applyEdits } from './syntax.js';
+import { applyEdits } from '../sourceEdits.js';
 import { ANGULAR_MAJORS } from './versions.js';
 import { isRegistryRange } from '../packageCdn.js';
 import { rangeMajor } from '../pinGroups.js';

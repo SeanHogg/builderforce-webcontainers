@@ -12,7 +12,7 @@ import { PROJECT_LIMITS, type LauncherReport, type LaunchInfo } from '../protoco
 import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
 import { bootApplication } from './bootApplication.js';
 import { createLaunchClient, readLaunchToken, type LaunchClient } from './launchConfig.js';
-import { planLaunch, serviceRootsOf } from './launchPlan.js';
+import { planLaunch, projectReadOf } from './launchPlan.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
 import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
@@ -62,7 +62,8 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
-  const snapshot = await client.files(serviceRootsOf(plan.spec));
+  const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
+  const snapshot = await client.files(read.first, { only: read.only });
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {
     const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxMegabytes: PROJECT_LIMITS.maxTotalBytes / (1024 * 1024) };

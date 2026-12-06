@@ -49,22 +49,10 @@
  */
 import { acceptLinked, acceptsLinked, hiddenThroughLink, isNpmrcName, type LinkedPolicy } from './linkedAccess.js';
 import { ALLOW, deny, dirname, basename, isInsideDir, join, normalizePath, type ShieldDecision, type VfsOp } from '@seanhogg/builderforce-webcontainers-core';
+import { SHARED_DEPENDENCIES, SHARED_NAME_PATTERNS } from '../shared/sharedRoot.js';
 
-/** Read-only to applications, relative to the workspace root: what installs write and every service resolves. */
-export const SHARED_DEPENDENCIES: readonly string[] = Object.freeze([
-  'node_modules',
-  'package.json',
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  'yarn.lock',
-  'bun.lock',
-  'bun.lockb',
-]);
-
-/** Files directly in the workspace root shared read-only by name: the TypeScript configs services extend. */
-export const SHARED_NAME_PATTERNS: readonly RegExp[] = Object.freeze([/^tsconfig(?:\..*)?\.json$/]);
+/** The workspace root's shared entries (shared/sharedRoot.ts, the one list the launcher's project read uses too). */
+export { SHARED_DEPENDENCIES, SHARED_NAME_PATTERNS };
 
 export interface FsScopeOptions {
   /** The project's directory in the process host's file system (`ProcessHostOptions.cwd`). */
@@ -155,6 +143,8 @@ export class FsScopes {
   private readonly memo = new Map<string, readonly string[]>();
   /** Per (application, service): the state directories inside a platform path its own processes may write. */
   private readonly stateDirs = new Map<string, string[]>();
+  /** Per shared view: the view each service holds (`forService`), made once. */
+  private readonly serviceViews = new WeakMap<FsView, Map<string, FsView>>();
 
   constructor(options: FsScopeOptions) {
     this.workspace = normalizePath(options.workspaceRoot);
@@ -287,25 +277,34 @@ export class FsScopes {
 
   /**
    * `view` as the processes of `serviceId` hold it: the same view (services sharing a directory share it), plus writes into
-   * that service's own state directories. A service with none granted gets `view` itself.
+   * that service's own state directories. A service with none granted gets `view` itself. The same (view, service) always
+   * gets the same object, so its processes share one supply (warm spare, mirror) as they would the shared view.
    */
   forService(view: FsView, serviceId: string): FsView {
-    const granted = this.stateDirs.get(keyOf(view.applicationId, serviceId));
-    if (!granted) return view;
+    const key = keyOf(view.applicationId, serviceId);
+    if (!this.stateDirs.has(key)) return view;
+    const held = this.serviceViews.get(view) ?? new Map<string, FsView>();
+    this.serviceViews.set(view, held);
+    const known = held.get(serviceId);
+    if (known) return known;
     const scopes = this;
-    return {
+    // Read at each call: a directory granted later (a Worker's state after its home) counts without a new object.
+    const granted = () => scopes.stateDirs.get(key) ?? [];
+    const own: FsView = {
       applicationId: view.applicationId,
       root: view.root,
       get revision() { return view.revision; },
       // Its own state (and the directories above it, as directories); everything else as the shared view has it.
-      visible: (path) => granted.some((dir) => isInsideDir(path, dir) || isInsideDir(dir, path)) || view.visible(path),
+      visible: (path) => granted().some((dir) => isInsideDir(path, dir) || isInsideDir(dir, path)) || view.visible(path),
       judge(op) {
         const path = normalizePath(op.path);
         // Inside its own state directory (never the directory itself, which the platform made and keeps).
-        if (!scopes.isSecret(path) && granted.some((dir) => strictlyInside(path, dir))) return ALLOW;
+        if (!scopes.isSecret(path) && granted().some((dir) => strictlyInside(path, dir))) return ALLOW;
         return view.judge(op);
       },
     };
+    held.set(serviceId, own);
+    return own;
   }
 
   /** Inside a state directory granted to some service. */

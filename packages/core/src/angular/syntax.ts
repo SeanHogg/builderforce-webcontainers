@@ -100,23 +100,6 @@ export function stringLiteralValue(text: string): string | undefined {
   });
 }
 
-export interface Edit {
-  start: number;
-  end: number;
-  text: string;
-}
-
-/**
- * Apply non-overlapping edits (any order) to `source`. Insertions at the same
- * offset land in the order they are listed.
- */
-export function applyEdits(source: string, edits: readonly Edit[]): string {
-  let out = source;
-  const ordered = edits.map((edit, index) => ({ edit, index })).sort((a, b) => b.edit.start - a.edit.start || b.edit.end - a.edit.end || b.index - a.index);
-  for (const { edit } of ordered) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
-  return out;
-}
-
 /** One property of an object literal. */
 export interface ObjectProperty {
   /** The whole property, trimmed. */

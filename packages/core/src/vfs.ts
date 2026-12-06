@@ -1,6 +1,7 @@
 import { normalizePath, join, dirname } from './paths.js';
 import { MountedBase, type MountStats } from './vfs/mountedBase.js';
 import type { PackReader } from './vfs/packReader.js';
+import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES } from './vfs/textBytes.js';
 
 export type FileContent = string | Uint8Array;
 
@@ -58,6 +59,26 @@ export type SeedContent = FileContent | (() => FileContent);
 
 export type { MountStats } from './vfs/mountedBase.js';
 
+/** Options for {@link VirtualFileSystem}. */
+export interface VirtualFileSystemOptions {
+  /** Store written text as UTF-8 bytes, off the JS heap (vfs/textBytes.ts); reads still return the string. */
+  textAsBytes?: boolean;
+  /** With `textAsBytes`: the heap the decoded-string cache may hold (UTF-16 bytes). Default 64 MB. */
+  decodedCacheBytes?: number;
+}
+
+/** What a file system's map holds, for tests and diagnostics. */
+export interface HeldContent {
+  /** Characters held as strings. */
+  stringChars: number;
+  /** Bytes held as text stored as UTF-8 (off the JS heap). */
+  encodedBytes: number;
+  /** Bytes of binary files (off the JS heap). */
+  binaryBytes: number;
+  /** Heap the decoded-string cache holds (UTF-16 bytes). */
+  cachedBytes: number;
+}
+
 const decoder = new TextDecoder();
 
 /**
@@ -78,9 +99,12 @@ const decoder = new TextDecoder();
  * from a snapshot without copying the files it never opens. A pack loaded with
  * `mountPack` into an empty file system is not loaded at all: it stays a base
  * layer these maps sit on, answered through `MountedBase` (vfs/mountedBase.ts).
+ *
+ * With `textAsBytes`, every stored string goes through ONE conversion point (`store`): written, seeded or copied
+ * out of a snapshot, text is kept as UTF-8 bytes and read back as the string (vfs/textBytes.ts).
  */
 export class VirtualFileSystem {
-  private readonly files = new Map<string, SeedContent>();
+  private readonly files = new Map<string, SeedContent | EncodedText>();
   private readonly versions = new Map<string, number>();
   private readonly mtimes = new Map<string, number>();
   /** dir → names of its direct children (files and directories). */
@@ -95,15 +119,28 @@ export class VirtualFileSystem {
   private readonly queued: Array<[FsChange, boolean]> = [];
   private dispatching = false;
   private clock = 0;
+  /** Set with `textAsBytes`: text is stored as bytes. */
+  private readonly text: TextBytes | undefined;
+
+  constructor(options: VirtualFileSystemOptions = {}) {
+    this.text = options.textAsBytes ? new TextBytes(options.decodedCacheBytes ?? DEFAULT_DECODED_CACHE_BYTES) : undefined;
+  }
 
   /** A stored file's contents, copying a seeded file out of its snapshot on first read. (A property, not a method: subclasses map methods only.) */
   private readonly content = (key: string): FileContent | undefined => {
     const stored = this.files.get(key);
     if (stored === undefined) return this.base.read(key);
+    if (stored instanceof EncodedText) return this.text!.read(key, stored);
     if (typeof stored !== 'function') return stored;
     const contents = stored();
-    this.files.set(key, contents);
+    this.store(key, contents);
     return contents;
+  };
+
+  /** The one place contents enter the map: with `textAsBytes`, a string is stored as its bytes. (A property: subclasses map methods only.) */
+  private readonly store = (key: string, contents: SeedContent): void => {
+    this.text?.forget(key);
+    this.files.set(key, this.text && typeof contents !== 'function' ? this.text.encode(contents) : contents);
   };
 
   writeFile(path: string, contents: FileContent): void {
@@ -112,7 +149,7 @@ export class VirtualFileSystem {
     const created = !this.base.hasFile(key);
     if (!this.files.has(key)) this.link(key);
     this.base.retire(key, 'replace');
-    this.files.set(key, contents);
+    this.store(key, contents);
     this.versions.set(key, ++this.clock);
     this.mtimes.set(key, Date.now());
     this.emit({ type: 'write', path: key, created });
@@ -175,7 +212,7 @@ export class VirtualFileSystem {
       if (key === '/' || this.base.hasDir(key)) throw new Error(`EISDIR: illegal operation on a directory, open '${key}'`);
       if (!this.files.has(key)) this.link(key);
       this.base.retire(key, 'replace');
-      this.files.set(key, contents);
+      this.store(key, contents);
       this.versions.set(key, ++this.clock);
       this.mtimes.set(key, now);
     }
@@ -197,6 +234,17 @@ export class VirtualFileSystem {
   /** What is still held from mounted packs. */
   mountStats(): MountStats {
     return this.base.stats();
+  }
+
+  /** What the file system's own map holds, by kind (unread seeded copies count as nothing yet). */
+  heldContent(): HeldContent {
+    const held: HeldContent = { stringChars: 0, encodedBytes: 0, binaryBytes: 0, cachedBytes: this.text?.cachedBytes() ?? 0 };
+    for (const stored of this.files.values()) {
+      if (typeof stored === 'string') held.stringChars += stored.length;
+      else if (stored instanceof EncodedText) held.encodedBytes += stored.bytes.byteLength;
+      else if (stored instanceof Uint8Array) held.binaryBytes += stored.byteLength;
+    }
+    return held;
   }
 
   /** Direct children of a directory (files and sub-directories), sorted. */
@@ -309,6 +357,7 @@ export class VirtualFileSystem {
 
   private removeFile(key: string): void {
     this.base.retire(key, 'remove');
+    this.text?.forget(key);
     this.files.delete(key);
     this.versions.delete(key);
     this.mtimes.delete(key);

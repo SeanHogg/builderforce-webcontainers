@@ -189,5 +189,39 @@ export function createEventsModule(): Record<string, unknown> {
   mod.EventEmitter = EventEmitter;
   mod.once = EventEmitterBase.once;
   mod.defaultMaxListeners = EventEmitterBase.defaultMaxListeners;
+  mod.getMaxListeners = getMaxListeners;
+  mod.setMaxListeners = setMaxListeners;
+  mod.getEventListeners = getEventListeners;
   return mod;
+}
+
+/** The max-listener count Node keeps for an `EventTarget` (an `AbortSignal`): the platform's targets have no slot for it. */
+const targetMaxListeners = new WeakMap<object, number>();
+const isEmitter = (target: unknown): target is EventEmitterBase => target instanceof EventEmitterBase;
+
+/** Node's `events.getMaxListeners(emitterOrTarget)`. */
+export function getMaxListeners(target: EventEmitterBase | EventTarget): number {
+  if (isEmitter(target)) return target.getMaxListeners();
+  return targetMaxListeners.get(target) ?? EventEmitterBase.defaultMaxListeners;
+}
+
+/** Node's `events.setMaxListeners(n, ...emittersOrTargets)`: with none given, the default for every new emitter. */
+export function setMaxListeners(n: number, ...targets: Array<EventEmitterBase | EventTarget>): void {
+  if (typeof n !== 'number' || n < 0 || Number.isNaN(n)) throw new RangeError(`The value of "n" is out of range. It must be a non-negative number. Received ${n}`);
+  if (targets.length === 0) {
+    EventEmitterBase.defaultMaxListeners = n;
+    return;
+  }
+  for (const target of targets) {
+    if (isEmitter(target)) target.setMaxListeners(n);
+    else targetMaxListeners.set(target, n);
+  }
+}
+
+/**
+ * Node's `events.getEventListeners(emitterOrTarget, name)`. An emitter's listeners are known; a platform `EventTarget` does not
+ * expose its listeners to script, so for one the answer is the empty list.
+ */
+export function getEventListeners(target: EventEmitterBase | EventTarget, name: string | symbol): Listener[] {
+  return isEmitter(target) ? target.listeners(name) : [];
 }

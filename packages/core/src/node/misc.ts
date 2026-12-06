@@ -4,6 +4,7 @@
  * the ones with nothing to offer in a browser (cluster, inspector). Each exists
  * so `require` succeeds and the common calls behave plausibly.
  */
+import { topLevelFunctionNames } from './vmDeclarations.js';
 import { EventEmitterBase } from './events.js';
 import type { EventLoop } from './loop.js';
 import { decode } from './buffer.js';
@@ -174,23 +175,51 @@ export function createAsyncHooksModule(): Record<string, unknown> {
 }
 
 const VM_CODE = '__bfwc_vm_code';
+const VM_SCOPE = '__bfwc_vm_scope';
+const VM_LIVE = '__bfwc_vm_live';
+const VM_NAMES = new Set<PropertyKey>([VM_CODE, VM_SCOPE, VM_LIVE]);
 
 export function createVmModule(): Record<string, unknown> {
   // The context IS the code's global object: free names read it first (then the real
   // builtins), assignments and `globalThis.x = …` land on it. Next.js reads its client
-  // manifests back off the context this way.
+  // manifests back off the context this way. A top-level function declaration becomes a
+  // property of the context too, as in Node's vm: the Edge runtime declares its
+  // `addEventListener` that way and calls it off the context.
   const run = (code: string, context: Record<string, unknown> = {}) => {
+    // Declared functions are the script's own bindings while it runs (`has` says no, so the name reaches the eval's scope),
+    // and are handed to the context once it has run.
+    const declared = topLevelFunctionNames(code).filter((name) => !VM_NAMES.has(name) && name !== 'eval' && name !== 'arguments');
+    const own = new Set<PropertyKey>(declared);
+    // The script's declared functions, read live while it runs (`globalThis.f` inside the script), set by the code below.
+    let live: Record<string, () => unknown> = {};
+    const read = (target: Record<PropertyKey, unknown>, key: PropertyKey) => {
+      if (key === Symbol.unscopables) return undefined;
+      if (key === 'globalThis') return global;
+      return key in target ? target[key as string] : Reflect.get(globalThis, key);
+    };
+    // The scope the code runs in: it claims every name (`has`), so a free name, read or assigned, goes to the context.
     const sandbox: Record<PropertyKey, unknown> = new Proxy(context, {
-      has: (_target, key) => key !== VM_CODE,
-      get: (target, key) => {
-        if (key === Symbol.unscopables) return undefined;
-        if (key === 'globalThis') return sandbox;
-        return key in target ? target[key as string] : Reflect.get(globalThis, key);
-      },
+      has: (_target, key) => !VM_NAMES.has(key) && !own.has(key),
+      get: read,
       set: (target, key, value) => Reflect.set(target, key, value),
     });
-    // Sloppy-mode function: `with` routes every free name through the sandbox.
-    return new Function(VM_CODE, `with (this) { return eval(${VM_CODE}); }`).call(sandbox, code);
+    // The code's `globalThis`: the same object, but `'name' in globalThis` answers truly (the context's own names and the
+    // builtins), as a feature test such as Next.js's `'_ENTRIES' in globalThis` needs.
+    // Its declared functions read through it as well, before they reach the context.
+    const global: Record<PropertyKey, unknown> = new Proxy(context, {
+      has: (target, key) => own.has(key) || key in target || key in globalThis,
+      get: (target, key) => (typeof key === 'string' && own.has(key) ? live[key]!() : read(target, key)),
+      set: (target, key, value) => Reflect.set(target, key, value),
+    });
+    // Sloppy-mode function: `with` routes every free name through the sandbox; `eval` puts the declared functions in this
+    // function's scope, where the readers (resolved when called) see them. `this` is the code's `globalThis`, as at
+    // Node's top level.
+    const readers = declared.map((name) => `${JSON.stringify(name)}: () => ${name}`).join(', ');
+    const result = new Function(VM_CODE, VM_SCOPE, VM_LIVE, `with (${VM_SCOPE}) { ${VM_LIVE}({ ${readers} }); return eval(${VM_CODE}); }`).call(global, code, sandbox, (readersOf: Record<string, () => unknown>) => {
+      live = readersOf;
+    });
+    for (const name of declared) context[name] = live[name]!();
+    return result;
   };
   class Script {
     constructor(private readonly code: string) {}

@@ -88,7 +88,7 @@ export function createBuiltins(deps: BuiltinDeps) {
     'readline/promises': (get) => get('readline').promises,
     stream: () => createStreamModule(),
     'stream/promises': (get) => get('stream').promises,
-    'stream/web': () => ({ ReadableStream, WritableStream, TransformStream, TextEncoderStream, TextDecoderStream, ByteLengthQueuingStrategy, CountQueuingStrategy }),
+    'stream/web': () => webStreamsModule(),
     'stream/consumers': () => ({
       text: async (stream: AsyncIterable<unknown>) => {
         let out = '';
@@ -135,3 +135,16 @@ export function createBuiltins(deps: BuiltinDeps) {
 }
 
 export type Builtins = ReturnType<typeof createBuiltins>;
+
+/** Every class Node 20's `stream/web` exports, taken from the platform (which has them all): readers, writers and controllers included. */
+export const WEB_STREAM_NAMES = [
+  'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader', 'ReadableStreamBYOBRequest', 'ReadableByteStreamController',
+  'ReadableStreamDefaultController', 'TransformStream', 'TransformStreamDefaultController', 'WritableStream', 'WritableStreamDefaultWriter',
+  'WritableStreamDefaultController', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy', 'TextEncoderStream', 'TextDecoderStream',
+  'CompressionStream', 'DecompressionStream',
+] as const;
+
+export function webStreamsModule(): Record<string, unknown> {
+  const platform = globalThis as unknown as Record<string, unknown>;
+  return Object.fromEntries(WEB_STREAM_NAMES.map((name) => [name, platform[name]]));
+}

@@ -69,6 +69,7 @@ import { ViewSupplies } from './viewSupply.js';
 import type { Proc } from './procRecord.js';
 import { DevHandoffs } from './devHandoffs.js';
 import { describeWorkerFailure, type WorkerFailureEvent } from '../workerFailure.js';
+import { PRIVATE_TMP, privateHomeEnv } from './privateHome.js';
 
 /** The part of `Worker` the host uses — a real Worker, or an in-thread fake in tests. */
 export interface WorkerLike {
@@ -239,7 +240,10 @@ export class ProcessHost {
     // Decided before the process exists: an application refused a preview origin (previewOriginOf throws) leaves no record behind.
     const previewOrigin = this.originOf(admitted.context.applicationId);
     const pid = allocatePid();
-    const env = { ...DEFAULT_ENV, ...this.options.env, ...options.env };
+    // An application process's HOME and TMPDIR are its service's private directories (made here, before its snapshot); what the
+    // caller passes (the service's own env, a parent's) still wins.
+    if (admitted.home && !this.options.fs.isDirectory(`${admitted.home}/${PRIVATE_TMP}`)) this.options.fs.mkdir(`${admitted.home}/${PRIVATE_TMP}`);
+    const env = { ...DEFAULT_ENV, ...this.options.env, ...(admitted.home ? privateHomeEnv(admitted.home) : {}), ...options.env };
     // An application process's command is routed (shebangs, scripts read) on its view's mirror: nothing outside its subtree is read for it.
     const routeFs = admitted.view ? this.views.mirrorFor(admitted.view) : this.options.fs;
     const { kind, command, args } = this.kinds.route(requested, requestedArgs, { fs: routeFs, cwd, env });

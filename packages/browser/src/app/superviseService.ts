@@ -48,6 +48,8 @@ export interface SuperviseOptions {
   security: SecurityContext;
   /** The application's spec `projectId` (stable across runs): passed to the provider's start. */
   projectId?: string;
+  /** Every service of the application: passed to the provider's start (`ServiceStartContext.services`). */
+  services?: readonly ServiceSpec[];
   /** Ends what outlived the service's process (detached children) when it stops or fails. */
   processes?: AttributedProcesses;
 }
@@ -141,7 +143,7 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
     lifecycle.transition('starting');
     let handle: ServiceHandle;
     try {
-      run.handlePromise = Promise.resolve(resolution.provider.start(spec, { env: options.env, signal: run.controller.signal, security: options.security, projectId: options.projectId }));
+      run.handlePromise = Promise.resolve(resolution.provider.start(spec, { env: options.env, signal: run.controller.signal, security: options.security, projectId: options.projectId, ...(options.services ? { services: options.services } : {}) }));
       handle = await run.handlePromise;
     } catch (error) {
       return end(run, { phase: 'start', message: messageOf(error) });

@@ -1,5 +1,6 @@
 import { matchBracket, matchesAtDepthZero, skipSpace, splitTopLevel, trimRange, type Range } from './scanner.js';
-import { applyEdits, findDecoratedClasses, type Edit } from './syntax.js';
+import { applyEdits, type Edit } from '../sourceEdits.js';
+import { findDecoratedClasses } from './syntax.js';
 import { exportNamed, scanSource, typeOnlyNames, valuesFrom, type ModuleValues, type ScannedSource } from './imports.js';
 
 /**

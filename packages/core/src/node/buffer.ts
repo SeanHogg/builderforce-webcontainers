@@ -298,7 +298,39 @@ export function createBufferModule(): Record<string, unknown> {
     constants: { MAX_LENGTH: 2 ** 31 - 1, MAX_STRING_LENGTH: 2 ** 29 - 24 },
     INSPECT_MAX_BYTES: 50,
     Blob: globalThis.Blob,
+    // Node 20 exports File from `buffer` (the Edge runtime Next.js runs middleware in takes it from there).
+    File: globalThis.File,
     atob: globalThis.atob,
     btoa: globalThis.btoa,
+    isUtf8,
+    isAscii,
+    resolveObjectURL,
   };
+}
+
+const viewOf = (input: ArrayBuffer | ArrayBufferView): Uint8Array =>
+  input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+
+/** Node's `buffer.isUtf8`: the bytes are valid UTF-8. */
+export function isUtf8(input: ArrayBuffer | ArrayBufferView): boolean {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(viewOf(input));
+    return true;
+  } catch {
+    return false; // the fatal decoder's refusal IS the answer: not UTF-8
+  }
+}
+
+/** Node's `buffer.isAscii`: every byte is below 0x80. */
+export function isAscii(input: ArrayBuffer | ArrayBufferView): boolean {
+  return viewOf(input).every((byte) => byte < 0x80);
+}
+
+/**
+ * Node's `buffer.resolveObjectURL`: the Blob behind a `blob:nodedata:` URL that Node's own `URL.createObjectURL` made, else
+ * undefined. A process here has the browser's `URL.createObjectURL`, whose URLs are not `blob:nodedata:` and cannot be read
+ * back synchronously, so no URL resolves: the answer Node gives for a URL it did not make.
+ */
+export function resolveObjectURL(_url: string): Blob | undefined {
+  return undefined;
 }

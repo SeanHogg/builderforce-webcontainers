@@ -29,6 +29,11 @@ export interface ServiceStartContext {
    * A provider keeps durable per-service state (training artifacts) under it.
    */
   readonly projectId?: string;
+  /**
+   * Every service of the application (this one included), as its spec has them: for a provider that links one service to
+   * another (a Worker's service bindings name a sibling Worker). Set by `startApplicationRuntime`.
+   */
+  readonly services?: readonly ServiceSpec[];
 }
 
 /** A started service, as the orchestrator drives it. */

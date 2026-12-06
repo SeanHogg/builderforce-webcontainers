@@ -122,6 +122,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
           stableAfterMs: options.stableAfterMs ?? DEFAULTS.stableAfterMs,
           security: Object.freeze({ applicationId, serviceId: id }),
           projectId: spec.projectId,
+          services: spec.services,
           processes,
         }),
       );

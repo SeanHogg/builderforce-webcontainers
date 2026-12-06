@@ -25,6 +25,7 @@
 import { init, parse } from 'es-module-lexer';
 import { exportNames, importSpecifier } from '../importSpecifier.js';
 import { scanReferences } from './esmReferences.js';
+import { applyEdits, type Edit } from '../sourceEdits.js';
 
 /** Resolve before the first transform (the lexer is WebAssembly). */
 export const esmReady: Promise<void> = init;
@@ -37,12 +38,6 @@ export const ESM_MARK = Symbol.for('bfwc.esm');
  * own top-level await (`await`), so there is one scope and one run either way.
  */
 export const WAIT_FOR_IMPORTS = 'if (__bfwc_pending()) yield __bfwc_ready();';
-
-interface Edit {
-  start: number;
-  end: number;
-  text: string;
-}
 
 const IDENT = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
@@ -262,9 +257,7 @@ export function esmToCjs(source: string): string {
   // `import { a } from 'm'; export { a }`: the export reads through, too.
   for (const [name, expr] of getters) if (liveReads.has(expr)) getters.set(name, liveReads.get(expr)!);
 
-  edits.sort((a, b) => b.start - a.start);
-  let code = source;
-  for (const edit of edits) code = code.slice(0, edit.start) + edit.text + code.slice(edit.end);
+  const code = applyEdits(source, edits);
   const getterList = [...getters].map(([name, expr]) => `${JSON.stringify(name)}: () => ${expr}`).join(', ');
   // One line, so stack-trace line numbers stay aligned with the source.
   return `"use strict";__bfwc_esm(__bfwc_exports, { ${getterList} });${loads.join(' ')} ${WAIT_FOR_IMPORTS}${code}`;

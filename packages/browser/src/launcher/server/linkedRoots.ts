@@ -16,10 +16,11 @@
  * service's `paths`, so a linked package's own `package.json` links are followed, its tsconfig is not.
  * A manifest or tsconfig is read through the same containment as every project file and with a size cap.
  *
- * One request probes at most 4 x the cap of candidate directories in all (each distinct path once, whether it
- * is accepted or refused), plus 4 x the cap directories looked at to find the owners of tsconfig targets
- * (`OWNER_WALK_PROBES_PER_ROOT`: its own budget), so a pathological manifest cannot widen the I/O any more than
- * the read. A list the cap or a budget cuts short is REPORTED (`onWarning`), never silently trimmed.
+ * Each service adds at most the cap of linked packages and probes at most 4 x the cap of candidate directories
+ * (each distinct path once per request, whether it is accepted or refused), plus 4 x the cap directories looked at
+ * to find the owners of tsconfig targets (`OWNER_WALK_PROBES_PER_ROOT`: its own budget), so a pathological manifest
+ * cannot widen the I/O any more than the read, and one service's links never use up another's. A list the cap or a
+ * budget cuts short is REPORTED (`onWarning`), never silently trimmed.
  */
 import { join } from 'node:path';
 import { containedFile, readContained } from '../../shared/containedFile.js';
@@ -202,18 +203,31 @@ async function linksOf(root: string, rel: string, options: LinkedRootsOptions, p
 export async function expandLinkedRoots(root: string, first: readonly string[], options: LinkedRootsOptions = {}): Promise<string[]> {
   const maxExtra = options.maxExtra ?? MAX_LINKED_PACKAGES;
   const result: string[] = [];
-  const probes: Probes = { tried: new Set(), left: PROBES_PER_ROOT * maxExtra, walkLeft: OWNER_WALK_PROBES_PER_ROOT * maxExtra };
-  let extra = 0;
+  // Every path probed once per request (a package an earlier service linked is already in `result`); the cap and the
+  // probe budgets are each service's own, so the links of one service never use up another's.
+  const tried = new Set<string>();
   for (const raw of first) {
     const service = normalizeRoot(raw);
-    if (service && !probes.tried.has(service)) {
-      probes.tried.add(service);
+    if (service && !tried.has(service)) {
+      tried.add(service);
       result.push(service);
     }
+    const probes: Probes = { tried, left: PROBES_PER_ROOT * maxExtra, walkLeft: OWNER_WALK_PROBES_PER_ROOT * maxExtra };
+    let extra = 0;
     // The service's own links (package.json and tsconfig), then each linked package's package.json links, breadth-first.
     const queue = [service];
     for (let i = 0; i < queue.length; i++) {
-      if (extra >= maxExtra) break;
+      if (extra >= maxExtra) {
+        // The cap is reached with linked packages still to follow: if one of them links anything (`linksOf` with no room
+        // then finds itself cut short), that link is dropped, and it is reported, never silently trimmed.
+        let dropped: string | undefined;
+        for (let j = i; j < queue.length && dropped === undefined; j++) {
+          const next = queue[j] as string;
+          await linksOf(root, next, { ...options, onWarning: (message) => void (/cut short/.test(message) && (dropped = next)) }, probes, 0, false);
+        }
+        if (dropped !== undefined) options.onWarning?.(`${service || 'the project'}: its linked packages were cut short at ${maxExtra} (cap ${MAX_LINKED_PACKAGES} per service); what ${dropped} links (and any later linked package) is not read with it.`);
+        break;
+      }
       for (const link of await linksOf(root, queue[i] as string, options, probes, maxExtra - extra, i === 0)) {
         extra++;
         result.push(link);

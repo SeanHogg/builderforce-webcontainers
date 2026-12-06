@@ -28,7 +28,34 @@ Upgrade steps that change your code are in the README's
   while the launcher runs applies to later changes; files already sent stay until the page relaunches.
 - **A service's linked local packages are read with it.** The `first` roots are expanded on the launcher with each
   `link:` / `file:` directory of the service's `package.json` (transitively, inside the project, at most 64), so a
-  `link:../packages/x` dependency is present when the install runs. `workspace:` specs are not followed.
+  `link:../packages/x` dependency is present when the install runs. `workspace:` specs are not followed. The 64-package
+  cap applies to each service, not to the whole project, and a service that is cut short says so.
+- **A large ES-module bundle loads in seconds.** Converting ESM to CommonJS copied the whole source once per edit, so a
+  21 MB Worker bundle with tens of thousands of rewritten imports never finished loading and its service timed out.
+  One linear `applyEdits` (`sourceEdits.ts`) now serves both the module loader and the Angular compiler.
+- **The launcher page no longer runs out of memory on a large install.** The page's file system keeps text as UTF-8
+  bytes behind a 64 MB decoded-string cache (`createPageFileSystem()`), so the page heap after installing a
+  1,100-package app is about 77 MB instead of 1.4 GB.
+- **Service bindings.** The Workers runtime reads `[[services]]` from the wrangler config and gives `env.<BINDING>` a
+  `Fetcher` to the sibling manifest service. A missing target, a target without a port, a missing `dependsOn` edge
+  and a named entrypoint (not supported yet) each fail startup with a reason.
+- **A module the in-browser bundler cannot parse is loaded unbundled.** A module that overflows esbuild-wasm's parser
+  (pdf.js's long comma expression) is marked external, the verdict is cached by content hash, and the bundle is re-run.
+- **Declared reads.** A manifest service may read paths outside its root only when it declares them in
+  `reads: ["/scripts/lib"]`. They are read-only and keep the secret-file filter. A refused file operation is logged
+  once per directory.
+- **Private HOME and TMPDIR per service.** `HOME`, `TMPDIR`, `TMP` and `TEMP` point at `/.bfwc/home/<app>/<service>`,
+  which only that service's processes can see. Each Worker service owns `/.bfwc/workers/<service>/`.
+- **The launcher reads only what services can see.** The project read is limited to service roots, linked packages,
+  declared reads and shared root files (`/__bf/files?only=1`).
+- **Next.js runs in the Node runtime.** The edge-runtime builtins it exports now exist: `buffer.File`, `isUtf8`,
+  `isAscii`, `resolveObjectURL`, the `stream/web` classes, the `events` listener helpers and the `zlib` constants.
+  `vm` puts a script's top-level function declarations on the context, `this` is the context's global at top level,
+  and `in` checks on `globalThis` are accurate. One difference from Node: reading a name that was never declared
+  gives `undefined`, not a `ReferenceError`. `@parcel/watcher` is patched to a polling stand-in.
+- **A failed process worker says why.** The failure carries its cause instead of "Process worker failed".
+- **Known limit:** a project whose files total about 1.5 GB cannot yet be handed to a process (the browser refuses
+  to read a blob that large), so such a Next.js service exits at start. A scoped, per-file read is in progress.
 
 ## What's new in 2026.11.38
 

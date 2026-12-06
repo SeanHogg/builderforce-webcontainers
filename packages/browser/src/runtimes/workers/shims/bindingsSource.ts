@@ -8,7 +8,9 @@
  * - `r2`: R2 buckets over a directory (put/get/head/delete/list);
  * - `durable_objects`: namespaces whose objects live in this process, each with
  *   `state.storage` (persisted), `blockConcurrencyWhile`, alarms and the
- *   WebSocket hibernation API on plain sockets. Containers are not supported.
+ *   WebSocket hibernation API on plain sockets. Containers are not supported;
+ * - `services`: service bindings, each a Fetcher for a sibling Worker of the application (resolved to its port by
+ *   serviceBindings.ts before the Worker starts).
  *
  * Everything persists under the Worker's state directory, so it survives a
  * restart of the service.
@@ -348,6 +350,27 @@ function createNamespace({ className, getClass, getEnv, dir }) {
   };
 }
 
+// ---- Service bindings -----------------------------------------------------------
+
+/**
+ * A Fetcher for a service binding: \`fetch()\` sends the request to the bound Worker's service on \`localhost:<port>\`, the
+ * runtime's in-process request path (never a public URL), keeping the method, headers, path, query and body.
+ */
+export function createFetcher(port) {
+  const origin = 'http://localhost:' + port;
+  return {
+    async fetch(input, init) {
+      const request = input instanceof Request && init === undefined ? input : new Request(input, init);
+      const url = new URL(request.url);
+      const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
+      return fetch(origin + url.pathname + url.search, { method: request.method, headers: request.headers, body, redirect: request.redirect, signal: request.signal });
+    },
+    connect() {
+      throw new Error('connect() over a service binding is not supported by the in-browser workers runtime; use fetch().');
+    },
+  };
+}
+
 // ---- Registry ------------------------------------------------------------------
 
 /** Bindings by kind: each factory returns the entries to add to \`env\`. */
@@ -357,6 +380,7 @@ export const BINDING_FACTORIES = {
   r2: ({ config = [], dir }) => Object.fromEntries(config.map((name) => [name, createR2(dir + '/r2/' + name)])),
   durable_objects: ({ config = [], dir, getExports, getEnv }) =>
     Object.fromEntries(config.map(({ name, className }) => [name, createNamespace({ className, getClass: () => getExports()[className], getEnv, dir: dir + '/do/' + className })])),
+  services: ({ config = [] }) => Object.fromEntries(config.map(({ binding, port }) => [binding, createFetcher(port)])),
 };
 
 /** \`KEY=value\` lines of a \`.dev.vars\` file: comments skipped, one pair of quotes removed. */

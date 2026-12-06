@@ -29,6 +29,7 @@ import { containedFile, isInside, readContained } from '../../shared/containedFi
 import { mapLimit } from '../../shared/mapLimit.js';
 import { EXCLUDED_DIRECTORIES, PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 import { createProjectIgnore, type ProjectIgnore } from './projectIgnore.js';
+import type { ReadScope } from './readScope.js';
 import { reserveCandidates } from './reserveCandidates.js';
 
 export type ProjectLimits = { maxFiles: number; maxFileBytes: number; maxTotalBytes: number };
@@ -148,7 +149,8 @@ export function encodeFile(bytes: Uint8Array): { content: string } | { base64: s
 }
 
 /**
- * Read the tree under `projectDir`: the `first` folders, then everything else. `root` must be
+ * Read the tree under `projectDir`: the `first` folders, then everything else, or with a `scope` (readScope.ts) only the
+ * `first` folders and the workspace root's shared files, nothing a process could not open. `root` must be
  * its real path (`realpath`), so containment compares like with like. Entries the project's
  * `.gitignore` rules ignore (`ignore`: shared with the watcher; a fresh one per call by default)
  * are never listed, read or counted.
@@ -159,6 +161,7 @@ export async function readProjectTree(
   excluded: ReadonlySet<string> = EXCLUDED,
   first: readonly string[] = [],
   ignore: ProjectIgnore = createProjectIgnore(root),
+  scope?: ReadScope,
 ): Promise<ProjectSnapshot> {
   const snapshot: ProjectSnapshot = { files: {}, binary: {}, skipped: [], capped: 0 };
   const visited = new Set<string>();
@@ -283,9 +286,21 @@ export async function readProjectTree(
     await loadRulesAbove(folder);
     if (!ignore.ignoresWithin(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
       await processCandidates(await walk(folder));
+    } else if (scope && !ignore.ignores(folder, false) && (await lstat(join(root, folder)).then((stat) => stat.isFile(), () => false))) {
+      // A declared read may name one file: with a scope nothing else would read it.
+      await processCandidates([{ path: folder, absolute: join(root, folder) }]);
     }
   }
-  await processCandidates(await walk(''));
+  if (!scope) await processCandidates(await walk(''));
+  else {
+    // Only what some view can open (readScope.ts): the `first` folders above, and the workspace root's shared files.
+    await loadRulesAbove('');
+    const sources: Candidate[] = [];
+    const assets: Candidate[] = [];
+    const entries = (await readdir(root, { withFileTypes: true })).filter((entry) => !entry.isDirectory() && scope.includes(entry.name));
+    classifyEntries(root, entries, sources, assets, []);
+    await processCandidates([...sources, ...assets]);
+  }
   return snapshot;
 }
 

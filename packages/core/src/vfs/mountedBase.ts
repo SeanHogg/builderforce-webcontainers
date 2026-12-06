@@ -17,6 +17,7 @@
  *     so its pack can be released.
  */
 import type { FileContent, SeedContent } from '../vfs.js';
+import type { EncodedText } from './textBytes.js';
 import { NO_LAYER, PackLayer, type MountLayer } from './layeredMount.js';
 import type { PackReader } from './packReader.js';
 
@@ -34,7 +35,7 @@ export class MountedBase {
   private readonly materialised = new Set<string>();
 
   constructor(
-    private readonly files: Map<string, SeedContent>,
+    private readonly files: Map<string, SeedContent | EncodedText>,
     private readonly children: Map<string, Set<string>>,
     /** Explicit directories made after the mount (mounted ones live in the layer until removed). */
     private readonly explicit: Set<string>,

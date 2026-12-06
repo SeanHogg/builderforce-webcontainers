@@ -46,6 +46,7 @@ import { expandLinkedRoots } from './linkedRoots.js';
 import { readProjectTree, resolveExcludedDirectories, type ProjectLimits } from './projectFiles.js';
 import { createProjectIgnore } from './projectIgnore.js';
 import { createProjectWatch } from './projectWatch.js';
+import { createReadScope, type ReadScope } from './readScope.js';
 import { resolveFrameAncestors, validateFrameAncestors } from './frameAncestors.js';
 import type { LauncherForwardAi } from './aiRelay.js';
 import { createLeafCache } from './tls/issueCert.js';
@@ -179,6 +180,8 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const ignore = createProjectIgnore(root);
   const watch = createProjectWatch(root, { debounceMs: options.watchDebounceMs, limits: options.limits, excluded, ignore });
   const streams = new Set<ServerResponse>();
+  /** What the last `only` files request read (readScope.ts); the change stream sends nothing outside it. */
+  let scope: ReadScope | undefined;
   const bind = resolveBind({ host: options.host, lan: options.lan });
   const warnings: string[] = [];
   let hosts: LauncherHosts | undefined;
@@ -217,7 +220,12 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         forwardAi: options.forwardAi,
         report: sink,
         launchInfo: buildInfo,
-        files: async (first) => readProjectTree(root, options.limits, excluded, await expandLinkedRoots(root, first, { excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`) }), ignore),
+        files: async (first, only) => {
+          const roots = await expandLinkedRoots(root, first, { excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`) });
+          scope = only ? createReadScope(roots) : undefined;
+          return readProjectTree(root, options.limits, excluded, roots, ignore, scope);
+        },
+        inScope: (path) => !scope || scope.includes(path),
       });
     }
     return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), {

@@ -99,6 +99,38 @@ describe('expandLinkedRoots with tsconfig paths', () => {
     expect(warnings.filter((message) => /cut short/.test(message))).toHaveLength(1);
   });
 
+  it('regression: the cap is per service, so earlier services linking up to it leave the last one its own links', async () => {
+    // web links 2, api 2 more (4 in all, over the cap of 2 per request it once was); docs still gets packages/docs.
+    const files: Record<string, string> = {};
+    for (const name of ['w0', 'w1', 'a0', 'a1', 'docs']) files[`packages/${name}/package.json`] = '{}';
+    files['web/tsconfig.json'] = tsconfig({ '@w0': ['../packages/w0/index.ts'], '@w1': ['../packages/w1/index.ts'] });
+    files['api/tsconfig.json'] = tsconfig({ '@a0': ['../packages/a0/index.ts'], '@a1': ['../packages/a1/index.ts'] });
+    files['docs/tsconfig.json'] = tsconfig({ '@docs': ['../packages/docs/src/index.ts'] });
+    const warnings: string[] = [];
+    expect(await expandLinkedRoots(project(files), ['web', 'api', 'docs'], { maxExtra: 2, onWarning: (message) => warnings.push(message) }))
+      .toEqual(['web', 'packages/w0', 'packages/w1', 'api', 'packages/a0', 'packages/a1', 'docs', 'packages/docs']);
+  });
+
+  it('regression: a service whose transitive links the cap stops is reported, not trimmed silently', async () => {
+    // svc links p0 and p1 (the cap of 2); p0 links p2, which the cap leaves out.
+    const files: Record<string, string> = {
+      'svc/package.json': JSON.stringify({ dependencies: { p0: 'link:../packages/p0', p1: 'link:../packages/p1' } }),
+      'packages/p0/package.json': JSON.stringify({ dependencies: { p2: 'link:../p2' } }),
+      'packages/p1/package.json': '{}',
+      'packages/p2/package.json': '{}',
+    };
+    const warnings: string[] = [];
+    expect(await expandLinkedRoots(project(files), ['svc'], { maxExtra: 2, onWarning: (message) => warnings.push(message) })).toEqual(['svc', 'packages/p0', 'packages/p1']);
+    expect(warnings).toEqual(['svc: its linked packages were cut short at 2 (cap 64 per service); what packages/p0 links (and any later linked package) is not read with it.']);
+  });
+
+  it('a package an earlier service linked is not added again for a later one', async () => {
+    const files: Record<string, string> = { 'packages/shared/package.json': '{}' };
+    files['web/tsconfig.json'] = tsconfig({ '@s': ['../packages/shared/index.ts'] });
+    files['api/tsconfig.json'] = tsconfig({ '@s': ['../packages/shared/index.ts'] });
+    expect(await expandLinkedRoots(project(files), ['web', 'api'])).toEqual(['web', 'packages/shared', 'api']);
+  });
+
   it('regression: spent owner lookups are reported, and reach no further than the budget', async () => {
     const files: Record<string, string> = {};
     const paths: Record<string, string[]> = {};

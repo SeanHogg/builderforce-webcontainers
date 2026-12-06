@@ -16,8 +16,8 @@
  * `--config <file>`, `--generate-secret NAME` (repeatable: a random value for a
  * secret nothing supplied, for this launch only; never logged or stored) and
  * `--crons` (run the `[triggers]` crons on a timer; off by default).
- * KV, R2, Durable Objects (with storage, alarms and WebSockets) and `[vars]` /
- * `.dev.vars` are provided; Containers answer 503. A KV, R2 or Durable Object's
+ * KV, R2, Durable Objects (with storage, alarms and WebSockets), service bindings to the application's other Workers
+ * (serviceBindings.ts) and `[vars]` / `.dev.vars` are provided; Containers answer 503. A KV, R2 or Durable Object's
  * data is kept under `/.bfwc/workers/<service>/`, outside the service's root.
  */
 import { readinessOf, type Acceptance, type RuntimeProvider, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
@@ -27,7 +27,8 @@ import type { NodeServiceHost } from '../../app/nodeReadiness.js';
 import { createEsbuildWasmBundler } from '../../esbuildWasm.js';
 import { pickTsconfig } from '../../shared/localLinks.js';
 import { bundleWorker } from './bundleWorker.js';
-import { readWorkerConfig, type WorkerConfig } from './wranglerConfig.js';
+import { readWorkerConfig, readWorkerLinks, type WorkerConfig } from './wranglerConfig.js';
+import { resolveServiceBindings, type BindableService } from './serviceBindings.js';
 
 export interface WorkersProviderOptions extends NodeProviderOptions {
   /** The project's files: where `wrangler.toml` and the Worker's sources are read, and the bundle is written. */
@@ -87,6 +88,23 @@ export function workerEntrySource(main: string, config: WorkerRuntimeConfig): st
   return `import * as mod from ${JSON.stringify(main)};\nimport { serve } from 'bfwc:server';\nserve({ mod, config: ${JSON.stringify(config)} });\n`;
 }
 
+/** The application's services, each with the Worker `name` its wrangler config gives (none for a service on another runtime). */
+export function bindableServices(fs: VirtualFileSystem, services: readonly ServiceSpec[]): BindableService[] {
+  return services.map((spec) => {
+    if (spec.runtime !== 'workers') return { spec };
+    const parsed = parseWorkersCommand(spec);
+    if (!parsed.ok) return { spec }; // that service's own start declines it, with the reason: it runs no Worker to bind to
+    const { name } = readWorkerLinks(fs, spec.root ?? '/', parsed.invocation.config);
+    return name ? { spec, workerName: name } : { spec };
+  });
+}
+
+/** `config` with its service bindings resolved (`resolveServiceBindings`: throws for one no sibling answers); `config` itself when it has none. */
+export function withServiceBindings(service: ServiceSpec, config: WorkerConfig, bindings: ReturnType<typeof readWorkerLinks>['services'], siblings: () => BindableService[]): WorkerConfig {
+  if (bindings.length === 0) return config;
+  return { ...config, bindings: { ...config.bindings, services: resolveServiceBindings(service, bindings, siblings()) } };
+}
+
 export function acceptsWorkersService(service: ServiceSpec, fs?: VirtualFileSystem): Acceptance {
   const decline = (reason: string): Acceptance => ({ ok: false, reason });
   if (service.type !== 'application') return decline(`The workers runtime runs application services; "${service.id}" is a ${service.type} service.`);
@@ -112,7 +130,7 @@ export function createWorkersProvider(host: NodeServiceHost, options: WorkersPro
       if (!parsed.ok) throw new Error(parsed.reason);
       const { invocation } = parsed;
       const root = service.root ?? '/';
-      const config = readWorkerConfig(options.fs, root, invocation.config);
+      const config = withServiceBindings(service, readWorkerConfig(options.fs, root, invocation.config), readWorkerLinks(options.fs, root, invocation.config).services, () => bindableServices(options.fs, context.services ?? []));
       const stateDir = `/.bfwc/workers/${service.id}`;
       const inProcess = (path: string) => projectToBase(options.root ?? '/', path);
       // The Worker's KV, R2 and Durable Object data: `/.bfwc` is read-only to application processes, this one directory is its own.

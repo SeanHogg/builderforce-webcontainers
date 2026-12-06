@@ -5,7 +5,6 @@ import {
   attributionFromMarker,
   dirname,
   PortCookieJars,
-  VirtualFileSystem,
   baseToProject,
   buildProject,
   projectToBase,
@@ -20,6 +19,7 @@ import {
   type SecurityContext,
 } from '@seanhogg/builderforce-webcontainers-core';
 import { PREVIEW_ID, previewBase, randomNonce } from './protocol.js';
+import { createPageFileSystem } from './pageFileSystem.js';
 import { createProcessHost, databaseWorkerFactory, trackWorkers } from './node/index.js';
 import { createPythonProcessKind } from './runtimes/python/pythonProcessKind.js';
 import { createPhpProcessKind } from './runtimes/php/phpProcessKind.js';
@@ -94,7 +94,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
   const nonce = randomNonce();
   const root = normalizePath(options.root ?? DEFAULT_ROOT);
   // Processes see the whole tree; everything else sees the project as `/`.
-  const files = new VirtualFileSystem();
+  const files = createPageFileSystem();
   const fs = rootedFileSystem(files, root);
   const components = options.components ?? createCdnComponentCompilers();
   const styles = options.styles ?? createCdnStyleCompilers();

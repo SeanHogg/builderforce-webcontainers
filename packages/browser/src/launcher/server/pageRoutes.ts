@@ -6,7 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { LauncherLabels } from '../labels.js';
-import { FILES_FIRST_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
@@ -22,9 +22,11 @@ export interface PageRouteContext {
   assets: LauncherAssets;
   token: string;
   launchInfo(): Promise<LaunchInfo>;
-  /** The project tree, the `first` folders read before the rest. */
-  files(first: readonly string[]): Promise<ProjectSnapshot>;
+  /** The project tree, the `first` folders read before the rest; with `only`, nothing but what some process's view can open. */
+  files(first: readonly string[], only: boolean): Promise<ProjectSnapshot>;
   watch: ProjectWatch;
+  /** Whether a changed project path is one the last files request read the scope of (always, without `only`): the change stream sends no other. */
+  inScope(path: string): boolean;
   /** Every open `/__bf/changes` stream, so `close()` can end them. */
   streams: Set<ServerResponse>;
   /** The `/preview` page's text. */
@@ -46,7 +48,7 @@ function serveChanges(req: IncomingMessage, res: ServerResponse, context: PageRo
   const emit = (event: string | undefined, data: unknown) => res.write(`${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`);
   const unsubscribe = context.watch.subscribe({
     changes: (changes: ProjectChange[]) => {
-      for (const change of changes) emit(undefined, change);
+      for (const change of changes) if (context.inScope(change.path)) emit(undefined, change);
     },
     error: (message) => emit('error', { message }),
   });
@@ -82,7 +84,8 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
     case LAUNCH_PATHS.files: {
       const first = parseFirstRoots(url.searchParams.getAll(FILES_FIRST_PARAM));
       if (!first) return sendText(req, res, 400, apiHeaders('text/plain; charset=utf-8'), 'Bad files request.');
-      return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.files(first)));
+      const only = url.searchParams.get(FILES_ONLY_PARAM) === '1';
+      return send(req, res, 200, apiHeaders('application/json; charset=utf-8'), JSON.stringify(await context.files(first, only)));
     }
     case LAUNCH_PATHS.changes:
       return serveChanges(req, res, context);

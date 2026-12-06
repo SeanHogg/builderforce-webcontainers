@@ -125,6 +125,19 @@ export function serviceRootsOf(spec: ApplicationSpec): string[] {
   return [...new Set(spec.services.flatMap((s) => (s.root && s.root !== '/' ? [s.root] : [])))];
 }
 
+/**
+ * What the launcher reads of the project for `spec`: the service folders and the folders services declare in `reads`
+ * (the launcher adds each one's linked packages), and whether that is ALL it reads (`only`). It is when every service
+ * that runs processes has a folder of its own (a database runs none) and there are no `setup` steps: their views
+ * (node/fsScope.ts) then reach nothing else, so nothing else is read. A service at the workspace root, or a setup step
+ * (run unscoped there), can open any file, so the whole project is read.
+ */
+export function projectReadOf(spec: ApplicationSpec, setupSteps: number): { first: string[]; only: boolean } {
+  const reads = spec.services.flatMap((s) => (s.reads ?? []).filter((path) => path && path !== '/'));
+  const scoped = setupSteps === 0 && spec.services.every((s) => s.type === 'database' || (!!s.root && s.root !== '/'));
+  return { first: [...new Set([...serviceRootsOf(spec), ...reads])], only: scoped };
+}
+
 /** A service as the preview chooses among them. */
 export interface PreviewCandidate {
   id: string;

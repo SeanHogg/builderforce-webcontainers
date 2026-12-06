@@ -21,10 +21,12 @@ import {
   type ProcessOptions,
   type SecurityContext,
   type ShieldDecision,
+  dirname,
   normalizePath,
 } from '@seanhogg/builderforce-webcontainers-core';
 import { FsScopes, opEvidence, type FsScopeOptions, type FsView } from './fsScope.js';
 import { linkedPackageDirs, type ManifestReader } from './linkedPackages.js';
+import { privateHomeOf } from './privateHome.js';
 import { SpawnRefusedError, processQuota, type ProcessQuotaPolicy } from './processQuota.js';
 import type { CodeScanner, ScanIncompletePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import type { ShieldTelemetry } from '../security/shieldTelemetry.js';
@@ -34,7 +36,7 @@ export function refusedFileMessage(op: string, path: string, reason: string): st
   const why = reason === 'fs.outside_app'
     ? 'an application process writes only inside its own service directory'
     : reason === 'fs.protected_path' ? 'that path is read-only to applications' : 'the operation is not one the runtime accepts';
-  return `The runtime refused ${op} ${path} (${reason}): ${why}. The change was undone, so the process will not find it.`;
+  return `The runtime refused ${op} ${path} (${reason}): ${why}. The change was undone, so the process will not find it (further refusals in the same directory are not repeated).`;
 }
 
 /** The key of a service directory's declared `reads`. */
@@ -83,6 +85,8 @@ export interface Attribution {
   readonly depth: number;
   /** Undefined for `workspace` processes: the full file system. */
   readonly view?: FsView;
+  /** An application process's private HOME (`privateHome.ts`), its alone to read and write; undefined for `workspace` processes. */
+  readonly home?: string;
 }
 
 /** Who asks for a process: a page-side caller (its `identity`), or a running process (its pid). */
@@ -130,8 +134,11 @@ export class ProcessIdentities {
       ...(this.manifests ? linkedPackageDirs(this.manifests, cwd, this.workspaceRoot, accepts, (message) => this.warn(context, message)) : []),
       ...(this.reads.get(readsKey(context.applicationId, cwd)) ?? []),
     ]);
-    // A child holds its parent's view; a service's first process gets the shared one plus that service's own state directories.
-    return { context, depth, view: inherited || !view ? view : this.scopes.forService(view, context.serviceId) };
+    if (inherited || !view) return { context, depth, view, ...(inherited?.home ? { home: inherited.home } : {}) };
+    // A service's process gets the shared view plus that service's own state directories: its private HOME and TMPDIR among them.
+    const home = privateHomeOf(context);
+    this.scopes.grantState(context.applicationId, context.serviceId, home);
+    return { context, depth, view: this.scopes.forService(view, context.serviceId), home };
   }
 
   /**
@@ -191,17 +198,19 @@ export class ProcessIdentities {
   }
 
   /**
-   * A file operation of a process was refused (its mirror is put back): reported like every decision, AND told once to the
-   * service's log, so the process's later "no such file" is never the only trace of why its write did not stay.
+   * A file operation of a process was refused (its mirror is put back): reported like every decision, AND told to the service's
+   * log once per directory and reason, so the process's later "no such file" is never the only trace of why its write did not stay.
    */
   refused(context: SecurityContext, op: unknown, decision: ShieldDecision): void {
     const evidence = opEvidence(op);
     this.report(context, decision, evidence);
     if (decision.allow) return;
-    const key = JSON.stringify([context.applicationId, context.serviceId, evidence.op, evidence.path, decision.reason]);
+    // One line per directory: a tool writing many files where it may not (a cache, a temp directory) is told once, not per file.
+    const where = evidence.op === 'mkdir' || !evidence.path ? evidence.path : dirname(evidence.path);
+    const key = JSON.stringify([context.applicationId, context.serviceId, where, decision.reason]);
     if (this.told.has(key)) return;
     this.told.add(key);
-    this.warn(context, refusedFileMessage(evidence.op, evidence.path, decision.reason));
+    this.warn(context, refusedFileMessage(evidence.op ?? 'change', evidence.path ?? '', decision.reason));
   }
 
   /** Tell `onWarning`; a throwing listener changes nothing. */

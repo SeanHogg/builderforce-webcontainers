@@ -1,7 +1,8 @@
 import type { ComponentRequest } from '../components.js';
 import { styleLanguageOf } from '../styles/languages.js';
 import { maskCode, matchBracket, skipSpace, splitTopLevel, trimRange } from './scanner.js';
-import { applyEdits, findDecoratorCalls, objectProperties, stringLiteralValue, type Edit, type ObjectProperty } from './syntax.js';
+import { applyEdits, type Edit } from '../sourceEdits.js';
+import { findDecoratorCalls, objectProperties, stringLiteralValue, type ObjectProperty } from './syntax.js';
 import type { ScannedSource } from './imports.js';
 
 /**
