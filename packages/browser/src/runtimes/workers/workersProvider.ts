@@ -5,7 +5,8 @@
  * the provider
  *
  * 1. reads `wrangler.toml` from the service's root,
- * 2. bundles `main` with the host's esbuild-wasm, the platform modules replaced
+ * 2. bundles `main` with the host's esbuild-wasm (the tsconfig `paths` of `tsconfig = "..."` in the wrangler file, else the
+ *    service's `tsconfig.json` / `jsconfig.json`: `pickTsconfig`, the choice the linked-package readers make too), the platform modules replaced
  *    by shims (`shims/`), plus a server that turns each request into
  *    `worker.fetch(request, env, ctx)`,
  * 3. runs that bundle as a Node process (the Node provider's `start`, so the
@@ -24,6 +25,7 @@ import { resolveFrom, type Bundler, type VirtualFileSystem } from '@seanhogg/bui
 import { createNodeProvider, type NodeProviderOptions } from '../../app/nodeProvider.js';
 import type { NodeServiceHost } from '../../app/nodeReadiness.js';
 import { createEsbuildWasmBundler } from '../../esbuildWasm.js';
+import { pickTsconfig } from '../../shared/localLinks.js';
 import { bundleWorker } from './bundleWorker.js';
 import { readWorkerConfig, type WorkerConfig } from './wranglerConfig.js';
 
@@ -107,7 +109,7 @@ export function createWorkersProvider(host: NodeServiceHost, options: WorkersPro
       const config = readWorkerConfig(options.fs, root, invocation.config);
       const stateDir = `/.bfwc/workers/${service.id}`;
       const entrySource = workerEntrySource(config.main, { bindings: config.bindings, crons: config.crons, root, stateDir, generateSecrets: invocation.generateSecrets, runCrons: invocation.runCrons });
-      const bundle = await bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig: config.tsconfig, outDir: `${stateDir}/dist` });
+      const bundle = await bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig: config.tsconfig ?? pickTsconfig(root, (path) => options.fs.isFile(path)), outDir: `${stateDir}/dist` });
       return startNode({ ...service, command: 'node', args: [bundle] }, context);
     },
   };

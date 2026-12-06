@@ -8,6 +8,7 @@
  * own export.
  */
 import { mountSnapshot, PERSISTED_FORMAT_VERSION, type FileContent, type VfsOp, type VfsSnapshots, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
+import { wholePack } from '../node/blobPack.js';
 import type { SnapshotStore } from '../snapshotStore.js';
 import type { RecoveryParticipant } from './environmentRecovery.js';
 import { identityRedact, loadRecord, saveRecord, type PersistedRecord, type Redact } from './persistedRecord.js';
@@ -49,7 +50,7 @@ export function createVfsParticipant(options: VfsParticipantOptions): RecoveryPa
     stage: 'vfs',
     async checkpoint() {
       const snapshot = options.snapshots.snapshot();
-      const payloads: Uint8Array[] = [new Uint8Array(snapshot.pack)];
+      const payloads: Uint8Array[] = [await wholePack(snapshot)]; // the contents may live in a Blob (node/blobPack.ts)
       const ops = snapshot.ops.map((op): RecordedOp => {
         if (op.op !== 'write') return op;
         const content = op.content;

@@ -1,6 +1,6 @@
 import type { VirtualFileSystem } from './vfs.js';
 import type { TypeScriptOptions } from './transformer.js';
-import { join, normalizePath } from './paths.js';
+import { join, normalizePath, resolveFrom } from './paths.js';
 import { applyPinGroups } from './pinGroups.js';
 
 /**
@@ -33,11 +33,36 @@ export function envFiles(mode: BuildMode): string[] {
 }
 
 export interface PathAlias {
-  /** The specifier prefix, without the trailing `*` (`@/`). Exact when `wildcard` is false. */
+  /** The specifier text before the `*` (`@/`). The whole specifier when `wildcard` is false. */
   prefix: string;
+  /** The specifier text after the `*` (the pattern `@a/*` + `-x` has suffix `-x`); empty for the usual trailing `*`. */
+  suffix: string;
   wildcard: boolean;
-  /** Absolute VFS targets, without the trailing `*`, tried in order. */
+  /** Absolute VFS targets, tried in order. Each keeps the `*` its tsconfig target had, wherever it sits (a trailing one, or a middle one before `/index.js`); {@link aliasTargets} fills it in. */
   targets: string[];
+}
+
+/**
+ * The aliases a tsconfig `paths` table declares (TypeScript's rule: at most one `*`, anywhere in a pattern or a target),
+ * each target made absolute against `baseDir`, longest prefix first so `@/components/*` wins over `@/*`.
+ */
+export function pathAliasesFrom(paths: Record<string, unknown>, baseDir: string): PathAlias[] {
+  const aliases: PathAlias[] = [];
+  for (const [pattern, rawTargets] of Object.entries(paths)) {
+    if (!Array.isArray(rawTargets)) continue;
+    const star = pattern.indexOf('*');
+    const targets = rawTargets.filter((t): t is string => typeof t === 'string').map((t) => resolveFrom(baseDir, t));
+    aliases.push({ prefix: star < 0 ? pattern : pattern.slice(0, star), suffix: star < 0 ? '' : pattern.slice(star + 1), wildcard: star >= 0, targets });
+  }
+  return aliases.sort((a, b) => b.prefix.length - a.prefix.length);
+}
+
+/** The absolute paths `alias` maps `specifier` to, in order; none when it does not match. */
+export function aliasTargets(alias: PathAlias, specifier: string): string[] {
+  if (!alias.wildcard) return specifier === alias.prefix ? alias.targets : [];
+  if (specifier.length < alias.prefix.length + alias.suffix.length || !specifier.startsWith(alias.prefix) || !specifier.endsWith(alias.suffix)) return [];
+  const captured = specifier.slice(alias.prefix.length, specifier.length - alias.suffix.length);
+  return alias.targets.map((target) => target.replace('*', () => captured));
 }
 
 export interface ProjectConfig {
@@ -141,21 +166,7 @@ function readCompilerOptions(fs: VirtualFileSystem): Record<string, unknown> {
 
 function readAliases(options: Record<string, unknown>): PathAlias[] {
   const baseUrl = typeof options.baseUrl === 'string' ? options.baseUrl : '.';
-  const aliases: PathAlias[] = [];
-  for (const [pattern, rawTargets] of Object.entries(asRecord(options.paths))) {
-    if (!Array.isArray(rawTargets)) continue;
-    const wildcard = pattern.endsWith('*');
-    const targets = rawTargets
-      .filter((t): t is string => typeof t === 'string')
-      .map((t) => {
-        const stripped = wildcard ? t.replace(/\*$/, '') : t;
-        const resolved = join('/', baseUrl, stripped);
-        return stripped.endsWith('/') && resolved !== '/' ? resolved + '/' : resolved;
-      });
-    aliases.push({ prefix: wildcard ? pattern.slice(0, -1) : pattern, wildcard, targets });
-  }
-  // Longest prefix first, so `@/components/*` wins over `@/*`.
-  return aliases.sort((a, b) => b.prefix.length - a.prefix.length);
+  return pathAliasesFrom(asRecord(options.paths), join('/', baseUrl));
 }
 
 /**

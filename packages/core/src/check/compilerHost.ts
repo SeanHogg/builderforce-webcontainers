@@ -1,6 +1,6 @@
 import type * as TS from 'typescript';
 import type { VirtualFileSystem } from '../vfs.js';
-import type { PathAlias } from '../projectConfig.js';
+import { aliasTargets, type PathAlias } from '../projectConfig.js';
 import { dirname, extname, join, normalizePath, resolveFrom } from '../paths.js';
 import { isBareSpecifier } from '../resolve.js';
 import { AMBIENT_SHIM_PATH, EMPTY_TYPES_PATH, SHIMMED_TYPE_REFERENCES, SHIM_DIR } from './shims.js';
@@ -84,11 +84,8 @@ export function createVirtualHost(ts: typeof TS, options: VirtualHostOptions): T
       return probeProject(isFile, base);
     }
     for (const alias of options.aliases) {
-      const matches = alias.wildcard ? specifier.startsWith(alias.prefix) : specifier === alias.prefix;
-      if (!matches) continue;
-      const rest = alias.wildcard ? specifier.slice(alias.prefix.length) : '';
-      for (const target of alias.targets) {
-        const hit = probeProject(isFile, normalizePath(target + rest));
+      for (const target of aliasTargets(alias, specifier)) {
+        const hit = probeProject(isFile, normalizePath(target));
         if (hit) return hit;
       }
     }

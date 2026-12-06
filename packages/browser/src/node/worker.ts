@@ -13,6 +13,7 @@
 import { syncSpawnAvailable } from '@seanhogg/builderforce-webcontainers-core';
 import { createWorkerProcess } from './workerProcess.js';
 import { createCacheStoragePackageCache } from '../packageCache.js';
+import { createNativeGunzip } from '../nativeGunzip.js';
 import type { HostToWorker } from './protocol.js';
 import { createDatabaseWorker } from '../database/databaseWorker.js';
 import { createValkeyWorker, type ValkeyMessage } from '../database/valkey/worker.js';
@@ -50,6 +51,7 @@ const startProcess = () =>
     post: (message) => scope.postMessage(message),
     fetch: (input, init) => nativeFetch(input, init),
     packageCache: () => (cache ??= createCacheStoragePackageCache()),
+    gunzip: createNativeGunzip(),
     ownsRealm: true,
     // Only an already cross-origin isolated Worker can block on a child; never required, never forced.
     syncSpawn: syncSpawnAvailable() ? { createBuffer: (bytes) => new SharedArrayBuffer(bytes), atomics: Atomics } : undefined,

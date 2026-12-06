@@ -58,6 +58,7 @@ import { ResponseReceiver } from './responseWire.js';
 import { ChildRelay, isChildMessage } from './childRelay.js';
 import { ConnectionRelay, isConnectionMessage } from './connectionRelay.js';
 import { WorkerSupply } from './workerSupply.js';
+import { handOver } from './handOver.js';
 import { FsSync } from './fsSync.js';
 import { decisionFor, incompleteVerdict } from './writeScan.js';
 import { SpawnRefusedError } from './processQuota.js';
@@ -146,7 +147,7 @@ export class ProcessHost {
     const telemetry = options.security?.telemetry;
     this.ports = new PortRegistry({ policy: this.portPolicy, onDecision: telemetry?.portDecision });
     this.ingress = new IngressLimit({ telemetry, maxBodyBytes: options.security?.maxBodyBytes });
-    this.identities = new ProcessIdentities(options.cwd ?? '/', options.security);
+    this.identities = new ProcessIdentities(options.cwd ?? '/', options.security, options.fs);
     const onRefused = (context: SecurityContext | undefined, op: unknown, decision: ShieldDecision) => context && this.identities.report(context, decision, opEvidence(op));
     this.fsSync = new FsSync(options.fs, {
       send: (proc, ops) => this.post(proc, { type: 'fs', ops }),
@@ -201,11 +202,24 @@ export class ProcessHost {
     return this.identities.identityOf(pid);
   }
 
+  /** An application's service directories (absolute), known before any of its processes spawns (`FsScopes.declare`). */
+  declareServiceRoots(applicationId: string, roots: readonly string[], owner?: object): void {
+    this.identities.declareRoots(applicationId, roots, owner);
+  }
+
+  /** An application was disposed for good: forget its service directories (a stop or restart never does; `killApplication` keeps them). */
+  forgetServiceRoots(applicationId: string, owner?: object): void {
+    this.identities.forgetRoots(applicationId, owner);
+  }
+
   /** End every process of an application (of one of its services, given `serviceId`) now — `detached` ones included. */
   killApplication(applicationId: string, serviceId?: string): void {
     for (const proc of [...this.procs]) if (this.identities.attributedTo(proc.pid, applicationId, serviceId)) this.terminate(proc, signalExitCode('SIGKILL'));
     // The whole application ended: its views' mirrors, snapshots and warm spares go too (rebuilt if it spawns again).
-    if (serviceId === undefined) this.views.release(applicationId);
+    if (serviceId === undefined) {
+      this.views.release(applicationId);
+      this.identities.releaseViews(applicationId);
+    }
   }
 
   private spawn(origin: SpawnOrigin, requested: string, requestedArgs: string[], options: ProcessOptions, ancestors: readonly number[] = []): ChildHandle {
@@ -263,17 +277,16 @@ export class ProcessHost {
       args,
       cwd,
       env,
-      terminal: options.terminal,
-      ipc: options.ipc,
-      thread: options.thread,
+      terminal: options.terminal, ipc: options.ipc, thread: options.thread,
       snapshot,
       ports: ((self) => (self ? this.ports.reachablePorts(self) : []))(this.identityOf(pid)), // only what it may reach (W10 control 4)
       previewOrigin,
       previewBase: this.options.previewBase,
       previewUrl: this.options.previewUrl,
       registry: this.options.registry,
-      // The shared tarball cache is off for application processes: one application must not seed another's installs.
-      packageCache: this.options.packageCache !== false && !admitted.view,
+      // Applications cannot seed each other's installs because each runs on its own origin (separate Cache Storage), not because of this mode.
+      // 'verified' adds that an application process reads, and writes, only self-verifying tarballs (a strong integrity hash in the key, re-checked on every read), never a packument or a URL-keyed entry.
+      packageCache: this.options.packageCache === false ? false : admitted.view ? 'verified' : 'full',
       foreignCommands: this.kinds.foreignCommands,
       codeScan: this.options.security?.scanner ? { onIncomplete: this.options.security.onScanIncomplete ?? 'warn' } : undefined,
       ...this.kinds.startOptions(kind, this.identityOf(pid) ?? admitted.context),
@@ -444,7 +457,8 @@ export class ProcessHost {
   }
 
   private post(proc: Proc, message: HostToWorker): void {
-    if (!proc.exited || message.type === 'start') proc.worker.postMessage(message);
+    if (message.type === 'start') return handOver(proc.worker, message, () => proc.resolveExit(1)); // the file system travels here
+    if (!proc.exited) proc.worker.postMessage(message);
   }
 
   private onWorkerMessage(proc: Proc, message: WorkerToHost): void {

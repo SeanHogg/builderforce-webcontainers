@@ -11,10 +11,11 @@
  */
 import { nativeAddonErrorFor } from '../installer/nativeAddons.js';
 import type { VirtualFileSystem } from '../vfs.js';
-import { dirname, extname } from '../paths.js';
+import { dirname, extname, join } from '../paths.js';
 import { esmToCjs, ESM_MARK, hasModuleSyntax, mayBeEsm, rewriteDynamicImports, WAIT_FOR_IMPORTS } from './esm.js';
 import { createEsmRuntime } from './esmRuntime.js';
-import { findPackageScope, IMPORT_CONDITIONS, nodeModulePaths, REQUIRE_CONDITIONS, resolveNodeModule, type Resolution } from './resolve.js';
+import { modulePatches, type ModulePatchRegistry } from './modulePatches.js';
+import { findPackageScope, IMPORT_CONDITIONS, nodeModulePaths, REQUIRE_CONDITIONS, resolveMap, resolveNodeModule, type Resolution } from './resolve.js';
 
 export interface LoaderOptions {
   fs: VirtualFileSystem;
@@ -25,6 +26,10 @@ export interface LoaderOptions {
   globals: Record<string, unknown>;
   /** Where processes share a realm: a `with` scope for module code, so names set on the process's `globalThis` resolve bare. */
   scope?: object;
+  /** Whether the host can run a child synchronously (handed to module patches). */
+  syncSpawn?: boolean;
+  /** Patches applied to a package's main entry on first load. Defaults to the runtime's registry. */
+  patches?: ModulePatchRegistry;
 }
 
 export interface NodeModule {
@@ -80,6 +85,9 @@ export function createModuleSystem(options: LoaderOptions) {
     return ns;
   }
 
+  /** The extensions the resolver probes: the live `Module._extensions` keys, in insertion order. */
+  const probeExtensions = (): string[] => Object.keys(Module._extensions);
+
   class Module implements NodeModule {
     static _cache = cache;
     static _pathCache = Object.create(null);
@@ -92,12 +100,8 @@ export function createModuleSystem(options: LoaderOptions) {
         if (isEsmFile(filename, source)) module._compile(esmToCjs(stripShebang(source)), filename, true);
         else module._compile(source, filename);
       },
-      '.cjs'(module, filename) {
-        module._compile(fs.readText(filename) ?? '', filename);
-      },
-      '.mjs'(module, filename) {
-        module._compile(esmToCjs(stripShebang(fs.readText(filename) ?? '')), filename, true);
-      },
+      // The key order is the resolver's probe order (it reads these keys live, so a hook that
+      // registers `.ts` makes `require('./x')` find `x.ts`); it matches `DEFAULT_EXTENSIONS`.
       '.json'(module, filename) {
         try {
           module.exports = JSON.parse(stripShebang(fs.readText(filename) ?? ''));
@@ -105,6 +109,12 @@ export function createModuleSystem(options: LoaderOptions) {
           (error as Error).message = `${filename}: ${(error as Error).message}`;
           throw error;
         }
+      },
+      '.cjs'(module, filename) {
+        module._compile(fs.readText(filename) ?? '', filename);
+      },
+      '.mjs'(module, filename) {
+        module._compile(esmToCjs(stripShebang(fs.readText(filename) ?? '')), filename, true);
       },
       '.node'(_module, filename) {
         throw nativeAddonErrorFor(filename);
@@ -135,6 +145,7 @@ export function createModuleSystem(options: LoaderOptions) {
         isBuiltin: options.isBuiltin,
         from: parent?.filename,
         paths: opts?.paths,
+        extensions: probeExtensions,
       });
       return 'builtin' in resolution ? `node:${resolution.builtin}` : resolution.path;
     }
@@ -292,8 +303,40 @@ export function createModuleSystem(options: LoaderOptions) {
       delete cache[filename];
       throw error;
     }
+    patchPackageMain(module, filename);
     module.loaded = true;
     return module;
+  }
+
+  /** The one seam for module patches: a package's main entry gets its registered patch, once, as it first loads. */
+  function patchPackageMain(module: Module, filename: string): void {
+    const patches = options.patches ?? modulePatches;
+    if (!patches.size) return;
+    // The name comes from the path (`…/node_modules/<name>/…`, `@scope/name` too), so a file outside any
+    // registered package returns before any package.json is read.
+    const lastNodeModules = filename.lastIndexOf('/node_modules/');
+    if (lastNodeModules < 0) return;
+    const segments = filename.slice(lastNodeModules + '/node_modules/'.length).split('/');
+    const name = segments[0]!.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]!;
+    const patch = patches.get(name);
+    if (!patch) return;
+    const root = filename.slice(0, lastNodeModules + '/node_modules/'.length) + name;
+    const pkg = findPackageScope(fs, root)?.pkg;
+    if (!pkg) return;
+    // The main entry is `exports["."]` (require condition) when the package declares exports, else the directory's `main`.
+    let isMain = false;
+    const exported = pkg.exports !== undefined && pkg.exports !== null ? resolveMap(pkg.exports, '.', REQUIRE_CONDITIONS) : undefined;
+    if (typeof exported === 'string') {
+      isMain = join(root, exported) === filename;
+    } else {
+      try {
+        const main = resolveNodeModule(fs, root, '/', { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin, extensions: probeExtensions });
+        isMain = 'path' in main && main.path === filename;
+      } catch {
+        return;
+      }
+    }
+    if (isMain) module.exports = patch(module.exports, { packageName: name, syncSpawn: options.syncSpawn === true, env: (options.globals.process as { env?: Record<string, string | undefined> } | undefined)?.env ?? {} });
   }
 
   function makeRequire(module: Module) {
@@ -322,7 +365,7 @@ export function createModuleSystem(options: LoaderOptions) {
     },
     createRequire: Module.createRequire,
     resolve(request: string, fromDir: string): Resolution {
-      return resolveNodeModule(fs, request, fromDir, { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin });
+      return resolveNodeModule(fs, request, fromDir, { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin, extensions: probeExtensions });
     },
   };
 }

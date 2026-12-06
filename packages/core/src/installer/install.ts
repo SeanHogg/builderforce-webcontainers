@@ -11,20 +11,21 @@
  * optional allowlist) opts in (installScripts.ts). A package that needs a native
  * addon is mapped to its WebAssembly twin (nativeAddons.ts) or reported.
  */
-import { gunzipSync } from 'fflate';
+import { gunzipWithFallback, type Gunzip } from './gunzip.js';
 import type { VirtualFileSystem } from '../vfs.js';
 import { join } from '../paths.js';
 import { RegistryClient, type FetchLike, type PackageCache, type PackageManifest, type Packument } from './registry.js';
 import type { NpmConfig } from './npmrc.js';
 import { parseInstallSpec, sortObject, type PackageJson, type ParsedSpec } from './spec.js';
 import { childLocation, parentLocation, resolveTree, type ResolvedPackage } from './tree.js';
-import { buildLockfile, lockMatchesPackage, lockedManifests, parseLockfile, pickLocked, type Lockfile } from './lockfile.js';
+import { buildLockfile, lockMatchesPackage, pickLocked, type Lockfile } from './lockfile.js';
+import { loadLockSources, pinRootSpec } from './lockSources.js';
 import { maxSatisfying, satisfies, validRange, valid } from './semver.js';
 import { untar } from './tar.js';
 import { linkBins } from './bins.js';
 import { refuses, type CodeScanner, type ScanIncompletePolicy } from '../system/codeScanner.js';
 import { handleNativeNeed, nativeNeedOf, type NativeMode, type NativeReason } from './nativeAddons.js';
-import { runInstallScripts, type ScriptMode, type ScriptRunner } from './installScripts.js';
+import { markInstallScripts, runInstallScripts, type ScriptMode, type ScriptRunner } from './installScripts.js';
 
 export interface InstallProgress {
   phase: 'resolve' | 'fetch' | 'script' | 'done';
@@ -53,6 +54,8 @@ export interface InstallOptions {
   production?: boolean;
   /** Parallel downloads. Default 8. */
   concurrency?: number;
+  /** Decompresses each tarball. Default: fflate. The browser passes the platform's native gunzip (several times faster). */
+  gunzip?: Gunzip;
   signal?: AbortSignal;
   onProgress?(progress: InstallProgress): void;
   /** Scans each package's files BEFORE anything is written; a block / quarantine verdict refuses the package. */
@@ -198,7 +201,6 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   const { fs, signal } = options;
   const base = join('/', options.cwd ?? '/');
   const pkgPath = join(base, 'package.json');
-  const lockPath = join(base, 'package-lock.json');
   const warnings: string[] = [];
   const client = new RegistryClient({ fetch: options.fetch, registry: options.registry ?? options.npmrc?.registry, npmrc: options.npmrc, cache: options.cache, signal });
   const progress = (p: InstallProgress) => options.onProgress?.(p);
@@ -214,13 +216,12 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     writeJson(fs, pkgPath, pkg);
   }
 
-  const lock = parseLockfile(fs.readText(lockPath));
+  const { lock, locked, rootVersions, writeLock } = loadLockSources(fs, base, client.registry, options.npmrc, options.ci);
   if (options.ci) {
     if (!lock) throw new Error('npm ci needs a package-lock.json (lockfileVersion 2 or 3).');
     if (!lockMatchesPackage(lock, pkg)) throw new Error('package.json and package-lock.json are out of sync. Run npm install to update the lockfile.');
     fs.rm(join(base, 'node_modules'));
   }
-  const locked = lockedManifests(lock);
 
   const picks = new Map<string, Promise<PackageManifest>>();
   /** A `link:` / `file:` directory: its package.json is read from disk, relative to the package that declares it. */
@@ -247,8 +248,9 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
       localDir: dir,
     });
   };
-  const pick = (spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
-    if (spec.local) return pickLocal(spec, owner);
+  const pick = (declared: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
+    if (declared.local) return pickLocal(declared, owner);
+    const spec = owner ? declared : pinRootSpec(declared, rootVersions); // the root gets exactly what the lock chose
     const key = `${spec.registryName}@${spec.range}`;
     let pending = picks.get(key);
     if (!pending) {
@@ -303,6 +305,7 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     const paths = await unpackTarball(fs, join(base, node.location), await client.tarball(node.manifest), {
       scanner: options.scanner,
       onScanIncomplete: options.onScanIncomplete ?? 'warn',
+      gunzip: options.gunzip,
       signal,
       name: node.name,
       version: node.manifest.version,
@@ -314,6 +317,7 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
 
   const runScripts = options.scripts === 'run' && !!options.scriptRunner;
   if (options.scripts === 'run' && !options.scriptRunner) warnings.push(`scripts: 'run' needs a scriptRunner; install scripts were skipped`);
+  markInstallScripts(fs, base, tree.values());
   for (const node of tree.values()) {
     const id = `${node.name}@${node.manifest.version}`;
     if (node.manifest.hasInstallScript && !runScripts) warnings.push(`skipped install scripts of ${id} (they cannot run in the browser)`);
@@ -338,7 +342,7 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     });
   }
   const lockfile = buildLockfile(pkg, tree);
-  writeJson(fs, lockPath, lockfile);
+  if (writeLock) writeJson(fs, join(base, 'package-lock.json'), lockfile); // a pnpm project's lock is pnpm-lock.yaml: no package-lock.json beside it
   progress({ phase: 'done', done: tree.size, total: tree.size });
   return { added: missing.length, removed, total: tree.size, bins, lockfile, warnings };
 }
@@ -347,6 +351,8 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
 export interface UnpackContext {
   scanner?: CodeScanner;
   onScanIncomplete: ScanIncompletePolicy;
+  /** Default: fflate. */
+  gunzip?: Gunzip;
   signal?: AbortSignal;
   name: string;
   version: string;
@@ -368,7 +374,8 @@ async function gate(files: readonly { path: string; content: string | Uint8Array
 
 /** gunzip + untar into `dir`, stripping the archive's top folder (`package/`). With a scanner, nothing is written until it clears the package. */
 export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx?: UnpackContext): Promise<string[]> {
-  const entries = untar(gunzipSync(tgz));
+  const entries = untar(await gunzipWithFallback(ctx?.gunzip, tgz, ctx ? `${ctx.name}@${ctx.version}` : dir, ctx?.signal));
+  ctx?.signal?.throwIfAborted(); // aborted while inflating: nothing is scanned or written
   const files: { path: string; content: string | Uint8Array }[] = [];
   let manifest: Uint8Array | undefined;
   for (const entry of entries) {

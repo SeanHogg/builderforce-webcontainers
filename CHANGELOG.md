@@ -5,6 +5,31 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.39
+
+- **A persistent database applies a large schema in seconds, not tens of minutes.** The database worker flushed
+  to IndexedDB after every protocol message, so each statement inside a transaction paid a full flush (about 0.3s
+  each once a few hundred tables exist). It now flushes once per commit, and still before the commit is acknowledged.
+- **A CLI that loads a prompt library no longer hangs after it finishes.** `readline.emitKeypressEvents` attached a
+  stdin `'data'` reader at once, which held the process open forever (drizzle-kit wrote its SQL, then never exited).
+  As in Node, the reader is now attached only when a `'keypress'` listener is added, and removed with the last one.
+- **A process no longer exits while it awaits a `fetch` body.** `response.json()`, `text()`, `arrayBuffer()`, `blob()`,
+  `bytes()` and `formData()` now keep the process alive until they settle, for loopback and network responses alike.
+  Before, a body that arrived after its head could let the process exit with code 0 mid-`await` (a Neon HTTP query
+  stopped a schema apply part-way).
+- **`esbuild.transformSync` works without cross-origin isolation.** A module-patch registry (`node/modulePatches.ts`) patches `esbuild` / `esbuild-wasm` on first load so `transformSync` runs through a sucrase-backed sync transform (`node/syncTransform.ts`), which unblocks drizzle-kit, tsx's register and esbuild-register. Every process now defaults `ESBUILD_WORKER_THREADS=0`; on a cross-origin-isolated host the real `transformSync` / `buildSync` run over `execFileSync` unchanged, and without isolation `buildSync` throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. `define` rewrites code tokens only, and a leftover `import.meta` becomes `({})` under `cjs` with a warning. `require` now probes the live `Module._extensions` (so a `.ts` hook makes `require('./x')` find `x.ts`, `./dir` find `dir/index.ts`). A `Worker` given a `MessagePort` now throws the same code instead of a `DataCloneError`. Adds the `sucrase` dependency to the core package: about 640 KB unminified, pulled into `process-worker` and the check worker.
+- **The launcher reads a large project's files concurrently.** `/__bf/files` read every file one after another, so a
+  ~30,000-file project stayed on "Reading the project files…" for over 30 minutes; files are now probed and read 32 at a
+  time, with the same order, caps and containment. `.vscode-test`, `.wrangler`, `.turbo` and `.gradle` directories are
+  no longer read.
+- **The launcher honors `.gitignore`.** The project snapshot and the change watcher skip what the root and nested
+  `.gitignore` files and `.git/info/exclude` ignore (negation included), so generated output a git clone would not have
+  no longer uses up the 200 MB budget. `.env`, `.env.*` and `.dev.vars` are still sent. Adds the `ignore` dependency. Editing a `.gitignore`
+  while the launcher runs applies to later changes; files already sent stay until the page relaunches.
+- **A service's linked local packages are read with it.** The `first` roots are expanded on the launcher with each
+  `link:` / `file:` directory of the service's `package.json` (transitively, inside the project, at most 64), so a
+  `link:../packages/x` dependency is present when the install runs. `workspace:` specs are not followed.
+
 ## What's new in 2026.11.38
 
 - **Mobile web runtimes: `expo` and `capacitor`.** `createMobileWebProvider(runtime, 'expo' | 'capacitor')` runs the web

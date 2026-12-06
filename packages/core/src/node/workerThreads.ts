@@ -48,6 +48,7 @@ export interface WorkerThreadsDeps {
 
 interface WorkerOptions {
   workerData?: unknown;
+  transferList?: unknown[];
   eval?: boolean;
   argv?: unknown[];
   env?: Record<string, string | undefined> | symbol;
@@ -57,6 +58,26 @@ interface WorkerOptions {
 }
 
 let nextThreadId = 1;
+
+const isMessagePort = (value: unknown): boolean => typeof MessagePort === 'function' && value instanceof MessagePort;
+
+const MAX_PORT_SCAN_DEPTH = 8;
+
+/**
+ * Does `value` hold a MessagePort (plain objects, arrays, Maps, Sets), within
+ * `MAX_PORT_SCAN_DEPTH` levels? Binary data (ArrayBuffer, views, SharedArrayBuffer)
+ * is never walked, and visited objects are tracked so cycles end.
+ */
+function containsMessagePort(value: unknown, depth = 0, seen = new Set<unknown>()): boolean {
+  if (isMessagePort(value)) return true;
+  if (typeof value !== 'object' || value === null || depth >= MAX_PORT_SCAN_DEPTH || seen.has(value)) return false;
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value) || (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer)) return false;
+  seen.add(value);
+  const inner = (v: unknown) => containsMessagePort(v, depth + 1, seen);
+  if (value instanceof Map) return [...value.entries()].some(([k, v]) => inner(k) || inner(v));
+  if (value instanceof Set) return [...value].some(inner);
+  return Object.values(value).some(inner);
+}
 
 /** The `parentPort` of a worker thread: messages to and from the parent. */
 class ParentPort extends EventEmitterBase {
@@ -109,6 +130,9 @@ export function createWorkerThreadsModule(deps: WorkerThreadsDeps): Record<strin
 
     constructor(filename: string | URL, options: WorkerOptions = {}) {
       super();
+      if (containsMessagePort(options.transferList) || containsMessagePort(options.workerData)) {
+        throw Object.assign(new Error('MessagePort transfer to worker threads is not supported in this runtime'), { code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' });
+      }
       this.stdout = new Readable({ read() {} });
       this.stderr = new Readable({ read() {} });
       const source = filename instanceof URL ? decodeURIComponent(filename.pathname) : String(filename);

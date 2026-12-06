@@ -42,7 +42,9 @@ import { buildLaunchInfo, projectIdOf } from './launchInfo.js';
 import { validateLaunchPage } from './launchPage.js';
 import { servePageOrigin } from './pageRoutes.js';
 import { servePreviewOrigin } from './previewRoutes.js';
+import { expandLinkedRoots } from './linkedRoots.js';
 import { readProjectTree, resolveExcludedDirectories, type ProjectLimits } from './projectFiles.js';
+import { createProjectIgnore } from './projectIgnore.js';
 import { createProjectWatch } from './projectWatch.js';
 import { resolveFrameAncestors, validateFrameAncestors } from './frameAncestors.js';
 import type { LauncherForwardAi } from './aiRelay.js';
@@ -174,7 +176,8 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const scheme = ca ? 'https' : 'http';
   const extraFrameAncestors = validateFrameAncestors(options.frameAncestors);
   const excluded = resolveExcludedDirectories(options.ignoredDirs);
-  const watch = createProjectWatch(root, { debounceMs: options.watchDebounceMs, limits: options.limits, excluded });
+  const ignore = createProjectIgnore(root);
+  const watch = createProjectWatch(root, { debounceMs: options.watchDebounceMs, limits: options.limits, excluded, ignore });
   const streams = new Set<ServerResponse>();
   const bind = resolveBind({ host: options.host, lan: options.lan });
   const warnings: string[] = [];
@@ -214,7 +217,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         forwardAi: options.forwardAi,
         report: sink,
         launchInfo: buildInfo,
-        files: (first) => readProjectTree(root, options.limits, excluded, first),
+        files: async (first) => readProjectTree(root, options.limits, excluded, await expandLinkedRoots(root, first, { excluded, ignore, onWarning: (message) => (options.onLog ?? console.error)(`[bfwc-launch] ${message}`) }), ignore),
       });
     }
     return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), {

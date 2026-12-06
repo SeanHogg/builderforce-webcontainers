@@ -23,6 +23,7 @@ import {
   type ShieldDecision,
 } from '@seanhogg/builderforce-webcontainers-core';
 import { FsScopes, type FsScopeOptions, type FsView } from './fsScope.js';
+import { linkedPackageDirs, type ManifestReader } from './linkedPackages.js';
 import { SpawnRefusedError, processQuota, type ProcessQuotaPolicy } from './processQuota.js';
 import type { CodeScanner, ScanIncompletePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import type { ShieldTelemetry } from '../security/shieldTelemetry.js';
@@ -55,6 +56,11 @@ export interface ProcessShieldOptions {
   scanner?: CodeScanner;
   /** A scan that could not finish: `warn` (default) or `refuse` (an install is refused). */
   onScanIncomplete?: ScanIncompletePolicy;
+  /**
+   * A service's linked-package list that could not be complete: a tsconfig alias with no owning package, or a list the cap or a
+   * probe budget cut short (linkedPackages.ts). Said once when the application's view is created; failing open, never a refusal.
+   */
+  onWarning?(context: SecurityContext, message: string): void;
   /** Request-body limit on loopback and host-API HTTP. Default the service worker's (32 MiB). */
   maxBodyBytes?: number;
 }
@@ -77,7 +83,8 @@ export class ProcessIdentities {
   private readonly scopes: FsScopes;
   private readonly quota: ProcessQuotaPolicy;
 
-  constructor(workspaceRoot: string, private readonly options: ProcessShieldOptions = {}) {
+  /** `manifests`: where a service's `package.json` is read, to let its view read the local packages it links. */
+  constructor(private readonly workspaceRoot: string, private readonly options: ProcessShieldOptions = {}, private readonly manifests?: ManifestReader) {
     this.scopes = new FsScopes({ ...options.scope, workspaceRoot });
     this.quota = options.quota ?? processQuota();
   }
@@ -101,8 +108,23 @@ export class ProcessIdentities {
       this.report(context, decision, { live: this.live.get(context.applicationId) ?? 0, depth, parentPid: 'parent' in origin ? origin.parent : null });
       throw new SpawnRefusedError(decision.reason);
     }
-    const view = inherited ? inherited.view : context.applicationId === WORKSPACE_APPLICATION ? undefined : this.scopes.view(context.applicationId, cwd);
+    const view = inherited ? inherited.view : context.applicationId === WORKSPACE_APPLICATION ? undefined : this.scopes.view(context.applicationId, cwd, (accepts) => (this.manifests ? linkedPackageDirs(this.manifests, cwd, this.workspaceRoot, accepts, (message) => this.warn(context, message)) : []));
     return { context, depth, view };
+  }
+
+  /** The service directories (absolute, in the process host's file system) an application will spawn in: known before any spawn. */
+  declareRoots(applicationId: string, roots: readonly string[], owner?: object): void {
+    this.scopes.declare(applicationId, roots, owner);
+  }
+
+  /** An application is gone for good (disposed): its directories are no one's any more (`FsScopes.forget`). */
+  forgetRoots(applicationId: string, owner?: object): void {
+    this.scopes.forget(applicationId, owner);
+  }
+
+  /** An application ended: its file-system views are forgotten, so a restart sees the links its manifests have then. */
+  releaseViews(applicationId: string): void {
+    this.scopes.release(applicationId);
   }
 
   /** The process `admit` let in is running as `pid`. */
@@ -131,6 +153,15 @@ export class ProcessIdentities {
   attributedTo(pid: number, applicationId: string, serviceId?: string): boolean {
     const context = this.records.get(pid)?.context;
     return context !== undefined && context.applicationId === applicationId && (serviceId === undefined || context.serviceId === serviceId);
+  }
+
+  /** Tell `onWarning`; a throwing listener changes nothing. */
+  private warn(context: SecurityContext, message: string): void {
+    try {
+      this.options.onWarning?.(context, message);
+    } catch {
+      // A warning fails open.
+    }
   }
 
   /** Tell `onDecision` and the shield's telemetry; a throwing listener changes nothing. */

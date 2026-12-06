@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASSET_EXTENSIONS, isAssetPath, isExcludedPath, isManifestStateEntry, parseFirstRoots, readProjectChange, readProjectTree } from '../../src/launcher/server/projectFiles.js';
 import { readContained } from '../../src/shared/containedFile.js';
+import { mapLimit } from '../../src/shared/mapLimit.js';
+import { EXCLUDED_DIRECTORIES } from '../../src/launcher/protocol.js';
+import { reserveCandidates } from '../../src/launcher/server/reserveCandidates.js';
 import { tempProject } from './launcherHelpers.js';
 
 const cleanups: (() => void)[] = [];
@@ -151,6 +154,142 @@ describe('readProjectTree order', () => {
     const root = project({ 'a/deep/y': 'y', 'b/x': 'x', 'root.txt': 'r' });
     expect(Object.keys((await readProjectTree(root)).files)).toEqual(['root.txt', 'b/x', 'a/deep/y']);
     expect(Object.keys((await readProjectTree(root, undefined, undefined, ['a', 'a/deep'])).files)).toEqual(['a/deep/y', 'root.txt', 'b/x']);
+  });
+});
+
+describe('mapLimit', () => {
+  it('regression: never has more than the limit in flight, and returns results in item order', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const items = Array.from({ length: 100 }, (_, i) => i);
+    const results = await mapLimit(items, 8, async (item) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, (100 - item) % 7)); // finish out of order
+      inFlight--;
+      return item * 2;
+    });
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(peak).toBeGreaterThan(1);
+    expect(results).toEqual(items.map((item) => item * 2));
+  });
+
+  it('handles an empty list and rethrows the first failure', async () => {
+    expect(await mapLimit([], 4, async () => 1)).toEqual([]);
+    await expect(mapLimit([1, 2, 3], 2, async (item) => { if (item === 2) throw new Error('boom'); return item; })).rejects.toThrow('boom');
+  });
+
+  it('refuses a limit that is not an integer >= 1', async () => {
+    for (const limit of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) await expect(mapLimit([1], limit, async (n) => n)).rejects.toThrow(RangeError);
+  });
+});
+
+describe('reserveCandidates', () => {
+  const limits = { maxFiles: 3, maxFileBytes: 10, maxTotalBytes: 20 };
+  const file = (size: number) => ({ real: `/r/${size}`, size });
+
+  it('oversize, outside and directory candidates consume no slot; a dangling link is none', () => {
+    const { outcomes, selected } = reserveCandidates([file(11), 'outside', 'directory', null, file(1), file(2), file(3)], limits, { count: 0, total: 0 });
+    expect(outcomes).toEqual(['skipped', 'skipped', 'skipped', 'none', 0, 1, 2]);
+    expect(selected.map((s) => s.index)).toEqual([4, 5, 6]);
+  });
+
+  it('caps by count in candidate order, using the slots already committed', () => {
+    const { outcomes } = reserveCandidates([file(1), file(1), file(1)], limits, { count: 2, total: 0 });
+    expect(outcomes).toEqual([0, 'capped', 'capped']);
+  });
+
+  it('the total-bytes boundary is inclusive, and each selected file gets the bytes left', () => {
+    const { outcomes, selected } = reserveCandidates([file(10), file(10), file(1)], limits, { count: 0, total: 0 });
+    expect(outcomes).toEqual([0, 1, 'capped']); // 10 + 10 = 20 fits exactly; one byte more does not
+    expect(selected.map((s) => s.maxBytes)).toEqual([10, 10]);
+    expect(reserveCandidates([file(5)], limits, { count: 0, total: 16 }).outcomes).toEqual(['capped']);
+    expect(reserveCandidates([file(4)], limits, { count: 0, total: 16 }).selected[0]!.maxBytes).toBe(4);
+  });
+});
+
+describe('readProjectTree concurrent reads', () => {
+  it('regression: 200 files are read with the serial order, skipped and capped (assets deferred, first root first)', async () => {
+    const files: Record<string, string> = { 'svc/main.ts': 'svc', 'svc/logo.png': 'png', 'a.png': 'png', 'z.ts': 'z' };
+    const expected: string[] = ['svc/main.ts', 'svc/logo.png'];
+    const rootSources: string[] = ['z.ts'];
+    for (let i = 0; i < 100; i++) {
+      const name = `d${String(i % 10)}/f${String(i).padStart(3, '0')}.ts`;
+      files[name] = `file ${i}`;
+      rootSources.push(name);
+    }
+    for (let i = 0; i < 96; i++) files[`img/p${String(i).padStart(3, '0')}.png`] = `img ${i}`;
+    const root = project(files);
+    const tree = await readProjectTree(root, undefined, undefined, ['svc']);
+    // Breadth-first: root files (z.ts), then d0..d9 in order, then img/; assets (a.png, img/*) after every source.
+    const sources = ['z.ts', ...Array.from({ length: 10 }, (_, d) => rootSources.filter((p) => p.startsWith(`d${d}/`)).sort()).flat()];
+    const assets = ['a.png', ...Array.from({ length: 96 }, (_, i) => `img/p${String(i).padStart(3, '0')}.png`)];
+    expect(Object.keys(tree.files)).toEqual([...expected, ...sources, ...assets]);
+    expect(tree).toMatchObject({ binary: {}, skipped: [], capped: 0 });
+    expect(Object.keys(tree.files)).toHaveLength(2 + 101 + 97);
+  });
+
+  it('regression: caps stay exact with concurrent reads (maxFiles N yields N files + the rest counted)', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 60; i++) files[`f${String(i).padStart(2, '0')}.txt`] = 'x';
+    const root = project(files);
+    const tree = await readProjectTree(root, { maxFiles: 45, maxFileBytes: 10, maxTotalBytes: 1_000 });
+    expect(Object.keys(tree.files)).toEqual(Array.from({ length: 45 }, (_, i) => `f${String(i).padStart(2, '0')}.txt`));
+    expect(tree).toMatchObject({ capped: 15, skipped: [] });
+  });
+
+  it('regression: the total-bytes cap is respected exactly with concurrent reads', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) files[`f${String(i).padStart(2, '0')}.txt`] = 'abcde'; // 5 bytes each
+    const root = project(files);
+    const tree = await readProjectTree(root, { maxFiles: 100, maxFileBytes: 10, maxTotalBytes: 100 });
+    expect(Object.keys(tree.files)).toHaveLength(20);
+    expect(tree).toMatchObject({ capped: 20, skipped: [] });
+  });
+
+  it('regression: oversize and outside-link files free their slots, across more than one chunk (maxFiles 40 over 50 files)', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 50; i++) files[`f${String(i).padStart(2, '0')}.txt`] = i % 5 === 0 ? 'x'.repeat(50) : 'x'; // every 5th is oversize
+    const root = project(files);
+    const outside = project({ 'secret.txt': 'secret' });
+    let linked = true;
+    try {
+      symlinkSync(join(outside, 'secret.txt'), join(root, 'f01-link.txt'), 'file');
+    } catch {
+      linked = false; // no symlink privilege: the oversize cases still hold
+    }
+    const tree = await readProjectTree(root, { maxFiles: 40, maxFileBytes: 10, maxTotalBytes: 1_000 });
+    // 10 oversize (skipped), 40 small files read: the slots the skipped ones did not use go to later files.
+    expect(Object.keys(tree.files)).toHaveLength(40);
+    expect(tree.skipped.filter((path) => path !== 'f01-link.txt')).toHaveLength(10);
+    expect(tree.skipped.includes('f01-link.txt')).toBe(linked);
+    expect(tree.capped).toBe(0);
+  });
+
+  it('regression: under a file cap sources are read and assets are cut first', async () => {
+    const root = project({ 'a/logo.png': 'p', 'b.ts': 'b', 'c/d.ts': 'd', 'e.wasm': 'w' });
+    const tree = await readProjectTree(root, { maxFiles: 2, maxFileBytes: 100, maxTotalBytes: 1_000 });
+    expect(Object.keys(tree.files)).toEqual(['b.ts', 'c/d.ts']);
+    expect(tree).toMatchObject({ capped: 2, skipped: [] });
+  });
+
+  it('regression: under a file cap a first root is read in full before the rest of the project', async () => {
+    const root = project({ 'a/1.ts': '1', 'a/2.ts': '2', 'svc/x.ts': 'x', 'svc/y.ts': 'y', 'svc/z.ts': 'z' });
+    const tree = await readProjectTree(root, { maxFiles: 4, maxFileBytes: 100, maxTotalBytes: 1_000 }, undefined, ['svc']);
+    expect(Object.keys(tree.files)).toEqual(['svc/x.ts', 'svc/y.ts', 'svc/z.ts', 'a/1.ts']);
+    expect(tree.capped).toBe(1);
+  });
+
+  it('regression: a directory that cannot be read rejects the read', async () => {
+    const root = project({ 'a.txt': 'a' });
+    await expect(readProjectTree(join(root, 'missing'))).rejects.toThrow();
+  });
+
+  it('regression: .wrangler, .vscode-test, .turbo and .gradle directories are never read', async () => {
+    const root = project({ '.wrangler/state/a.txt': 'a', '.vscode-test/vscode/b.js': 'b', 'pkg/.turbo/c.log': 'c', '.gradle/d.bin': 'd', 'src/ok.ts': 'ok' });
+    expect(Object.keys((await readProjectTree(root)).files)).toEqual(['src/ok.ts']);
+    for (const name of ['.wrangler', '.vscode-test', '.turbo', '.gradle']) expect(EXCLUDED_DIRECTORIES).toContain(name);
+    expect(isExcludedPath('x/.wrangler/y')).toBe(true);
   });
 });
 

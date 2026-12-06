@@ -89,6 +89,19 @@ export interface ApplicationHost extends AttributedProcesses {
   /** Put the spec's `ingress` in force on the application's preview origins while it runs (a `PreviewRuntime` does); returns the unregister. */
   registerIngress?(applicationId: string, spec: ApplicationSpec): () => void;
   /**
+   * Tell the runtime the project directories (`ServiceSpec.root`, project-relative) the application's services will run in, before
+   * any of them spawns, so its file-system scoping never depends on spawn order (`FsScopes.declare`). A `PreviewRuntime` does; a host that
+   * leaves it out falls back to learning each root at its first spawn.
+   */
+  declareServiceRoots?(applicationId: string, roots: readonly string[], owner?: object): void;
+  /** The application was disposed for good (never on a stop or restart): its declared service directories are no one's any more. A `PreviewRuntime` does. */
+  forgetServiceRoots?(applicationId: string, owner?: object): void;
+  /**
+   * Hear the runtime's warnings about a service (its linked-package list was cut short, a tsconfig alias has no owning package), each with the
+   * service's identity; returns the unsubscribe. The application runtime writes the ones for its own services into their logs. A `PreviewRuntime` does.
+   */
+  onWarning?(listener: (context: SecurityContext, message: string) => void): () => void;
+  /**
    * Register an HTTP handler on the port registry without announcing it as a
    * preview server. The AI page gateway uses this; a host that has no virtual
    * network omits it and no gateway is registered. Must not publish the port

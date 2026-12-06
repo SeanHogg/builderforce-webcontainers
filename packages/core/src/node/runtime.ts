@@ -159,7 +159,9 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
 
   const proc = createProcess({
     argv: ['/usr/local/bin/node', ...options.argv],
-    env: options.env,
+    // esbuild's worker_threads path (a transferred MessagePort + Atomics.wait) can never work here, so
+    // every process defaults to its child-process path (`execFileSync`), which does on a sync-spawn host.
+    env: { ESBUILD_WORKER_THREADS: '0', ...options.env },
     cwd: options.cwd,
     fs: system.fs,
     io,
@@ -185,7 +187,7 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
   };
   const scope = installGlobalObject(globals, !!options.installGlobals);
 
-  const modules = createModuleSystem({ fs: system.fs, isBuiltin: builtins.isBuiltin, builtin: builtins.get, globals, scope });
+  const modules = createModuleSystem({ fs: system.fs, isBuiltin: builtins.isBuiltin, builtin: builtins.get, globals, scope, syncSpawn: typeof system.spawnSync === 'function' });
   (modules.Module as unknown as { builtinModules: string[] }).builtinModules = builtins.names;
   Object.defineProperty(proc, 'mainModule', { get: () => modules.main, configurable: true });
 

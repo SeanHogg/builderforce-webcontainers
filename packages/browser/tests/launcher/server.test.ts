@@ -8,10 +8,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalLauncher, type LocalLauncher } from '../../src/launcher/server/index.js';
 import { LAUNCH_TOKEN_HEADER, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../../src/launcher/protocol.js';
 import { NODE_MANIFEST, get, launcherRequest, tempProject, tokenOf, trustCa } from './launcherHelpers.js';
+
+// Every test starts a real launcher (TLS, listeners); beside the other launcher files it can exceed vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const KEY = '0123456789abcdef0123456789abcdef';
 const cleanups: (() => unknown)[] = [];

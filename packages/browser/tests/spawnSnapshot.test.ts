@@ -210,11 +210,13 @@ describe('process start-up snapshot (warm spare)', () => {
     const fs = new VirtualFileSystem();
     const { processes, starts } = recordingHost(fs, true);
     await run(processes, '');
-    for (let i = 0; i < 1100; i++) fs.writeFile(`/gen/f${i}.txt`, String(i)); // more ops than a delta may carry
-    expect(await run(processes, `console.log(require('fs').readFileSync('/gen/f1099.txt', 'utf8'))`)).toBe('1099\n');
+    for (let i = 0; i < 66000; i++) fs.writeFile(`/gen/f${i}.txt`, String(i)); // more ops than a delta may carry (65,536)
+    expect(await run(processes, `console.log(require('fs').readFileSync('/gen/f65999.txt', 'utf8'))`)).toBe('65999\n');
     expect(processes.workers.warmStarts).toBe(0);
     expect(starts()[1]!.snapshot.pack).toBeInstanceOf(ArrayBuffer);
-    expect(processes.snapshots.builds).toBe(2);
+    // The new pack extends the first (only the changes are added), it is not a second copy of the project.
+    expect(processes.snapshots.builds).toBe(1);
+    expect(processes.snapshots.appends).toBe(1);
     processes.dispose();
   });
 });

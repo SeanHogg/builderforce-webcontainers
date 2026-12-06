@@ -1,12 +1,15 @@
 export { installPackages, chooseVersion, unpackTarball, InstallBlockedError } from './install.js';
 export type { InstallOptions, InstallResult, InstallProgress, UnpackContext } from './install.js';
+export { fflateGunzip, GunzipLimitError, isGunzipLimitError } from './gunzip.js';
+export type { Gunzip } from './gunzip.js';
 export { runInstallScripts, InstallScriptError, INSTALL_STAGES } from './installScripts.js';
 export type { ScriptRunner, ScriptRequest, ScriptMode, InstallStage } from './installScripts.js';
 export { NATIVE_PACKAGES, NativeAddonError, nativeEntryOf, nativeNeedOf, nativeAddonErrorFor, packageOfPath } from './nativeAddons.js';
 export type { NativeEntry, NativeMode, NativeReason } from './nativeAddons.js';
 export { parseNpmrc, readNpmConfig, registryFor, authHeaders, emptyNpmConfig } from './npmrc.js';
 export type { NpmConfig } from './npmrc.js';
-export { RegistryClient, createMemoryCache, verifyIntegrity, DEFAULT_REGISTRY } from './registry.js';
+export { RegistryClient, createMemoryCache, verifyIntegrity, tarballCacheKey, isSelfVerifyingKey, DEFAULT_REGISTRY } from './registry.js';
+export { integrityOnlyCache } from './verifiedCache.js';
 export type { FetchLike, PackageCache, PackageManifest, Packument, RegistryOptions, BinField } from './registry.js';
 export { resolveTree, childLocation, parentLocation, PLATFORM } from './tree.js';
 export type { ResolvedPackage, ResolveTreeOptions } from './tree.js';

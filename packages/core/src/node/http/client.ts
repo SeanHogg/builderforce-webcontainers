@@ -207,10 +207,13 @@ export function createFetch(deps: ClientDeps): typeof fetch {
     try {
       const request = new Request(input instanceof URL ? input.href : input, init);
       const url = new URL(request.url);
-      if (!isLocalHost(url.hostname)) return await deps.system.fetch(url.href, init ?? (typeof input === 'object' && !(input instanceof URL) ? { method: request.method, headers: request.headers, body: request.body, signal: request.signal } : undefined));
+      if (!isLocalHost(url.hostname)) {
+        const response = await deps.system.fetch(url.href, init ?? (typeof input === 'object' && !(input instanceof URL) ? { method: request.method, headers: request.headers, body: request.body, signal: request.signal } : undefined));
+        return holdWhileReading(response, () => deps.loop.hold());
+      }
       const body = request.method === 'GET' || request.method === 'HEAD' ? null : new Uint8Array(await request.arrayBuffer());
       const response = await sendRequest(deps.system, url, { method: request.method, url: url.pathname + url.search, headers: headersToRecord(request.headers), body });
-      return holdWhileReading(response, () => deps.loop.hold());
+      return holdWhileReading(response, () => deps.loop.hold(), url.href);
     } finally {
       release();
     }
@@ -218,12 +221,12 @@ export function createFetch(deps: ClientDeps): typeof fetch {
 }
 
 /**
- * A loopback body streams from a server that may live in another process, so
- * nothing else keeps this one alive while the program awaits the next chunk:
+ * A response body streams in after its head (from a server in another process,
+ * or from the network), so nothing else keeps this one alive while the program awaits the next chunk:
  * hold the loop for each pending read — and only then, so a body nobody reads
  * does not keep the process running.
  */
-function holdWhileReading(response: Response, hold: () => () => void): Response {
+export function holdWhileReading(response: Response, hold: () => () => void, url?: string): Response {
   if (!response.body) return response;
   const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>(
@@ -244,5 +247,44 @@ function holdWhileReading(response: Response, hold: () => () => void): Response 
     },
     { highWaterMark: 0 },
   );
-  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  // `highWaterMark: 0` is deliberate: a pull (and so a hold) happens only for a read someone asked for.
+  // Any read-ahead would hold the loop for a body nobody consumes and keep the process running.
+  const wrapped = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  return decorate(wrapped, { url: url ?? response.url, redirected: response.redirected, type: response.type }, hold);
 }
+
+interface ResponseOrigin {
+  url: string;
+  redirected: boolean;
+  type: ResponseType;
+}
+
+/**
+ * A wrapper must not forget where its response came from (`url`, `redirected`, `type` — redefinable, as
+ * @mswjs's `setUrl` does), and reading the last chunk is not the end of consuming the body: the host
+ * finishes `json()` / `text()` on a task of its own after the stream closes, so each read is held until it settles.
+ * `clone()` goes through the same decoration.
+ */
+function decorate(target: Response, origin: ResponseOrigin, hold: () => () => void): Response {
+  for (const key of ['url', 'redirected', 'type'] as const) Object.defineProperty(target, key, { configurable: true, writable: true, value: origin[key] });
+  for (const method of BODY_METHODS) {
+    const consume = (target as unknown as Record<string, (() => Promise<unknown>) | undefined>)[method];
+    if (typeof consume !== 'function') continue;
+    Object.defineProperty(target, method, {
+      configurable: true,
+      writable: true,
+      value: () => {
+        const release = hold();
+        return consume.call(target).finally(release);
+      },
+    });
+  }
+  Object.defineProperty(target, 'clone', {
+    configurable: true,
+    writable: true,
+    value: () => decorate(Response.prototype.clone.call(target), origin, hold),
+  });
+  return target;
+}
+
+const BODY_METHODS = ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'] as const;

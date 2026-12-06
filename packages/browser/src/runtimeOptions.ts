@@ -339,6 +339,10 @@ export interface PreviewRuntime {
    * `startApplicationRuntime` calls it; the table never comes from a preview.
    */
   registerIngress(applicationId: string, spec: ApplicationSpec): () => void;
+  /** An application's service directories (`ServiceSpec.root`, project-relative), known before its services spawn: `startApplicationRuntime` calls it. */
+  declareServiceRoots(applicationId: string, roots: readonly string[], owner?: object): void;
+  /** The application was disposed for good: `startApplicationRuntime` calls it (never on a stop or restart). */
+  forgetServiceRoots(applicationId: string, owner?: object): void;
   /** End every process attributed to an application (or one of its services): pass the runtime as `startApplicationRuntime`'s `processes`. */
   killApplication(applicationId: string, serviceId?: string): void;
   /** The application was disposed (`startApplicationRuntime` calls it): drop its `pip install` record and training state. */
@@ -351,6 +355,8 @@ export interface PreviewRuntime {
   createDatabaseWorker(): WorkerLike;
   /** The Security Shield's telemetry for this runtime: `events()` (the bounded ring), `health()` (enforcement and telemetry), and the reporter the chokepoints share. */
   security(): ShieldTelemetry;
+  /** Warnings about a service (its linked-package list was cut short, a tsconfig alias has no owning package), with its identity; `startApplicationRuntime` writes them into the service's log. Returns the unsubscribe. */
+  onWarning(listener: (context: SecurityContext, message: string) => void): () => void;
   /**
    * Cookies virtual servers set, per port. A service worker cannot set cookies,
    * so the runtime keeps them and sends them back on later requests (and

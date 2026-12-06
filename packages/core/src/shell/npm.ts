@@ -48,6 +48,7 @@ async function install(ctx: CommandContext, options: Partial<InstallOptions>, di
       registry: ctx.env.npm_config_registry ?? npmrc.registry ?? ctx.system.registry,
       npmrc,
       cache: ctx.system.packageCache,
+      gunzip: ctx.system.gunzip,
       scanner: ctx.system.scanner,
       onScanIncomplete: ctx.system.onScanIncomplete,
       cwd: dir,

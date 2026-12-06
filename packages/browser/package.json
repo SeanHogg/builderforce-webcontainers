@@ -1,6 +1,6 @@
 {
   "name": "@seanhogg/builderforce-webcontainers",
-  "version": "2026.11.38",
+  "version": "2026.11.39",
   "description": "BuilderForce WebContainers — browser runtime. Boots an in-browser dev server for a project held in memory and serves it to an iframe through a service worker. Open source, no COOP/COEP, no session caps.",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -129,6 +129,7 @@
     "@seanhogg/builderforce-webcontainers-core": "workspace:^",
     "drizzle-orm": "^0.45.4",
     "esbuild-wasm": "^0.24.0",
+    "ignore": "^7.0.5",
     "node-forge": "^1.4.4",
     "smol-toml": "1.4.2",
     "workers-qb": "1.16.0"

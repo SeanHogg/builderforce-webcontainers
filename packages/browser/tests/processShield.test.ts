@@ -351,11 +351,11 @@ describe('file-system views (control 8)', () => {
     expect(decisions).toEqual([]);
   });
 
-  it('turns the shared package cache off for application processes (H4)', () => {
+  it('regression: gives application processes only the verified (integrity-keyed) package cache (H4)', () => {
     const { processes, puppets } = shieldHost();
     processes.spawnChild('node', [], { identity: A, cwd: '/apps/a' });
     processes.spawnChild('bfsh');
-    expect(puppets.map((p) => startOf(p).packageCache)).toEqual([false, true]);
+    expect(puppets.map((p) => startOf(p).packageCache)).toEqual(['verified', 'full']);
   });
 });
 

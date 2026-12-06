@@ -58,12 +58,20 @@ export interface InstallScriptOptions {
 }
 
 /** The lifecycle scripts the package on disk declares, by stage. */
-function scriptsOf(fs: VirtualFileSystem, dir: string): Partial<Record<InstallStage, string>> {
+export function scriptsOf(fs: VirtualFileSystem, dir: string): Partial<Record<InstallStage, string>> {
   try {
     const scripts = (JSON.parse(fs.readText(join(dir, 'package.json')) ?? '{}') as PackageJson).scripts ?? {};
     return Object.fromEntries(INSTALL_STAGES.filter((stage) => typeof scripts[stage] === 'string').map((stage) => [stage, scripts[stage]!]));
   } catch {
     return {};
+  }
+}
+
+/** A lock that records no `hasInstallScript` (pnpm-lock) leaves it unknown: learn it from the unpacked package.json, so the warning, the script run and the written lockfile see it. */
+export function markInstallScripts(fs: VirtualFileSystem, base: string, nodes: Iterable<ResolvedPackage>): void {
+  for (const node of nodes) {
+    if (node.manifest.hasInstallScript || node.manifest.localDir) continue;
+    if (Object.keys(scriptsOf(fs, join(base, node.location))).length) node.manifest.hasInstallScript = true;
   }
 }
 

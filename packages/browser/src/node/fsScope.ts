@@ -11,6 +11,15 @@
  * - its service directory: read and write — except what is read-only below,
  *   and except a directory inside it that another service (of any application)
  *   is rooted at, which it may not write (nor, for another application's, read);
+ * - the local packages its manifest links (`link:` / `file:`, linkedPackages.ts):
+ *   read-only — an install reads each one's `package.json` and files. A linked
+ *   directory that is (or contains) the service directory, or that is, contains
+ *   or lies inside another service's known directory (of ANY application, its own
+ *   siblings included), is refused; and
+ *   through a linked directory no path inside another service's directory and
+ *   no secret file (env files, `.npmrc`: linkedAccess.ts) is ever visible. The linked set is decided
+ *   when the view is created and frozen: a link added while an application runs
+ *   takes effect when it is restarted (`release`);
  * - shared dependencies at the workspace root — `node_modules`, the package
  *   manifest and lockfiles (`SHARED_DEPENDENCIES`), `tsconfig*.json`
  *   (`SHARED_NAME_PATTERNS`) — read-only, even to a service rooted at the
@@ -21,10 +30,12 @@
  * - nothing else. Deliberately NOT shared: `.npmrc` (it carries registry
  *   tokens) and `.env*` at the workspace root (confidentiality is the point).
  *
- * Known limits: "another service's directory" means one a process has been
- * started for so far (roots are learned at spawn, not from the whole spec), and
- * a process that already started keeps what its snapshot held when a foreign
- * application's directory inside its root became known.
+ * Service directories are known from the launch spec (`declare`, before any process
+ * spawns, per declaring handle: declaring again replaces) and from every spawn, and once
+ * known are kept when their application stops (they are still another application's);
+ * only the last declaring handle's `forget` (its runtime disposed) drops them. The workspace
+ * itself (a service without a `root`) is never a directory links are protected from. A process that already
+ * started keeps what its snapshot held until its view is rebuilt (`revision`).
  *
  * Every op of an application's journal is validated first (exactly the
  * journal's kinds, a string path, string or byte content): anything else is
@@ -34,6 +45,7 @@
  * directory above the service directory is a no-op: never applied, never
  * broadcast. Processes with the `workspace` identity are not scoped.
  */
+import { acceptLinked, acceptsLinked, hiddenThroughLink, isNpmrcName, type LinkedPolicy } from './linkedAccess.js';
 import { ALLOW, deny, dirname, basename, isInsideDir, join, normalizePath, type ShieldDecision, type VfsOp } from '@seanhogg/builderforce-webcontainers-core';
 
 /** Read-only to applications, relative to the workspace root: what installs write and every service resolves. */
@@ -95,11 +107,33 @@ export function opEvidence(op: unknown): Record<string, string> {
   return { op: typeof kind === 'string' ? kind : typeof kind, path: typeof path === 'string' ? path : typeof path };
 }
 
+/** The memo key of a view's foreign directories. */
+/** Memo and map keys are JSON tuples, so no application id or path (a newline included) can make two keys collide. */
+const keyOf = (...parts: string[]) => JSON.stringify(parts);
+const foreignKeyOf = (applicationId: string, root: string) => keyOf('foreign', applicationId, root);
+
 /** `inner` lies strictly inside `outer`. */
 const strictlyInside = (inner: string, outer: string) => inner !== outer && isInsideDir(inner, outer);
 
+/** A service directory known to belong to an application. */
+interface Known {
+  applicationId: string;
+  root: string;
+}
+
+/** One application's directories: per declaring handle, and the ones a spawn showed. */
+interface AppRoots {
+  owners: Map<object, Set<string>>;
+  spawned: Set<string>;
+}
+
+/** The owner of a `declare` that names none (one declaring party per application). */
+const SOLE_OWNER = Object.freeze({});
+
 interface MutableView extends FsView {
   revision: number;
+  /** The accepted linked directories (read-only, frozen at creation). */
+  readonly linked: readonly string[];
 }
 
 export class FsScopes {
@@ -108,6 +142,15 @@ export class FsScopes {
   private readonly sharedPaths: readonly string[];
   private readonly sharedNames: readonly RegExp[];
   private readonly views = new Map<string, MutableView>();
+  /**
+   * The service directories known, per application: what each declaring handle (`declare`'s owner) said, plus what spawned. A stop or
+   * restart (`release`) never touches them (a stopped application's directory is still its own); only the last owner's `forget` does.
+   */
+  private readonly apps = new Map<string, AppRoots>();
+  /** The flat (application, directory) list, rebuilt when a directory is learned or forgotten. */
+  private entriesCache: readonly Known[] | undefined;
+  /** Derived root lists, cleared with it. */
+  private readonly memo = new Map<string, readonly string[]>();
 
   constructor(options: FsScopeOptions) {
     this.workspace = normalizePath(options.workspaceRoot);
@@ -116,17 +159,111 @@ export class FsScopes {
     this.sharedNames = options.sharedNamePatterns ?? SHARED_NAME_PATTERNS;
   }
 
-  /** The view of a process of `applicationId` whose service directory is `root`. */
-  view(applicationId: string, root: string): FsView {
+  /**
+   * The view of a process of `applicationId` whose service directory is `root`, plus the local packages its
+   * manifest links (`linked`, asked for only when the view is created, given the policy's per-directory test so a
+   * refused directory is never walked; then frozen; read-only; see the header).
+   */
+  view(applicationId: string, root: string, linked: (accepts: (dir: string) => boolean) => readonly string[] = () => []): FsView {
     const at = normalizePath(root);
-    const key = `${applicationId}\n${at}`;
+    const key = keyOf(applicationId, at);
     let view = this.views.get(key);
     if (view) return view;
-    view = this.create(applicationId, at);
-    // A view of another application already rooted above this directory no longer sees it.
-    for (const other of this.views.values()) if (other.applicationId !== applicationId && strictlyInside(at, other.root)) other.revision++;
+    this.learn(applicationId, at);
+    const policy: LinkedPolicy = { workspace: this.workspace, root: at, foreignRoots: this.foreignRoots(foreignKeyOf(applicationId, at), applicationId, at) };
+    view = this.create(applicationId, at, acceptLinked(policy, linked((dir) => acceptsLinked(policy, normalizePath(dir))).map(normalizePath)));
     this.views.set(key, view);
     return view;
+  }
+
+  /**
+   * Service directories of `applicationId` that will spawn (the launch spec's `root`s), known before any process
+   * is, so what a view refuses of them never depends on spawn order. `owner` is the declaring handle: declaring again
+   * REPLACES what that owner said (a service dropped from its spec stops counting), and two handles that share an
+   * application id each keep their own.
+   */
+  declare(applicationId: string, roots: readonly string[], owner: object = SOLE_OWNER): void {
+    const app = this.appOf(applicationId);
+    const before = this.held(app);
+    app.owners.set(owner, new Set(roots.map(normalizePath)));
+    this.refresh(applicationId, before, this.held(app));
+  }
+
+  /** An application ended: its views go, so a restart recomputes what its manifests link. Its directories stay known: they are still another application's. */
+  release(applicationId: string): void {
+    for (const [key, view] of this.views) if (view.applicationId === applicationId) this.views.delete(key);
+  }
+
+  /**
+   * `owner` is gone for good (its runtime was disposed, a changed spec has a new id): what it declared no longer counts. Directories
+   * another owner of the same application declared stay; with no owner left the application's views and spawned directories go too.
+   * Safe because a successor declares its directories before any of its processes spawn. A stop or restart is NOT this: those only `release`.
+   */
+  forget(applicationId: string, owner: object = SOLE_OWNER): void {
+    const app = this.apps.get(applicationId);
+    if (!app) return;
+    const before = this.held(app);
+    app.owners.delete(owner);
+    if (app.owners.size === 0) {
+      app.spawned.clear();
+      this.release(applicationId);
+      this.apps.delete(applicationId);
+    }
+    this.refresh(applicationId, before, app.owners.size === 0 ? new Set() : this.held(app));
+  }
+
+  private appOf(applicationId: string): AppRoots {
+    let app = this.apps.get(applicationId);
+    if (!app) this.apps.set(applicationId, (app = { owners: new Map(), spawned: new Set() }));
+    return app;
+  }
+
+  private held(app: AppRoots): Set<string> {
+    return new Set([...app.spawned, ...[...app.owners.values()].flatMap((roots) => [...roots])]);
+  }
+
+  /** A process spawned in `root`: remembered with its application's directories. */
+  private learn(applicationId: string, root: string): void {
+    const app = this.appOf(applicationId);
+    const before = this.held(app);
+    app.spawned.add(root);
+    this.refresh(applicationId, before, this.held(app));
+  }
+
+  /** The application's directories went from `before` to `after`: caches drop, and the views a NEW directory narrows are rebuilt (one gone only widens: stale views stay safe). */
+  private refresh(applicationId: string, before: ReadonlySet<string>, after: ReadonlySet<string>): void {
+    const added = [...after].filter((root) => !before.has(root));
+    if (added.length === 0 && before.size === after.size) return;
+    this.entriesCache = undefined;
+    this.memo.clear();
+    // A view rooted above a new directory no longer sees it; one whose linked directory holds it (or lies inside it) no longer reads it.
+    for (const root of added) {
+      for (const other of this.views.values()) {
+        if (other.root === root) continue;
+        if (strictlyInside(root, other.root) || other.linked.some((dir) => isInsideDir(root, dir) || isInsideDir(dir, root))) other.revision++;
+      }
+    }
+  }
+
+  private entries(): readonly Known[] {
+    return (this.entriesCache ??= [...this.apps].flatMap(([applicationId, app]) => [...this.held(app)].map((root) => ({ applicationId, root }))));
+  }
+
+  /**
+   * Every known service directory but `root` itself, of any application, under the memo `key` (cached until one is learned or forgotten).
+   * Except the workspace when it is a directory of the view's OWN application (a service without a `root` is declared there): that service
+   * already sees the whole project, so links need no protection from it. Another application's workspace-rooted service stays foreign,
+   * which refuses every link into the project.
+   */
+  private foreignRoots(key: string, applicationId: string, root: string): readonly string[] {
+    return this.cached(key, () =>
+      [...new Set(this.entries().filter((entry) => !(entry.root === this.workspace && entry.applicationId === applicationId)).map((entry) => entry.root))].filter((other) => other !== root));
+  }
+
+  private cached(key: string, compute: () => string[]): readonly string[] {
+    let value = this.memo.get(key);
+    if (!value) this.memo.set(key, (value = compute()));
+    return value;
   }
 
   private isReadOnly(path: string): boolean {
@@ -135,7 +272,7 @@ export class FsScopes {
 
   /** The workspace `.npmrc` (registry tokens): invisible and unwritable to every application view. */
   private isSecret(path: string): boolean {
-    return path === join(this.workspace, '.npmrc');
+    return dirname(path) === this.workspace && isNpmrcName(basename(path));
   }
 
   private isShared(path: string): boolean {
@@ -143,26 +280,30 @@ export class FsScopes {
     return dirname(path) === this.workspace && path !== this.workspace && this.sharedNames.some((pattern) => pattern.test(basename(path)));
   }
 
-  /** Other services' directories strictly inside `root` (of other applications only, when `foreignOnly`). */
-  private nestedRoots(applicationId: string, root: string, foreignOnly: boolean): string[] {
-    const roots: string[] = [];
-    for (const other of this.views.values()) {
-      if (foreignOnly && other.applicationId === applicationId) continue;
-      if (strictlyInside(other.root, root)) roots.push(other.root);
-    }
-    return roots;
+  /** Known service directories strictly inside `root` (of other applications only, when `foreignOnly`). */
+  private nestedRoots(key: string, applicationId: string, root: string, foreignOnly: boolean): readonly string[] {
+    return this.cached(key, () =>
+      this.entries().filter((entry) => !(foreignOnly && entry.applicationId === applicationId) && strictlyInside(entry.root, root)).map((entry) => entry.root));
   }
 
-  private create(applicationId: string, root: string): MutableView {
-    const readable = [root, ...this.protectedPaths, ...this.sharedPaths];
+  private create(applicationId: string, root: string, linked: readonly string[]): MutableView {
+    // Linked packages are only readable: `judge` still refuses a write outside `root` (`fs.outside_app`).
+    const readable = [root, ...linked, ...this.protectedPaths, ...this.sharedPaths];
     const scopes = this;
+    // Memo keys, built once per view, not per call.
+    const foreignKey = foreignKeyOf(applicationId, root);
+    const nestedForeignKey = keyOf('nested-foreign', applicationId, root);
+    const nestedAllKey = keyOf('nested-all', root);
     return {
       applicationId,
       root,
+      linked,
       revision: 0,
       visible(path) {
         if (scopes.isSecret(path)) return false; // even to a service rooted at the workspace
-        if (scopes.nestedRoots(applicationId, root, true).some((dir) => isInsideDir(path, dir))) return false;
+        // Through a linked directory (not the service's own): never another application's files, never a secret file.
+        if (hiddenThroughLink(path, root, linked, scopes.foreignRoots(foreignKey, applicationId, root))) return false;
+        if (scopes.nestedRoots(nestedForeignKey, applicationId, root, true).some((dir) => isInsideDir(path, dir))) return false;
         return readable.some((dir) => isInsideDir(path, dir) || isInsideDir(dir, path)) || scopes.isShared(path);
       },
       judge(op) {
@@ -175,7 +316,7 @@ export class FsScopes {
           if (held.some((dir) => isInsideDir(dir, path)) || (path === scopes.workspace || isInsideDir(scopes.workspace, path))) return deny('fs.protected_path');
         }
         // Another service's directory: never written into, never removed with a directory above it.
-        const nested = scopes.nestedRoots(applicationId, root, false);
+        const nested = scopes.nestedRoots(nestedAllKey, applicationId, root, false);
         if (nested.some((dir) => isInsideDir(path, dir) || (op.op === 'remove' && isInsideDir(dir, path)))) return deny('fs.outside_app');
         return isInsideDir(path, root) ? ALLOW : deny('fs.outside_app');
       },

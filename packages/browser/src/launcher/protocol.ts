@@ -187,9 +187,23 @@ export interface ProjectChange {
 /** The caps `/__bf/files` (and each change) read under. */
 export const PROJECT_LIMITS = {
   maxFiles: 30_000,
-  maxFileBytes: 2 * 1024 * 1024,
+  maxFileBytes: 8 * 1024 * 1024,
   maxTotalBytes: 200 * 1024 * 1024,
 } as const;
 
 /** Directory names never read or watched, wherever they sit in the tree. */
-export const EXCLUDED_DIRECTORIES: readonly string[] = ['node_modules', '.git', 'dist', '.next', 'bin', 'obj', 'vendor', '__pycache__', '.venv'];
+export const EXCLUDED_DIRECTORIES: readonly string[] = [
+  'node_modules',
+  '.git',
+  'dist',
+  '.next',
+  'bin',
+  'obj',
+  'vendor',
+  '__pycache__',
+  '.venv',
+  '.vscode-test', // VS Code test-host downloads: a whole editor install, never project source
+  '.wrangler', // wrangler's local state: must never be shipped into the container's own wrangler
+  '.turbo', // turborepo's local cache
+  '.gradle', // gradle's local build cache
+];

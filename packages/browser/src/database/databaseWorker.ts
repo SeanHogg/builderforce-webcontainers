@@ -11,6 +11,7 @@
  */
 import { createChannelPair } from '@seanhogg/builderforce-webcontainers-core';
 import { createEngineScheduler } from './engineScheduler.js';
+import { durableEngine } from './durableEngine.js';
 import { serveGatewayConnection, type GatewayConnection } from './pgGateway.js';
 import { RelayedChannels } from '../node/relayedChannels.js';
 import type { DatabaseOpenMessage, DatabaseOperation, FromDatabase, ToDatabase } from './databaseProtocol.js';
@@ -120,7 +121,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
     scheduler = createEngineScheduler(
       async () => {
         const instance = await db;
-        return { exec: (messages) => instance.execProtocolRaw(messages) };
+        return durableEngine(instance);
       },
       { idleInTransactionTimeoutMs: message.idleInTransactionTimeoutMs },
     );

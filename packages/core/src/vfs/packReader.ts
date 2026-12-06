@@ -12,6 +12,7 @@
  */
 import type { FileContent } from '../vfs.js';
 import { BYTES, FORMAT, HEADER_WORDS, MAGIC, UTF16 } from './packFormat.js';
+import { bufferContents, type PackContents } from './packContents.js';
 
 /** `ignoreBOM`: a file that starts with U+FEFF keeps it. */
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -35,9 +36,8 @@ export function fromUnits(units: Uint16Array): string {
 }
 
 interface Contents {
-  buffer: ArrayBuffer;
+  source: PackContents;
   table: Uint32Array;
-  offset: number;
 }
 
 export class PackReader {
@@ -51,7 +51,11 @@ export class PackReader {
   private contents?: Contents;
   private waiting: number;
 
-  constructor(buffer: ArrayBuffer) {
+  /**
+   * `buffer` is a whole pack, or only its index when `source` is given (the contents then
+   * come from `source`, whose offset 0 is the first file's first byte; see packContents.ts).
+   */
+  constructor(buffer: ArrayBuffer, source?: PackContents) {
     const head = new Uint32Array(buffer, 0, HEADER_WORDS);
     if (head[0] !== MAGIC || head[1] !== FORMAT) throw new Error('Not a file-system pack (or a pack from another runtime version).');
     this.seq = head[2]! + head[3]! * 2 ** 32;
@@ -62,7 +66,7 @@ export class PackReader {
     this.lengths = new Uint32Array(buffer, HEADER_WORDS * 4, total);
     const tableOffset = (HEADER_WORDS + total) * 4;
     this.units = new Uint16Array(buffer, tableOffset + this.fileCount * 12, pathChars);
-    this.contents = { buffer, table: new Uint32Array(buffer, tableOffset, this.fileCount * 3), offset: head[7]! };
+    this.contents = { source: source ?? bufferContents(buffer, head[7]!), table: new Uint32Array(buffer, tableOffset, this.fileCount * 3) };
     this.waiting = this.fileCount;
   }
 
@@ -96,16 +100,22 @@ export class PackReader {
     return names;
   }
 
+  /** Where file `i`'s bytes sit (kind, offset from the contents, length): what an appended pack reuses. */
+  entry(i: number): { kind: number; offset: number; length: number } {
+    const table = this.contents?.table;
+    if (!table) throw new Error('This pack was released: every file in it was already read, replaced or removed.');
+    return { kind: table[i * 3]!, offset: table[i * 3 + 1]!, length: table[i * 3 + 2]! };
+  }
+
   /** Copy file `i`'s contents out of the pack. Throws once the pack was released (every file settled). */
   read(i: number): FileContent {
     const held = this.contents;
     if (!held) throw new Error('This pack was released: every file in it was already read, replaced or removed.');
     const kind = held.table[i * 3]!;
-    const start = held.offset + held.table[i * 3 + 1]!;
-    const length = held.table[i * 3 + 2]!;
-    if (kind === BYTES) return new Uint8Array(held.buffer.slice(start, start + length));
-    if (kind === UTF16) return fromUnits(new Uint16Array(held.buffer.slice(start, start + length)));
-    return decoder.decode(new Uint8Array(held.buffer, start, length));
+    const bytes = held.source.read(held.table[i * 3 + 1]!, held.table[i * 3 + 2]!);
+    if (kind === BYTES) return bytes.slice();
+    if (kind === UTF16) return fromUnits(new Uint16Array(bytes.slice().buffer));
+    return decoder.decode(bytes);
   }
 
   /** One file is accounted for (read, or replaced or removed unread). Call once per file; the last one releases the pack. */
@@ -118,6 +128,7 @@ export class PackReader {
     if (!this.contents) return;
     this.lengths = this.lengths.slice();
     this.units = this.units.slice();
+    this.contents.source.release?.();
     this.contents = undefined;
   }
 

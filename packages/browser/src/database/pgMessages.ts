@@ -66,18 +66,51 @@ export const queryMessage = (sql: string) => backend('Q', sql);
 /** A `Sync` message: ends an extended-protocol exchange. */
 export const syncMessage = () => backend('S');
 
+const COMMAND_COMPLETE = 0x43; // 'C'
+
+/** One backend message: its type byte (as a char code) and body (after the length). */
+export interface BackendFrame {
+  type: number;
+  payload: Uint8Array;
+}
+
+/** Walk the typed messages of a backend reply, in order. Stops at a truncated or malformed frame. */
+export function* backendFrames(reply: Uint8Array): Generator<BackendFrame> {
+  const view = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+  for (let at = 0; at + 5 <= reply.length; ) {
+    const length = view.getInt32(at + 1);
+    if (length < 4) return;
+    yield { type: reply[at]!, payload: reply.subarray(at + 5, Math.min(at + 1 + length, reply.length)) };
+    at += 1 + length;
+  }
+}
+
 /**
  * The status of the last `ReadyForQuery` in a backend reply, or undefined when
  * it holds none: the exchange is unfinished (extended protocol before `Sync`,
  * `COPY` before `CopyDone`), whatever the reply's size.
  */
 export function lastTransactionStatus(reply: Uint8Array): TransactionStatus | undefined {
-  const view = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
   let status: TransactionStatus | undefined;
-  for (let at = 0; at + 5 <= reply.length; ) {
-    const length = view.getInt32(at + 1);
-    if (reply[at] === READY_FOR_QUERY && length === 5) status = String.fromCharCode(reply[at + 5]!) as TransactionStatus;
-    at += 1 + length;
+  for (const { type, payload } of backendFrames(reply)) {
+    if (type === READY_FOR_QUERY && payload.length === 1) status = String.fromCharCode(payload[0]!) as TransactionStatus;
   }
   return status;
 }
+
+/**
+ * Whether anything in the reply committed. The LAST `ReadyForQuery` status is not
+ * enough: one reply can hold `COMMIT` then `BEGIN` (`Z I`, `Z T`, or a single `Z T`
+ * from `COMMIT; BEGIN`), `COMMIT AND CHAIN` (`C COMMIT`, `Z T`), or an `Execute(COMMIT)`
+ * with no `Sync` (`C COMMIT`, no `Z`). So: any idle `ReadyForQuery`, or any
+ * `CommandComplete` tagged `COMMIT` (also what `END` and `COMMIT PREPARED` report).
+ */
+export function commitsIn(reply: Uint8Array): boolean {
+  for (const { type, payload } of backendFrames(reply)) {
+    if (type === READY_FOR_QUERY && payload.length === 1 && payload[0] === 0x49) return true; // 'I'
+    if (type === COMMAND_COMPLETE && startsWithCommit(payload)) return true;
+  }
+  return false;
+}
+
+const startsWithCommit = (payload: Uint8Array) => 'COMMIT'.split('').every((char, i) => payload[i] === char.charCodeAt(0));

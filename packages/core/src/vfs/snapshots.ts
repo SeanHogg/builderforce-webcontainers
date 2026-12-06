@@ -1,14 +1,17 @@
 /**
  * Snapshots for new processes, cheap to hand over and reused across spawns.
  *
- * A snapshot is the cached pack (one ArrayBuffer, see pack.ts) taken at some
+ * A snapshot is the cached pack (an index plus contents, held as the owner chose: one ArrayBuffer by default; see pack.ts and packContents.ts) taken at some
  * journal sequence plus the journal ops since then. The journal starts with the
  * first snapshot (nothing is pinned before anyone asks for one) and is bounded
  * by what a snapshot may carry: more than `maxDeltaOps` ops, or more content
  * than max(1 MB, `maxDeltaRatio` of the pack), and it drops them — the next
- * snapshot rebuilds the pack instead. So spawning N processes without an edit
+ * snapshot moves to a new pack instead. So spawning N processes without an edit
  * in between builds one pack, and an edit costs one small op, not a new copy of
- * the project.
+ * the project. The new pack EXTENDS the held one when the holder can (packAppend.ts):
+ * unchanged files keep their place in the old contents, only changed files' bytes
+ * are added; a whole pack is built again (compaction) when too much of the old
+ * contents is dead.
  *
  * A process mounts a snapshot into its own file system: the pack's index is
  * seeded (contents read on first open), then the ops replayed in order — the
@@ -19,11 +22,17 @@
 import type { VirtualFileSystem } from '../vfs.js';
 import { VfsJournal, applyOps, type VfsOp } from './journal.js';
 import { packFileSystem } from './pack.js';
+import { MAX_PACK_CONTENTS } from './packFormat.js';
 import { PackReader } from './packReader.js';
+import { bufferAppender, bufferHolder, noContentsOpener, type HeldPack, type PackAppender, type PackContentsOpener, type PackHolder } from './packContents.js';
+import { buildAppend, planAppend, versionsOf, type HeldState } from './packAppend.js';
 
 /** What a new process starts from: the pack and the changes made after it. */
 export interface VfsSnapshot {
+  /** The whole pack, or — when `contents` is set — only its index (the contents are the holder's handle; see packContents.ts). */
   pack: ArrayBuffer;
+  /** The host's opaque handle to the pack's file contents (a Blob in the browser), shared by every snapshot of this pack. */
+  contents?: unknown;
   ops: VfsOp[];
   /** The journal sequence a mirror is current at once it mounted this. */
   seq: number;
@@ -36,26 +45,60 @@ export interface VfsDelta {
 }
 
 export interface SnapshotOptions {
-  /** Rebuild the pack once more ops than this accumulated after it. Default 1024. */
+  /** Move to a new pack once more ops than this accumulated after the current one. Default 65536. */
   maxDeltaOps?: number;
   /** ...or once their contents exceed this share of the pack's size (never below 1 MB). Default 0.25. */
   maxDeltaRatio?: number;
+  /** How a built pack is held (what a snapshot carries). Default: one ArrayBuffer. */
+  holder?: PackHolder;
+  /**
+   * How a held pack is extended with only what changed (no second copy of the project). Default: the
+   * ArrayBuffer appender when no `holder` is given; a custom `holder` without an `appender` always rebuilds whole.
+   */
+  appender?: PackAppender;
+  /** Dead bytes (replaced or removed files left in the contents) tolerated before a whole pack is built instead. Default 8 MiB, */
+  minCompactBytes?: number;
+  /** ...and only when they also exceed this share of the contents. Default 0.5. */
+  maxDeadRatio?: number;
 }
 
 const MIN_DELTA_BYTES = 1024 * 1024;
 
+/**
+ * Ops are cheap to replay: the byte rule (not the op count) is what bounds a journal's memory and a spawn's
+ * replay. 65,536 covers a build step that writes tens of thousands of small files (a 2,000-file generator, a
+ * dependency install) between two spawns, while a journal of path-sized ops stays within a few MB.
+ */
+const DEFAULT_MAX_DELTA_OPS = 65536;
+
+/** Below this much dead contents, carrying them is cheaper than copying the live project into a fresh pack. */
+const DEFAULT_MIN_COMPACT_BYTES = 8 * 1024 * 1024;
+
+/** More than half of the contents dead means the pack holds more garbage than project: build it fresh. */
+const DEFAULT_MAX_DEAD_RATIO = 0.5;
+
 export class VfsSnapshots {
   private journal?: VfsJournal;
-  private current?: { buffer: ArrayBuffer; seq: number };
+  private current?: HeldState & { seq: number };
+  private readonly holder: PackHolder;
+  private readonly appender: PackAppender | undefined;
   private readonly maxDeltaOps: number;
   private readonly maxDeltaRatio: number;
+  private readonly minCompactBytes: number;
+  private readonly maxDeadRatio: number;
   private disposed = false;
-  /** Packs built so far: one per change of the project that outgrew the journal, not one per spawn. */
+  /** Whole packs built so far (the first, and each compaction): the project copied in full. */
   builds = 0;
+  /** Packs extended with only what changed since the previous one: no second copy of the project. */
+  appends = 0;
 
   constructor(private readonly fs: VirtualFileSystem, options: SnapshotOptions = {}) {
-    this.maxDeltaOps = options.maxDeltaOps ?? 1024;
+    this.maxDeltaOps = options.maxDeltaOps ?? DEFAULT_MAX_DELTA_OPS;
     this.maxDeltaRatio = options.maxDeltaRatio ?? 0.25;
+    this.holder = options.holder ?? bufferHolder;
+    this.appender = options.appender ?? (options.holder ? undefined : bufferAppender);
+    this.minCompactBytes = options.minCompactBytes ?? DEFAULT_MIN_COMPACT_BYTES;
+    this.maxDeadRatio = options.maxDeadRatio ?? DEFAULT_MAX_DEAD_RATIO;
   }
 
   /** Content held by the journal (string length for text): what snapshots pin beyond the pack. */
@@ -79,14 +122,14 @@ export class VfsSnapshots {
     const journal = (this.journal ??= new VfsJournal(this.fs, { maxOps: this.maxDeltaOps, maxBytes: MIN_DELTA_BYTES }));
     const pack = this.current;
     const ops = pack && journal.since(pack.seq);
-    if (pack && ops) return { pack: pack.buffer, ops, seq: journal.seq };
+    if (pack && ops) return { ...carried(pack.held), ops, seq: journal.seq };
     const seq = journal.seq;
-    const buffer = packFileSystem(this.fs, seq);
-    this.current = { buffer, seq };
-    this.builds++;
+    const next = this.extend(seq) ?? this.rebuild(seq);
+    const held = next.held;
+    this.current = { ...next, seq };
     journal.trim(seq);
-    journal.limit({ maxBytes: Math.max(MIN_DELTA_BYTES, buffer.byteLength * this.maxDeltaRatio) });
-    return { pack: buffer, ops: [], seq };
+    journal.limit({ maxBytes: Math.max(MIN_DELTA_BYTES, held.byteLength * this.maxDeltaRatio) });
+    return { ...carried(held), ops: [], seq };
   }
 
   /** Stop journaling and drop the pack. Further use throws: a disposed holder would hand out a stale file system. */
@@ -97,18 +140,44 @@ export class VfsSnapshots {
     this.current = undefined;
   }
 
+  /** A whole new pack: the project copied in full. */
+  private rebuild(seq: number): HeldState {
+    const held = this.holder(packFileSystem(this.fs, seq));
+    this.builds++;
+    return { held, versions: versionsOf(this.fs), dead: 0 };
+  }
+
+  /** The current pack plus only what changed; undefined when there is none to extend or too much of it is dead (the caller builds whole). */
+  private extend(seq: number): HeldState | undefined {
+    const previous = this.current;
+    if (!previous || !this.appender) return undefined;
+    const plan = planAppend(this.fs, previous);
+    const total = plan.contentsLowerBound;
+    if (total > MAX_PACK_CONTENTS || (plan.dead > this.minCompactBytes && plan.dead > total * this.maxDeadRatio)) return undefined;
+    const built = buildAppend(this.fs, seq, plan);
+    const held = this.appender(previous.held, built.index, built.appended);
+    this.appends++;
+    return { held, versions: built.versions, dead: plan.dead };
+  }
+
   private live(): void {
     if (this.disposed) throw new Error('These snapshots were disposed; the file system is no longer tracked.');
   }
+}
+
+/** The snapshot fields a held pack contributes. */
+function carried(held: HeldPack): Pick<VfsSnapshot, 'pack' | 'contents'> {
+  return held.contents === undefined ? { pack: held.index } : { pack: held.index, contents: held.contents };
 }
 
 /**
  * Load a snapshot into a new, empty file system (no change events). The pack
  * becomes the file system's base layer, read on demand — O(1) beyond its
  * header — and each file's contents are copied out on first read; the pack
- * is released once every file was read, replaced or removed.
+ * is released once every file was read, replaced or removed. A snapshot that
+ * carries a contents handle needs `open` to turn it into readable contents.
  */
-export function mountSnapshot(fs: VirtualFileSystem, snapshot: VfsSnapshot): void {
-  fs.mountPack(new PackReader(snapshot.pack));
+export function mountSnapshot(fs: VirtualFileSystem, snapshot: VfsSnapshot, open: PackContentsOpener = noContentsOpener): void {
+  fs.mountPack(new PackReader(snapshot.pack, snapshot.contents === undefined ? undefined : open(snapshot.contents)));
   applyOps(fs, snapshot.ops);
 }

@@ -2,7 +2,7 @@
  * Messages between the page (the process host, which owns the master file
  * system and the port table) and one process Worker. Everything is plain
  * structured-clone data; file contents travel as strings or bytes, except in
- * the start snapshot, whose files travel packed in one ArrayBuffer.
+ * the start snapshot, whose files travel packed: an index (ArrayBuffer) plus the contents (a Blob the browser shares by reference; blobPack.ts), or all in one ArrayBuffer where Blobs are unavailable.
  *
  * HTTP responses stream in both directions with the same three messages: a
  * `response-head`, `response-chunk`s as the server writes, a `response-end`.
@@ -108,7 +108,7 @@ export interface StartMessage {
   ipc?: boolean;
   thread?: ThreadInfo;
   /**
-   * The file system: the host's cached pack (one ArrayBuffer, shared by every
+   * The file system: the host's cached pack (index + Blob contents, or one ArrayBuffer; shared by every
    * spawn until it is rebuilt) plus the changes since it — or, for a warm worker
    * that a `prime` already mounted, only the changes since that.
    */
@@ -120,8 +120,11 @@ export interface StartMessage {
   previewBase: string;
   previewUrl?: string;
   registry?: string;
-  /** Use Cache Storage for npm tarballs. */
-  packageCache: boolean;
+  /**
+   * Cache Storage for npm installs: `'full'` (tarballs and packuments), `'verified'` (only tarballs keyed by a
+   * strong integrity hash, for isolated application processes), or `false` (none).
+   */
+  packageCache: false | 'full' | 'verified';
   /** Set for a Python process. */
   python?: PythonStartOptions;
   /** Set for a PHP process. */

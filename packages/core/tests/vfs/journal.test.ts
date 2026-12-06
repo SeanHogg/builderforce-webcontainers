@@ -149,7 +149,7 @@ describe('VfsSnapshots', () => {
     expect(snapshots.snapshot().ops).toHaveLength(2); // at the bound: still a delta
     fs.writeFile('/f2', '2');
     const rebuilt = snapshots.snapshot();
-    expect(snapshots.builds).toBe(2);
+    expect(snapshots.builds + snapshots.appends).toBe(2); // a new pack: whole, or (default holder) extending the first
     expect(rebuilt.ops).toEqual([]);
     const mirror = new VirtualFileSystem();
     mountSnapshot(mirror, rebuilt);
@@ -165,7 +165,7 @@ describe('VfsSnapshots', () => {
     expect(snapshots.snapshot().ops).toHaveLength(1);
     fs.writeFile('/edit2', 'z'.repeat(1024 * 1024 + 1000)); // past 25% of the pack (8 MB + its index)
     expect(snapshots.snapshot().ops.length).toBe(0);
-    expect(snapshots.builds).toBe(2);
+    expect(snapshots.builds + snapshots.appends).toBe(2);
   });
 
   it('pins nothing before the first snapshot, and only up to its bounds after', () => {

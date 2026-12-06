@@ -1,3 +1,4 @@
+import { serviceRootsInBase } from './node/serviceRoots.js';
 import {
   ATTRIBUTION_OFF_MARKER,
   DevServer,
@@ -16,6 +17,7 @@ import {
   textResponse,
   type PreviewUpdate,
   type ProcessOptions,
+  type SecurityContext,
 } from '@seanhogg/builderforce-webcontainers-core';
 import { PREVIEW_ID, previewBase, randomNonce } from './protocol.js';
 import { createProcessHost, databaseWorkerFactory, trackWorkers } from './node/index.js';
@@ -30,6 +32,7 @@ import { attachPreview } from './previewAttach.js';
 import { checkPreviewOrigins } from './previewOrigin.js';
 import { relayConfigUrl } from './relayConfig.js';
 import { createShieldTelemetry } from './security/shieldTelemetry.js';
+import { createListeners } from './app/listeners.js';
 import { createPreviewOrigins } from './previewOrigins.js';
 import { createPreviewIngress, type PreviewIngress } from './previewIngress.js';
 import { createEsbuildWasmBundler, createEsbuildWasmTransformer } from './esbuildWasm.js';
@@ -140,7 +143,9 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
   // Prebuilt wasm32-wasip1 modules (and the declined cargo/rustc) run in Rust process Workers.
   const kinds = createRustProcessKind(createDotnetProcessKind(options.dotnet, php));
   // Control 1: an application gets its own preview origin, or — only with the named opt-out — shares the relay's (`origins.originOf` refuses or announces it, before the process exists).
-  const processes = createProcessHost({ fs: files, cwd: root, base, origin: transport.origin, originOf: origins.originOf, previewUrl, options: node, kinds, security: { telemetry, scanner: options.security?.scanner, onScanIncomplete: options.security?.onScanIncomplete } });
+  // A service's warnings (its linked-package list cut short) go to whoever listens: the application runtime writes them into the service's log.
+  const warnings = createListeners<{ context: SecurityContext; message: string }>();
+  const processes = createProcessHost({ fs: files, cwd: root, base, origin: transport.origin, originOf: origins.originOf, previewUrl, options: node, kinds, security: { telemetry, scanner: options.security?.scanner, onScanIncomplete: options.security?.onScanIncomplete, onWarning: (context, message) => warnings.emit({ context, message }) } });
   // Training checkpoints and save acknowledgements reach a process through the host.
   python.training?.connect((pid, message) => processes.notify(pid, message));
   // Databases never run where processes do in relay mode: their Workers start on this (host) origin.
@@ -261,6 +266,8 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     connect: (port, caller) => processes.ports.connect(port, caller),
     portPolicy: processes.portPolicy,
     registerIngress: (applicationId, spec) => ingress.register(applicationId, spec),
+    declareServiceRoots: (applicationId, roots, owner) => processes.declareServiceRoots(applicationId, serviceRootsInBase(root, roots), owner),
+    forgetServiceRoots: (applicationId, owner) => processes.forgetServiceRoots(applicationId, owner),
     killApplication(applicationId, serviceId) {
       processes.killApplication(applicationId, serviceId);
       if (serviceId === undefined) origins.release(applicationId); // its relay closes; its origin stays its own
@@ -268,6 +275,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     forgetApplication: (applicationId) => python.forgetApplication(applicationId),
     createDatabaseWorker: () => databaseWorkers.create(),
     security: () => telemetry,
+    onWarning: (listener) => warnings.on(({ context, message }) => listener(context, message)),
     cookies,
     dispose() {
       stopRoots();

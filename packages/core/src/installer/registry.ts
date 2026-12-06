@@ -93,9 +93,9 @@ function toHex(bytes: Uint8Array): string {
  * WebCrypto is missing — a tarball from the configured registry over https is
  * still trustworthy, the check only guards against a corrupt cache entry.
  */
-export async function verifyIntegrity(data: Uint8Array, dist: { integrity?: string; shasum?: string }): Promise<boolean> {
+export async function verifyIntegrity(data: Uint8Array, dist: { integrity?: string; shasum?: string }, options: { strict?: boolean } = {}): Promise<boolean> {
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return true;
+  if (!subtle) return !options.strict; // strict: "could not verify" is a failure (a cached entry nothing vouches for)
   const digest = async (algo: string) => new Uint8Array(await subtle.digest(algo, data as unknown as ArrayBuffer));
   if (dist.integrity) {
     const algos: Record<string, string> = { sha512: 'SHA-512', sha384: 'SHA-384', sha256: 'SHA-256', sha1: 'SHA-1' };
@@ -109,6 +109,16 @@ export async function verifyIntegrity(data: Uint8Array, dist: { integrity?: stri
   if (dist.shasum) return toHex(await digest('SHA-1')) === dist.shasum;
   return true;
 }
+
+/** The cache key of a tarball: its integrity, else its sha1 shasum, else its URL. */
+export const tarballCacheKey = (dist: { integrity?: string; shasum?: string; tarball: string }): string => `tarball:${dist.integrity ?? dist.shasum ?? dist.tarball}`;
+
+/**
+ * A tarball key made of ONE strong SRI hash (sha256/384/512): the entry is self-verifying, because a
+ * reader re-hashes the bytes against the very string in the key. Anything else (a URL, a sha1 shasum, a
+ * multi-hash string, a `packument:` entry) proves nothing about its content.
+ */
+export const isSelfVerifyingKey = (key: string): boolean => /^tarball:sha(?:512|384|256)-[A-Za-z0-9+/]+={0,2}$/.test(key);
 
 export class RegistryClient {
   readonly registry: string;
@@ -132,12 +142,15 @@ export class RegistryClient {
   /** The tarball's bytes (still gzipped), integrity-checked. */
   async tarball(manifest: Pick<PackageManifest, 'name' | 'version' | 'dist'>): Promise<Uint8Array> {
     const { dist } = manifest;
-    const key = `tarball:${dist.integrity ?? dist.shasum ?? dist.tarball}`;
-    const cached = await this.options.cache?.get(key);
-    if (cached && (await verifyIntegrity(cached, dist))) return cached;
+    const key = tarballCacheKey(dist);
+    // Nothing to verify a cached entry against (no integrity, no shasum): never read the cache, a URL-keyed entry would be trusted blind.
+    const verifiable = !!(dist.integrity || dist.shasum);
+    const cached = verifiable ? await this.options.cache?.get(key) : undefined;
+    // Strict: where WebCrypto is missing a cached entry cannot be vouched for, so it is a miss (never trusted unverified).
+    if (cached && (await verifyIntegrity(cached, dist, { strict: true }))) return cached;
     const data = await this.get(dist.tarball, {});
     if (!(await verifyIntegrity(data, dist))) throw new Error(`Integrity check failed for ${manifest.name}@${manifest.version}`);
-    await this.options.cache?.put(key, data);
+    if (verifiable) await this.options.cache?.put(key, data);
     return data;
   }
 

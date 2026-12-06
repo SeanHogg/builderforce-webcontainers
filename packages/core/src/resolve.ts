@@ -1,5 +1,5 @@
 import type { VirtualFileSystem } from './vfs.js';
-import type { PathAlias } from './projectConfig.js';
+import { aliasTargets, type PathAlias } from './projectConfig.js';
 import { extname, join, normalizePath, resolveFrom } from './paths.js';
 
 /** Extensions probed, in order, for an extension-less import — Vite's default order. */
@@ -58,11 +58,8 @@ export function resolveLocal(fs: VirtualFileSystem, fromDir: string, specifier: 
  */
 export function resolveAlias(fs: VirtualFileSystem, aliases: readonly PathAlias[], specifier: string): string | undefined {
   for (const alias of aliases) {
-    const matches = alias.wildcard ? specifier.startsWith(alias.prefix) : specifier === alias.prefix;
-    if (!matches) continue;
-    const rest = alias.wildcard ? specifier.slice(alias.prefix.length) : '';
-    for (const target of alias.targets) {
-      const hit = probe(fs, normalizePath(target + rest));
+    for (const target of aliasTargets(alias, specifier)) {
+      const hit = probe(fs, normalizePath(target));
       if (hit) return hit;
     }
   }

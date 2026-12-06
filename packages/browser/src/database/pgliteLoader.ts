@@ -11,7 +11,9 @@ export const DEFAULT_PGLITE_URL = `https://cdn.jsdelivr.net/npm/@electric-sql/pg
 
 /** The slice of a PGlite instance the database Worker uses. */
 export interface PGliteLike {
-  execProtocolRaw(message: Uint8Array): Promise<Uint8Array>;
+  execProtocolRaw(message: Uint8Array, options?: { syncToFs?: boolean }): Promise<Uint8Array>;
+  /** Flush the data directory to its storage (a full IDBFS sync on `idb://`). */
+  syncToFs(): Promise<void>;
   query<T>(sql: string): Promise<{ rows: T[] }>;
   dumpDataDir(compression?: 'auto' | 'gzip' | 'none'): Promise<Blob>;
   close(): Promise<void>;

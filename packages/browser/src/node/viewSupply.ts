@@ -17,6 +17,7 @@ import type { FsView } from './fsScope.js';
 import type { WorkerLike } from './processHost.js';
 import type { WorkerKind } from './protocol.js';
 import { WorkerSupply } from './workerSupply.js';
+import { hostPackAppender, hostPackHolder } from './blobPack.js';
 
 interface ViewEntry {
   mirror: VirtualFileSystem;
@@ -63,7 +64,7 @@ export class ViewSupplies {
     }
     if (!entry) {
       const mirror = mirrorOf(this.fs, view);
-      const snapshots = new VfsSnapshots(mirror);
+      const snapshots = new VfsSnapshots(mirror, { holder: hostPackHolder(), appender: hostPackAppender() });
       entry = { mirror, snapshots, supply: new WorkerSupply((kind) => this.createWorker(kind, view.applicationId), snapshots, this.warm), revision: view.revision };
       this.entries.set(view, entry);
     }

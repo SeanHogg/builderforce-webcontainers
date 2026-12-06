@@ -141,15 +141,39 @@ export function createReadlineModule(promises = false): Record<string, unknown> 
     cursorTo: (stream: Output, x: number, y?: number | (() => void), cb?: () => void) => ansi(stream, typeof y === 'number' ? `\x1b[${y + 1};${x + 1}H` : `\x1b[${x + 1}G`, typeof y === 'function' ? y : cb),
     moveCursor: (stream: Output, dx: number, dy: number, cb?: () => void) =>
       ansi(stream, (dx < 0 ? `\x1b[${-dx}D` : dx > 0 ? `\x1b[${dx}C` : '') + (dy < 0 ? `\x1b[${-dy}A` : dy > 0 ? `\x1b[${dy}B` : ''), cb),
+    // The stream is only read once something listens for 'keypress': attaching a 'data'
+    // listener up front would put stdin into flowing mode and keep the process alive
+    // (a CLI that merely imports a prompt library would never exit).
     emitKeypressEvents(stream: EventEmitterBase) {
       if ((stream as { __keypress?: boolean }).__keypress) return;
       (stream as { __keypress?: boolean }).__keypress = true;
-      stream.on('data', (chunk: unknown) => {
+      const onData = (chunk: unknown) => {
         for (const ch of String(chunk)) {
           const name = ch === '\r' || ch === '\n' ? 'return' : ch === '\x7f' ? 'backspace' : ch === '\x03' ? 'c' : /[a-z]/i.test(ch) ? ch.toLowerCase() : undefined;
           stream.emit('keypress', ch, { sequence: ch, name, ctrl: ch === '\x03', meta: false, shift: /[A-Z]/.test(ch) });
         }
+      };
+      // Node attaches its reader on the first keypress listener and never detaches it; we
+      // detach when the last one goes so no dead reader lingers (this does not release
+      // stdin in either runtime — only pause() does).
+      let attached = false;
+      const attach = () => {
+        if (attached) return;
+        attached = true;
+        stream.on('data', onData);
+      };
+      const detach = () => {
+        if (!attached) return;
+        attached = false;
+        stream.removeListener('data', onData);
+      };
+      stream.on('newListener', (event: string | symbol) => {
+        if (event === 'keypress') attach();
       });
+      stream.on('removeListener', (event: string | symbol) => {
+        if (event === 'keypress' && stream.listenerCount('keypress') === 0) detach();
+      });
+      if (stream.listenerCount('keypress') > 0) attach();
     },
   };
   if (!promises) mod.promises = createReadlineModule(true);

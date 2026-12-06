@@ -7,6 +7,8 @@
  *   app detection reads in.
  * - Excluded directories ({@link EXCLUDED_DIRECTORIES}) are never read, wherever they sit; nor is any
  *   subdirectory of the project-root manifest folder ({@link isManifestStateEntry}).
+ * - Ignored entries ({@link ProjectIgnore}): what the project's `.gitignore` files (and `.git/info/exclude`)
+ *   ignore is never read, listed or counted, except env files (`.env`, `.env.*`, `.dev.vars`).
  * - Sources before assets: files with an asset extension ({@link ASSET_EXTENSIONS}) are read after
  *   every other file of the walk, so a cap cuts assets, never sources.
  * - Caps ({@link PROJECT_LIMITS}): files over the per-file size are listed in `skipped`;
@@ -18,13 +20,27 @@
  *   repeated after reading ({@link readContained}), so a link swapped in between
  *   the check and the read is never sent.
  */
+import { normalizeRoot } from '../../shared/localLinks.js';
+import type { Dirent } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { WORKSPACE_DIR } from '../../manifest/locate.js';
 import { containedFile, isInside, readContained } from '../../shared/containedFile.js';
+import { mapLimit } from '../../shared/mapLimit.js';
 import { EXCLUDED_DIRECTORIES, PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
+import { createProjectIgnore, type ProjectIgnore } from './projectIgnore.js';
+import { reserveCandidates } from './reserveCandidates.js';
 
 export type ProjectLimits = { maxFiles: number; maxFileBytes: number; maxTotalBytes: number };
+
+/** The most directory reads, file probes and file reads in flight at once (file open/close dominates the cost on Windows). */
+export const READ_CONCURRENCY = 32;
+
+/** The most candidates probed and read as one chunk, so in-flight state stays bounded. */
+const MAX_CHUNK = 512;
+
+/** A file the walk found: its project path and absolute path. */
+type Candidate = { path: string; absolute: string };
 
 const EXCLUDED: ReadonlySet<string> = new Set(EXCLUDED_DIRECTORIES);
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -32,11 +48,6 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 /** The most `first` folders one files request may name, and the longest each may be. */
 const MAX_FIRST_ROOTS = 32;
 const MAX_FIRST_ROOT_LENGTH = 256;
-
-/** A folder as a project-relative path: no leading, trailing or doubled `/`; the project root is `''`. */
-function normalizeRoot(path: string): string {
-  return path.split('/').filter(Boolean).join('/');
-}
 
 /**
  * The `first` folders of a files request, normalized; null when there are too many, or
@@ -50,7 +61,7 @@ export function parseFirstRoots(values: readonly string[]): string[] | null {
 }
 
 /** Whether `absolute` is a directory inside `root` reached through no symlink (a link is never followed). A missing path is not one. */
-async function isUnlinkedDirectory(root: string, absolute: string): Promise<boolean> {
+export async function isUnlinkedDirectory(root: string, absolute: string): Promise<boolean> {
   if (!isInside(root, absolute)) return false;
   try {
     return (await realpath(absolute)) === absolute && (await lstat(absolute)).isDirectory();
@@ -83,10 +94,19 @@ export function isManifestStateEntry(path: string, isDirectory: boolean): boolea
   return segments[0] === WORKSPACE_DIR && (segments.length > 2 || (segments.length === 2 && isDirectory));
 }
 
-/** Whether a project-relative path (`/`-separated) lies in an excluded directory or in the manifest folder's state. */
-export function isExcludedPath(path: string, excluded: ReadonlySet<string> = EXCLUDED): boolean {
+/**
+ * Whether a project-relative path (`/`-separated) lies in an excluded directory, in the manifest
+ * folder's state, or (given `ignore`) is ignored by the project's `.gitignore` rules. The ONE
+ * predicate the change reader and the watcher share with the tree walk.
+ */
+export function isExcludedPath(path: string, excluded: ReadonlySet<string> = EXCLUDED, ignore?: ProjectIgnore, isDirectory = false): boolean {
   const segments = path.split('/');
-  return isManifestStateEntry(path, false) || segments.slice(0, -1).some((segment) => excluded.has(segment)) || excluded.has(segments[segments.length - 1] ?? '');
+  return (
+    isManifestStateEntry(path, isDirectory) ||
+    segments.slice(0, -1).some((segment) => excluded.has(segment)) ||
+    excluded.has(segments[segments.length - 1] ?? '') ||
+    (ignore?.ignoresWithin(path, isDirectory) ?? false)
+  );
 }
 
 /**
@@ -129,93 +149,143 @@ export function encodeFile(bytes: Uint8Array): { content: string } | { base64: s
 
 /**
  * Read the tree under `projectDir`: the `first` folders, then everything else. `root` must be
- * its real path (`realpath`), so containment compares like with like.
+ * its real path (`realpath`), so containment compares like with like. Entries the project's
+ * `.gitignore` rules ignore (`ignore`: shared with the watcher; a fresh one per call by default)
+ * are never listed, read or counted.
  */
-export async function readProjectTree(root: string, limits: ProjectLimits = PROJECT_LIMITS, excluded: ReadonlySet<string> = EXCLUDED, first: readonly string[] = []): Promise<ProjectSnapshot> {
+export async function readProjectTree(
+  root: string,
+  limits: ProjectLimits = PROJECT_LIMITS,
+  excluded: ReadonlySet<string> = EXCLUDED,
+  first: readonly string[] = [],
+  ignore: ProjectIgnore = createProjectIgnore(root),
+): Promise<ProjectSnapshot> {
   const snapshot: ProjectSnapshot = { files: {}, binary: {}, skipped: [], capped: 0 };
   const visited = new Set<string>();
-  const deferred: { path: string; absolute: string }[] = [];
+  /** Directories whose ignore rules this read has loaded (a walk loads each directory it lists; the chain above a walk's start is loaded on demand). */
+  const loaded = new Set<string>();
   let count = 0;
   let total = 0;
 
-  /** Check one file against containment and the caps, and add it to the snapshot. */
-  async function readFileEntry(path: string, absolute: string): Promise<void> {
-    const file = await containedFile(root, absolute);
-    if (file === null) return; // a dangling link: nothing to send
-    if (file === 'outside' || file === 'directory') {
-      snapshot.skipped.push(path);
-      return;
+  /** Load the ignore rules of `directory` and every directory above it. */
+  async function loadRulesAbove(directory: string): Promise<void> {
+    const segments = directory === '' ? [] : directory.split('/');
+    for (let i = 0; i <= segments.length; i++) {
+      const dir = segments.slice(0, i).join('/');
+      if (loaded.has(dir)) continue;
+      loaded.add(dir);
+      await ignore.refresh(dir);
     }
-    if (file.size > limits.maxFileBytes) {
-      snapshot.skipped.push(path);
-      return;
-    }
-    if (count >= limits.maxFiles || total + file.size > limits.maxTotalBytes) {
-      snapshot.capped++;
-      return;
-    }
-    const bytes = await readContained(root, absolute, file, Math.min(limits.maxFileBytes, limits.maxTotalBytes - total));
-    if (!bytes) {
-      snapshot.skipped.push(path); // it changed while being read (a link swapped in, a file replaced, grown past a cap)
-      return;
-    }
-    const encoded = encodeFile(bytes);
-    count++;
-    total += bytes.byteLength;
-    if ('content' in encoded) snapshot.files[path] = encoded.content;
-    else snapshot.binary[path] = encoded.base64;
   }
 
-  /** Read one directory's source files, defer its assets to `deferred`, and push its subdirectories onto `queue`. */
-  async function readDirectory(relativeDir: string, queue: string[]): Promise<void> {
-    const directory = join(root, relativeDir);
-    const entries = await readdir(directory, { withFileTypes: true });
+  /** Phase 1, one directory: its entries as source candidates (in `sources`), asset candidates (in `assets`) and subdirectories (in `subdirectories`). */
+  function classifyEntries(directory: string, entries: Dirent[], sources: Candidate[], assets: Candidate[], subdirectories: string[]): void {
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = toProjectPath(relative(root, absolute));
       if (entry.isDirectory()) {
-        if (!excluded.has(entry.name) && !isManifestStateEntry(path, true)) queue.push(path);
+        if (!excluded.has(entry.name) && !isManifestStateEntry(path, true) && !ignore.ignores(path, true)) subdirectories.push(path);
         continue;
       }
       if (!entry.isFile() && !entry.isSymbolicLink()) continue; // sockets, devices, FIFOs
       if (entry.isSymbolicLink() && excluded.has(entry.name)) continue;
+      if (ignore.ignores(path, false)) continue;
+      (isAssetPath(entry.name) ? assets : sources).push({ path, absolute });
+    }
+  }
+
+  /**
+   * Phase 1, one walk: the candidates of the tree under `start`, in order: every source (breadth-first,
+   * sorted), then every asset of this walk. Directories of one level are read concurrently; the
+   * order is the serial queue's order.
+   */
+  async function walk(start: string): Promise<Candidate[]> {
+    const sources: Candidate[] = [];
+    const assets: Candidate[] = [];
+    await loadRulesAbove(start);
+    let level = [start];
+    while (level.length > 0) {
+      const directories = level.filter((directory) => {
+        if (visited.has(directory)) return false; // read, with all below it, by an earlier walk
+        visited.add(directory);
+        return true;
+      });
+      const listings = await mapLimit(directories, READ_CONCURRENCY, async (directory) => {
+        const absolute = join(root, directory);
+        const entries = await readdir(absolute, { withFileTypes: true });
+        // This directory's rules come from the listing just read (no extra traversal); its entries are classified after.
+        loaded.add(directory);
+        await ignore.refresh(directory, entries.some((entry) => entry.name === '.gitignore' && !entry.isDirectory()));
+        return { absolute, entries };
+      });
+      const next: string[] = [];
+      for (const { absolute, entries } of listings) classifyEntries(absolute, entries, sources, assets, next);
+      level = next;
+    }
+    return [...sources, ...assets];
+  }
+
+  /**
+   * Phases 2-4 over one walk's candidates, in order. Works in chunks no larger than the free file
+   * slots, so a file past the cap is counted from its entry alone (no filesystem call) and the
+   * probes never run far past what the caps can admit:
+   *  - probe: `containedFile` over the chunk, concurrently;
+   *  - decide: in candidate order, skipped / capped / selected, reserving each selected file's count and bytes;
+   *  - read: the selected files, concurrently, through {@link readContained} (its re-check after reading stays).
+   * A file that changed while being read (null) is `skipped` and its reservation released. In that
+   * rare race a file the reservation capped stays capped, so the snapshot can end slightly under a
+   * cap, never over: the byte total is re-checked against the bytes actually read.
+   */
+  async function processCandidates(candidates: Candidate[]): Promise<void> {
+    let index = 0;
+    while (index < candidates.length) {
       if (count >= limits.maxFiles) {
-        snapshot.capped++; // past the file cap nothing more is read: counted from the entry alone, no filesystem call
-        continue;
+        snapshot.capped += candidates.length - index;
+        return;
       }
-      if (isAssetPath(entry.name)) deferred.push({ path, absolute });
-      else await readFileEntry(path, absolute);
-    }
-  }
+      const chunk = candidates.slice(index, index + Math.min(limits.maxFiles - count, MAX_CHUNK));
+      index += chunk.length;
+      const probes = await mapLimit(chunk, READ_CONCURRENCY, ({ absolute }) => containedFile(root, absolute));
+      const { outcomes, selected } = reserveCandidates(probes, limits, { count, total });
 
-  async function walk(start: string): Promise<void> {
-    const queue = [start];
-    for (const directory of queue) {
-      if (visited.has(directory)) continue; // read, with all below it, by an earlier walk
-      visited.add(directory);
-      await readDirectory(directory, queue);
-    }
-  }
+      // Each file is encoded as it is read, so its raw bytes are freed at once, not held for the chunk.
+      const reads = await mapLimit(selected, READ_CONCURRENCY, async ({ index: at, file, maxBytes }) => {
+        const bytes = await readContained(root, chunk[at]!.absolute, file, maxBytes);
+        return bytes ? { encoded: encodeFile(bytes), byteLength: bytes.byteLength } : null;
+      });
 
-  /** Read the assets deferred by the walk just done, in walk order, under the same caps. */
-  async function flushAssets(): Promise<void> {
-    for (const { path, absolute } of deferred.splice(0)) {
-      if (count >= limits.maxFiles) snapshot.capped++;
-      else await readFileEntry(path, absolute);
+      // Results in candidate order, so the snapshot's key order is deterministic.
+      outcomes.forEach((outcome, i) => {
+        const path = chunk[i]!.path;
+        if (outcome === 'none') return;
+        if (outcome === 'capped') {
+          snapshot.capped++;
+          return;
+        }
+        const read = outcome === 'skipped' ? null : reads[outcome];
+        if (!read || total + read.byteLength > limits.maxTotalBytes) {
+          snapshot.skipped.push(path); // outside/directory/oversize, or it changed while being read (a link swapped in, a file replaced, grown past a cap)
+          return;
+        }
+        count++;
+        total += read.byteLength;
+        if ('content' in read.encoded) snapshot.files[path] = read.encoded.content;
+        else snapshot.binary[path] = read.encoded.base64;
+      });
     }
   }
 
   // Each `first` root reads its sources, then its assets, before the next root and the rest of
   // the project: a cap cuts assets before sources within a root, and later roots before earlier ones.
   for (const folder of first.map(normalizeRoot)) {
-    if (folder && !isExcludedPath(folder, excluded) && !isManifestStateEntry(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
-      await walk(folder);
-      await flushAssets();
+    if (!folder || isExcludedPath(folder, excluded) || isManifestStateEntry(folder, true)) continue;
+    await loadRulesAbove(folder);
+    if (!ignore.ignoresWithin(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
+      await processCandidates(await walk(folder));
     }
   }
-  await walk('');
-  await flushAssets();
+  await processCandidates(await walk(''));
   return snapshot;
 }
 
@@ -223,8 +293,8 @@ export async function readProjectTree(root: string, limits: ProjectLimits = PROJ
  * One changed path as a {@link ProjectChange}; null when there is nothing to send (an
  * excluded path, a directory). A path that no longer exists is `deleted`.
  */
-export async function readProjectChange(root: string, path: string, limits: ProjectLimits = PROJECT_LIMITS, excluded: ReadonlySet<string> = EXCLUDED): Promise<ProjectChange | null> {
-  if (!path || isExcludedPath(path, excluded)) return null;
+export async function readProjectChange(root: string, path: string, limits: ProjectLimits = PROJECT_LIMITS, excluded: ReadonlySet<string> = EXCLUDED, ignore?: ProjectIgnore): Promise<ProjectChange | null> {
+  if (!path || isExcludedPath(path, excluded, ignore)) return null;
   const absolute = join(root, ...path.split('/'));
   if (!isInside(root, absolute)) return null;
   const exists = await lstat(absolute).then(() => true, () => false);

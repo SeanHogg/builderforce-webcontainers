@@ -88,8 +88,23 @@ export class EventEmitterBase {
 
   removeAllListeners(event?: string | symbol): this {
     if (!this._events) return this;
-    if (event === undefined) this._events.clear();
-    else this._events.delete(event);
+    // As in Node: 'removeListener' observers hear about each removal (LIFO per event),
+    // and are removed last themselves. No observers, no cost.
+    if (!this._events.has('removeListener')) {
+      if (event === undefined) this._events.clear();
+      else this._events.delete(event);
+      return this;
+    }
+    if (event === undefined) {
+      for (const name of [...this._events.keys()]) if (name !== 'removeListener') this.removeAllListeners(name);
+      this.removeAllListeners('removeListener');
+      return this;
+    }
+    const list = this._events.get(event);
+    if (!list) return this;
+    // For 'removeListener' itself, each removal is heard by the observers still registered.
+    for (let i = list.length - 1; i >= 0; i--) this.removeListener(event, list[i]!);
+    this._events.delete(event);
     return this;
   }
 

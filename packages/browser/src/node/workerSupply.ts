@@ -17,7 +17,8 @@
  */
 import type { VfsDelta, VfsSnapshot, VfsSnapshots } from '@seanhogg/builderforce-webcontainers-core';
 import type { WorkerLike } from './processHost.js';
-import type { HostToWorker, WorkerKind, WorkerToHost } from './protocol.js';
+import type { WorkerKind, WorkerToHost } from './protocol.js';
+import { handOver } from './handOver.js';
 
 interface Spare {
   worker: WorkerLike;
@@ -103,7 +104,12 @@ export class WorkerSupply {
       worker.onerror = () => {
         spare.failed = true;
       };
-      worker.postMessage({ type: 'prime', snapshot } satisfies HostToWorker);
+      try {
+        handOver(worker, { type: 'prime', snapshot });
+      } catch {
+        // Not a spare after all. The next spawn goes cold and hands over the same snapshot itself, so that error reaches its caller with the size.
+        spare.failed = true;
+      }
       this.spare = spare;
       this.primes++;
     }, 0);

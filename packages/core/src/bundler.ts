@@ -43,6 +43,11 @@ export interface BundleRequest {
   define: Record<string, string>;
   jsx: { runtime: 'automatic' | 'classic'; importSource: string };
   minify: boolean;
+  /**
+   * Split shared code and dynamic imports into chunks (default true: a site loads them on demand). A single-file bundle (a Worker, as `wrangler`
+   * writes it) sets false: esbuild's chunk assignment walks the module graph recursively, which overflows the wasm stack on a graph of thousands of modules.
+   */
+  splitting?: boolean;
   /** The project's tsconfig options, for every module (a module's own {@link BundleLoad.typescript} wins). */
   typescript?: TypeScriptOptions;
 }
@@ -108,7 +113,7 @@ export interface EsbuildBuildLike {
     write: false;
     metafile: true;
     format: 'esm';
-    splitting: true;
+    splitting: boolean;
     target: string;
     outdir: string;
     entryNames: string;
@@ -179,7 +184,7 @@ export function createEsbuildBundler(esbuild: EsbuildBuildLike): Bundler {
         write: false,
         metafile: true,
         format: 'esm',
-        splitting: true,
+        splitting: request.splitting ?? true,
         target,
         outdir: OUT_DIR,
         entryNames: 'assets/[name]-[hash]',

@@ -70,6 +70,10 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
   // Derived here, never a value the spec sets: every service's processes carry it (W10 principle 3).
   const applicationId = deriveApplicationId(spec);
   const named = spec.name !== undefined;
+  // The runtime's warnings about this application's services (a linked-package list cut short) join those services' logs.
+  const stopWarnings = options.runtime.onWarning?.((context, message) => {
+    if (context.applicationId === applicationId && services.has(context.serviceId)) logs.note(context.serviceId, message);
+  });
   /** A client's login for a database: generated and held by the database's provider (W10 control 5). */
   const databaseCredentials = (database: ServiceSpec, client: ServiceSpec) => {
     const resolution = registry.resolve(database);
@@ -123,6 +127,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       );
     }
   } catch (error) {
+    stopWarnings?.();
     storage!?.close();
     gateway?.close();
     throw error;
@@ -140,6 +145,10 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
   let unregisterGraph: (() => void) | undefined;
   /** The spec's ingress routes, in force on the application's preview origins while it runs (W11). */
   let unregisterIngress: (() => void) | undefined;
+  /** Every service directory, told to the runtime before any process spawns (idempotent): on EVERY path that spawns. */
+  // `owner` is this handle: two live handles that share an application id each keep their own declaration, and declaring again replaces this one's.
+  const rootsOwner = {};
+  const declareRoots = () => options.runtime.declareServiceRoots?.(applicationId, spec.services.map((service) => service.root ?? '/'), rootsOwner);
   const register = () => {
     storage.open();
     gateway?.open(); // a stop() closed the port; reopen it (same port, same env) before any service starts
@@ -175,6 +184,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       }
       // Before any service runs: its dials are decided against this graph.
       register();
+      declareRoots();
       // In start order, so each service exists and is on its way before its dependents look at it.
       await settle(graph.startOrder.map((id) => [id, service(id).start()]));
     },
@@ -182,6 +192,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     async restart(serviceId) {
       assertLive();
       const target = service(serviceId);
+      declareRoots();
       if (named) register();
       await settle([[serviceId, target.restart()]]);
     },
@@ -191,9 +202,12 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       await stopAll();
       gateway?.close(); // stop() closed it too; idempotent
       if (!named) options.runtime.forgetApplication?.(applicationId);
+      // This handle's declaration goes (every application: a named one's removed services stop counting too); another live handle's stays.
+      options.runtime.forgetServiceRoots?.(applicationId, rootsOwner);
       // Live readers get every service's last lines before their streams end (each wait bounded by the stop timeout).
       // (Each stop already waits for its running process's output; this covers whatever exited outside a stop.)
       await Promise.all([...services.values()].map((supervised) => supervised.outputDrained()));
+      stopWarnings?.();
       logs.close();
     },
     getService: (serviceId) => services.get(serviceId)?.snapshot(),

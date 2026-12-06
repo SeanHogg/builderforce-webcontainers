@@ -1,0 +1,115 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@scope/ui':
+        specifier: ^1.2.0
+        version: 1.2.0(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+    devDependencies:
+      ts-six:
+        specifier: npm:@typescript/typescript6@^6.0.2
+        version: '@typescript/typescript6@6.0.2'
+    optionalDependencies:
+      fsevents:
+        specifier: ^2.3.3
+        version: 2.3.3
+
+packages:
+
+  '@scope/ui@1.2.0':
+    resolution: {integrity: sha512-ui120}
+    engines: {node: '>=18'}
+    peerDependencies:
+      react: ^17.0.0 || ^18.0.0
+
+  '@typescript/typescript6@6.0.2':
+    resolution: {integrity: sha512-ts602}
+    hasBin: true
+
+  clsx@2.1.1:
+    resolution: {integrity: sha512-clsx211}
+    engines: {node: '>=6'}
+
+  fsevents@2.3.3:
+    resolution: {integrity: sha512-fsevents233}
+    engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
+    os: [darwin]
+    cpu: [arm64, x64]
+
+  js-tokens@4.0.0:
+    resolution: {integrity: sha512-jstokens400}
+
+  loose-envify@1.4.0:
+    resolution: {integrity: sha512-looseenvify140}
+    hasBin: true
+
+  react-dom@18.3.1:
+    resolution: {integrity: sha512-reactdom1831}
+    peerDependencies:
+      react: ^18.3.1
+
+  react@17.0.2:
+    resolution: {integrity: sha512-react1702}
+    engines: {node: '>=0.10.0'}
+
+  react@18.3.1:
+    resolution: {integrity: sha512-react1831}
+    engines: {node: '>=0.10.0'}
+
+  scheduler@0.23.2:
+    resolution: {integrity: sha512-scheduler0232}
+
+snapshots:
+
+  '@scope/ui@1.2.0(react@17.0.2)':
+    dependencies:
+      clsx: 2.1.1
+      react: 17.0.2
+
+  '@scope/ui@1.2.0(react@18.3.1)':
+    dependencies:
+      clsx: 2.1.1
+      react: 18.3.1
+
+  '@typescript/typescript6@6.0.2': {}
+
+  clsx@2.1.1: {}
+
+  fsevents@2.3.3:
+    optional: true
+
+  js-tokens@4.0.0: {}
+
+  loose-envify@1.4.0:
+    dependencies:
+      js-tokens: 4.0.0
+
+  react-dom@18.3.1(react@18.3.1):
+    dependencies:
+      loose-envify: 1.4.0
+      react: 18.3.1
+      scheduler: 0.23.2
+
+  react@17.0.2:
+    dependencies:
+      loose-envify: 1.4.0
+
+  react@18.3.1:
+    dependencies:
+      loose-envify: 1.4.0
+
+  scheduler@0.23.2:
+    dependencies:
+      loose-envify: 1.4.0

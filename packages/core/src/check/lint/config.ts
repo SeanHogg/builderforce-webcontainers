@@ -47,6 +47,7 @@ export async function loadFlatConfig(fs: VirtualFileSystem, options: LintOptions
     isBuiltin: (name) => Object.hasOwn(modules, names(name)),
     builtin: (name) => asModule(modules[names(name)]),
     globals: { process: processStub },
+    // No `syncSpawn`: the lint host has no system to spawn on, so the sucrase-backed esbuild transform is intended here.
   });
 
   if (TYPESCRIPT_CONFIG.test(path)) {

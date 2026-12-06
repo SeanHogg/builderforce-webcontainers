@@ -26,6 +26,7 @@
 import { VirtualFileSystem, applyOps, mountSnapshot, signalExitCode, type HttpHandler, type StdioChunk, type VfsOp } from '@seanhogg/builderforce-webcontainers-core';
 import type { HostToWorker, StartMessage, WorkerToHost } from '../node/protocol.js';
 import { createServedPorts } from '../node/servedPorts.js';
+import { openPackContents } from '../node/blobPack.js';
 
 /** A served app: its port, its request handler, and how it shuts down. */
 export interface InterpreterServer {
@@ -156,7 +157,7 @@ export function createInterpreterProcess(post: (message: WorkerToHost) => void, 
 
   async function start(message: StartMessage): Promise<void> {
     const { snapshot } = message;
-    if (snapshot.pack) mountSnapshot(staging!, snapshot);
+    if (snapshot.pack) mountSnapshot(staging!, snapshot, openPackContents);
     else applyIncoming(snapshot.ops);
     for (const port of message.ports) served.taken.add(port);
     const plan = runtime.plan(message, staging!);
@@ -193,7 +194,7 @@ export function createInterpreterProcess(post: (message: WorkerToHost) => void, 
       if (served.receive(message) || runtime.receive?.(message)) return;
       switch (message.type) {
         case 'prime':
-          mountSnapshot(staging!, message.snapshot);
+          mountSnapshot(staging!, message.snapshot, openPackContents);
           return post({ type: 'primed' });
         case 'start':
           start(message).catch((error: unknown) => {

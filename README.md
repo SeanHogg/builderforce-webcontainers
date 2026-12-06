@@ -433,6 +433,26 @@ Files the child writes reach the calling process after the call returns, not
 during it (the blocked Worker cannot receive them), and the Worker must be able to
 share memory with the page (not behind a cross-origin relay).
 
+#### `esbuild.transformSync` without isolation
+
+`require('esbuild').transformSync(…)` (what drizzle-kit, tsx's register and esbuild-register call) works on a host that
+is not cross-origin isolated. Every process defaults `ESBUILD_WORKER_THREADS=0` (unless you set it), because esbuild's
+worker-thread path can never work here. The runtime then patches the `esbuild` / `esbuild-wasm` module when a process
+first loads it. On a cross-origin-isolated host the real `transformSync` and `buildSync` run over `execFileSync` with
+exact esbuild semantics. On any other host `transformSync` runs through a sucrase-backed transform and returns esbuild's
+result shape. It differs from esbuild: types are stripped without type information, syntax is never lowered to
+`target`, `define` replaces identifier and member chains in code only (never strings, comments, object keys or
+patterns, labels or class member names, expands object shorthand to `key: value`, is skipped with a warning under
+`jsx: 'preserve'`, and has no scope analysis), a leftover `import.meta` becomes `({})` under `cjs` with a warning, and `minify`,
+`keepNames`, `platform`, `tsconfigRaw` and `legalComments` are ignored. Async `transform`, `build` and `context`
+are unchanged. Without isolation `buildSync` throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`; use `build()`. A `Worker` given a `MessagePort` (in `workerData` or `transferList`) also throws
+`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` instead of an opaque `DataCloneError`. Node itself has no `.ts` support here: a
+`.ts` file loads only through a require hook such as tsx's. As in Node, `require` probes every extension in the live
+`Module._extensions` (and `index` + extension, and a `package.json` `main`), so once a hook registers `.ts`,
+`require('./schema/kernel')` finds `kernel.ts` and `require('./dir')` finds `dir/index.ts`. A hook that patches
+`Module._resolveFilename` (tsx's `./x.js` to `./x.ts`) takes effect too, and so does `import` / `import()`, which also resolves through `Module._resolveFilename` and the live
+extensions (package `exports` and `import` conditions are unchanged).
+
 Node programs can dial WebSocket servers running in the runtime (the `ws` client,
 Node's global `WebSocket`, `http.request` with `Upgrade`), and ES module imports
 are live bindings, so import cycles behave as in Node. One narrow case differs: an imported binding that a module re-exports with `import { a } from 'm'; export { a }` is not yet readable by a cycle member that runs while this module is still evaluating an *earlier* import of its own (`export … from` re-exports are unaffected).

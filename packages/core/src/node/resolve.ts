@@ -14,7 +14,8 @@ import { splitPackageSpecifier } from '../resolve.js';
 export const REQUIRE_CONDITIONS = ['node', 'require', 'default'] as const;
 export const IMPORT_CONDITIONS = ['node', 'import', 'default'] as const;
 
-const EXTENSIONS = ['.js', '.json', '.cjs', '.mjs', '.node'];
+/** The seed of the loader's `Module._extensions`; the resolver probes the loader's live map, not this list, when it is given one. */
+const DEFAULT_EXTENSIONS: readonly string[] = ['.js', '.json', '.cjs', '.mjs', '.node'];
 
 export type Resolution = { builtin: string } | { path: string };
 
@@ -54,30 +55,30 @@ export function findPackageScope(fs: VirtualFileSystem, dir: string): { dir: str
   }
 }
 
-function loadAsFile(fs: VirtualFileSystem, path: string): string | undefined {
+function loadAsFile(fs: VirtualFileSystem, path: string, exts: readonly string[]): string | undefined {
   if (fs.isFile(path)) return path;
-  for (const ext of EXTENSIONS) if (fs.isFile(path + ext)) return path + ext;
+  for (const ext of exts) if (fs.isFile(path + ext)) return path + ext;
   return undefined;
 }
 
-function loadIndex(fs: VirtualFileSystem, dir: string): string | undefined {
-  for (const ext of EXTENSIONS) if (fs.isFile(join(dir, 'index' + ext))) return join(dir, 'index' + ext);
+function loadIndex(fs: VirtualFileSystem, dir: string, exts: readonly string[]): string | undefined {
+  for (const ext of exts) if (fs.isFile(join(dir, 'index' + ext))) return join(dir, 'index' + ext);
   return undefined;
 }
 
-function loadAsDirectory(fs: VirtualFileSystem, dir: string): string | undefined {
+function loadAsDirectory(fs: VirtualFileSystem, dir: string, exts: readonly string[]): string | undefined {
   if (!fs.isDirectory(dir)) return undefined;
   const main = readPackageJson(fs, dir)?.main;
   if (typeof main === 'string' && main) {
     const target = join(dir, main);
-    const hit = loadAsFile(fs, target) ?? loadIndex(fs, target);
+    const hit = loadAsFile(fs, target, exts) ?? loadIndex(fs, target, exts);
     if (hit) return hit;
   }
-  return loadIndex(fs, dir);
+  return loadIndex(fs, dir, exts);
 }
 
-function loadPath(fs: VirtualFileSystem, path: string): string | undefined {
-  return loadAsFile(fs, path) ?? loadAsDirectory(fs, path);
+function loadPath(fs: VirtualFileSystem, path: string, exts: readonly string[]): string | undefined {
+  return loadAsFile(fs, path, exts) ?? loadAsDirectory(fs, path, exts);
 }
 
 /** Resolve one exports/imports target against `conditions`. `null` = explicitly excluded. */
@@ -133,7 +134,7 @@ function exportsError(name: string, subpath: string): Error {
   return error;
 }
 
-function resolvePackage(fs: VirtualFileSystem, pkgDir: string, name: string, subpath: string, conditions: readonly string[], request: string, from?: string): string {
+function resolvePackage(fs: VirtualFileSystem, pkgDir: string, name: string, subpath: string, conditions: readonly string[], request: string, exts: readonly string[], from?: string): string {
   const pkg = readPackageJson(fs, pkgDir);
   if (pkg?.exports !== undefined && pkg.exports !== null) {
     const key = subpath ? `.${subpath}` : '.';
@@ -143,7 +144,7 @@ function resolvePackage(fs: VirtualFileSystem, pkgDir: string, name: string, sub
     if (fs.isFile(file)) return file;
     throw moduleNotFound(request, from);
   }
-  const hit = loadPath(fs, join(pkgDir, subpath || '.'));
+  const hit = loadPath(fs, join(pkgDir, subpath || '.'), exts);
   if (!hit) throw moduleNotFound(request, from);
   return hit;
 }
@@ -155,10 +156,13 @@ export interface NodeResolveOptions {
   from?: string;
   /** Extra lookup roots (`require.resolve(x, { paths })`). */
   paths?: string[];
+  /** The extensions to probe, in order: the loader's live `Module._extensions` keys. Defaults to `DEFAULT_EXTENSIONS`. */
+  extensions?(): readonly string[];
 }
 
 export function resolveNodeModule(fs: VirtualFileSystem, request: string, fromDir: string, options: NodeResolveOptions): Resolution {
   const { conditions, from } = options;
+  const exts = options.extensions?.() ?? DEFAULT_EXTENSIONS;
   if (request.startsWith('node:')) {
     const name = request.slice(5);
     if (!options.isBuiltin(name)) throw Object.assign(new Error(`No such built-in module: ${request}`), { code: 'ERR_UNKNOWN_BUILTIN_MODULE' });
@@ -178,7 +182,7 @@ export function resolveNodeModule(fs: VirtualFileSystem, request: string, fromDi
 
   if (request === '.' || request === '..' || request.startsWith('./') || request.startsWith('../') || request.startsWith('/')) {
     const base = resolveFrom(fromDir, request);
-    const hit = request.endsWith('/') ? loadAsDirectory(fs, base) : loadPath(fs, base);
+    const hit = request.endsWith('/') ? loadAsDirectory(fs, base, exts) : loadPath(fs, base, exts);
     if (!hit) throw moduleNotFound(request, from);
     return { path: hit };
   }
@@ -187,7 +191,7 @@ export function resolveNodeModule(fs: VirtualFileSystem, request: string, fromDi
   // Self-reference: a package importing itself by name through its own "exports".
   const scope = findPackageScope(fs, fromDir);
   if (scope?.pkg.name === name && scope.pkg.exports !== undefined) {
-    return { path: resolvePackage(fs, scope.dir, name, subpath, conditions, request, from) };
+    return { path: resolvePackage(fs, scope.dir, name, subpath, conditions, request, exts, from) };
   }
   const roots = options.paths ?? [];
   const lookup: string[] = [];
@@ -199,8 +203,8 @@ export function resolveNodeModule(fs: VirtualFileSystem, request: string, fromDi
   for (const nm of lookup) {
     const pkgDir = join(nm, name);
     if (fs.isDirectory(pkgDir) || fs.isFile(pkgDir + '.js') || fs.isFile(pkgDir + '.json')) {
-      if (!fs.isDirectory(pkgDir)) return { path: loadAsFile(fs, pkgDir)! };
-      return { path: resolvePackage(fs, pkgDir, name, subpath, conditions, request, from) };
+      if (!fs.isDirectory(pkgDir)) return { path: loadAsFile(fs, pkgDir, exts)! };
+      return { path: resolvePackage(fs, pkgDir, name, subpath, conditions, request, exts, from) };
     }
   }
   throw moduleNotFound(request, from);

@@ -18,6 +18,7 @@ import {
   createChannelPair,
   createIpcEndpoint,
   defaultPrograms,
+  integrityOnlyCache,
   mountSnapshot,
   requestSyncSpawn,
   resolveCommand,
@@ -25,6 +26,7 @@ import {
   type SyncSpawnSupport,
   type ChildHandle,
   type ConnectionHandler,
+  type Gunzip,
   type HttpHandler,
   type PackageCache,
   type ProcessOptions,
@@ -33,6 +35,7 @@ import {
   type UpgradeHandler,
 } from '@seanhogg/builderforce-webcontainers-core';
 import type { HostToWorker, StartMessage, WorkerToHost } from './protocol.js';
+import { openPackContents } from './blobPack.js';
 import { portPath } from './protocol.js';
 import { ResponseReceiver } from './responseWire.js';
 import { createServedPorts } from './servedPorts.js';
@@ -44,6 +47,8 @@ export interface WorkerProcessDeps {
   post(message: WorkerToHost): void;
   fetch: System['fetch'];
   packageCache?: () => PackageCache | undefined;
+  /** How `npm install` decompresses tarballs (the platform's native gunzip). Default: the installer's. */
+  gunzip?: Gunzip;
   /** Register for the realm's uncaught errors (a real worker's `error`/`unhandledrejection`). */
   trapUncaught?(handler: (error: unknown) => void): () => void;
   /** This process has the realm to itself (true in a real Worker). */
@@ -53,6 +58,13 @@ export interface WorkerProcessDeps {
 }
 
 const EPHEMERAL = 49152;
+
+/** The cache a process's installs use: the whole shared cache, or only its self-verifying tarballs. */
+export function packageCacheFor(mode: StartMessage['packageCache'], shared: (() => PackageCache | undefined) | undefined): PackageCache | undefined {
+  if (!mode) return undefined;
+  const cache = shared?.();
+  return cache && mode === 'verified' ? integrityOnlyCache(cache) : cache;
+}
 
 export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message: HostToWorker): void } {
   const fs = new VirtualFileSystem();
@@ -119,7 +131,7 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
 
   /** Load what a start or prime message carries. A function of its own, so no closure of `start` captures the snapshot (and with it the pack). */
   function mountStart(snapshot: StartMessage['snapshot']): void {
-    quietly(() => (snapshot.pack ? mountSnapshot(fs, snapshot) : applyOps(fs, snapshot.ops)));
+    quietly(() => (snapshot.pack ? mountSnapshot(fs, snapshot, openPackContents) : applyOps(fs, snapshot.ops)));
   }
 
   function start(received: StartMessage): void {
@@ -204,7 +216,8 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
       },
       previewUrl: message.previewUrl,
       registry: message.registry,
-      packageCache: message.packageCache ? deps.packageCache?.() : undefined,
+      packageCache: packageCacheFor(message.packageCache, deps.packageCache),
+      gunzip: deps.gunzip,
       scanner: message.codeScan ? scanBridge.scanner : undefined,
       onScanIncomplete: message.codeScan?.onIncomplete,
       ownsRealm: deps.ownsRealm,
@@ -242,7 +255,7 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
       if (served.receive(message) || scanBridge.receive(message)) return;
       switch (message.type) {
         case 'prime':
-          quietly(() => mountSnapshot(fs, message.snapshot));
+          quietly(() => mountSnapshot(fs, message.snapshot, openPackContents));
           return deps.post({ type: 'primed' });
         case 'start':
           return start(message);
