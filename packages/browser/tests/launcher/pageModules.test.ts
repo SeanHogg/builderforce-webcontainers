@@ -62,7 +62,7 @@ describe('createLaunchClient', () => {
     const error = await client.launch().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(LaunchHttpError);
     expect((error as LaunchHttpError).status).toBe(403);
-    expect((error as LaunchHttpError).message).toBe('/__bf/launch answered 403: no');
+    expect((error as LaunchHttpError).message).toBe('/__bf/launch.json answered 403: no');
   });
 });
 

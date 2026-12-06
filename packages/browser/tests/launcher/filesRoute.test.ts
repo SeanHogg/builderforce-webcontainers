@@ -101,25 +101,29 @@ describe('serveFilesStream', () => {
     expect(res.writableEnded).toBe(true);
   });
 
-  /** A fake response whose write() returns false and completes its callback on setImmediate; it never emits 'drain'. */
-  type WriteCallback = (error?: Error | null) => void;
-  /** `deliver` decides when (and whether) the write callback runs; the default is asynchronously, with no error. */
-  function callbackOnlyResponse(deliver: (cb: WriteCallback) => void = (cb) => void setImmediate(() => cb())) {
-    return Object.assign(new EventEmitter(), {
+  /**
+   * A fake response whose write() always returns false and which never emits 'drain' itself (Node 26 swallows it when the
+   * socket empties first). Its socket is an emitter whose `writableNeedDrain` the test controls.
+   */
+  function socketResponse(writableNeedDrain: boolean) {
+    const socket = Object.assign(new EventEmitter(), { writableNeedDrain, destroyed: false, writableLength: 0 });
+    // A drained socket is no longer waiting to drain; the next write fills it again.
+    const emit = socket.emit.bind(socket);
+    socket.emit = (event: string | symbol, ...args: unknown[]) => {
+      if (event === 'drain') socket.writableNeedDrain = false;
+      return emit(event, ...args);
+    };
+    const res = Object.assign(new EventEmitter(), {
+      socket,
       destroyed: false,
       writableEnded: false,
+      writableLength: 0,
       writeHead: vi.fn(),
       written: [] as string[],
-      callbacksRun: 0,
       ended: 0,
-      write(chunk: string, cb?: WriteCallback) {
+      write(chunk: string) {
         this.written.push(chunk);
-        if (cb) {
-          deliver((error) => {
-            this.callbacksRun++;
-            cb(error);
-          });
-        }
+        socket.writableNeedDrain = writableNeedDrain;
         return false;
       },
       end() {
@@ -127,13 +131,14 @@ describe('serveFilesStream', () => {
         this.writableEnded = true;
       },
     });
+    return { res, socket };
   }
 
   const STALLED = Symbol('stalled');
-  /** Resolves with `work`'s result, or fails readably when it has not settled in a second (the old `drained` never did). */
+  /** Resolves with `work`'s result, or fails readably when it has not settled in a second (a wait that never ends). */
   async function finishes(work: Promise<void>): Promise<void> {
     const result = await Promise.race([work, sleep(1000).then(() => STALLED)]);
-    expect(result, 'serveFilesStream stalled: a write that returned false never finished (the response never emitted drain)').not.toBe(STALLED);
+    expect(result, 'serveFilesStream stalled: a write that returned false never finished (the response never emits drain)').not.toBe(STALLED);
   }
 
   async function* threeFiles(): AsyncGenerator<FilesLine> {
@@ -143,22 +148,16 @@ describe('serveFilesStream', () => {
   }
   const getReq = { method: 'GET' } as IncomingMessage;
 
-  it('regression: a write that returns false finishes on its write callback when the response never emits drain', async () => {
-    const files: FilesLine[] = [0, 1, 2, 3].map((i) => ({ kind: 'file', path: `f${i}`, content: 'x' }));
-    async function* lines(): AsyncGenerator<FilesLine> {
-      yield plan;
-      yield* files;
-      yield end;
-    }
-    const res = callbackOnlyResponse();
-    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, lines()));
-    expect(res.written).toEqual([plan, ...files, end].map(encodeFilesLine));
-    expect(res.writableEnded).toBe(true);
+  it('regression: a full write whose socket has already drained (Node 26 swallows the response drain) does not wait', async () => {
+    const { res, socket } = socketResponse(false);
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles()));
+    expect(res.written).toEqual([plan, ...[0, 1, 2].map((i): FilesLine => ({ kind: 'file', path: `f${i}`, content: 'x' })), end].map(encodeFilesLine));
+    expect(res.ended).toBe(1);
     expect(res.listenerCount('drain')).toBe(0);
-    expect(res.listenerCount('close')).toBe(1); // only the handler's own close watcher
+    expect(socket.listenerCount('drain')).toBe(0);
   });
 
-  it('regression: the next line is not pulled until the callback of the previous false-returning write has run', async () => {
+  it("regression: a full write whose socket needs draining waits for the socket's drain, not the response's", async () => {
     let produced = 0;
     async function* lines(): AsyncGenerator<FilesLine> {
       yield plan;
@@ -168,44 +167,114 @@ describe('serveFilesStream', () => {
       }
       yield end;
     }
-    const callbacksAtPull: number[] = [];
-    const res = callbackOnlyResponse();
-    const originalWrite = res.write.bind(res);
-    res.write = (chunk: string, cb?: WriteCallback) => {
-      callbacksAtPull.push(res.callbacksRun); // every write starts only after all earlier callbacks ran
-      return originalWrite(chunk, cb);
-    };
-    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, lines()));
-    expect(produced).toBe(3);
-    expect(callbacksAtPull).toEqual(callbacksAtPull.map((_, index) => index));
+    const { res, socket } = socketResponse(true);
+    const done = serveFilesStream(getReq, res as unknown as ServerResponse, lines());
+    await sleep(50);
+    expect(res.written).toHaveLength(1); // the plan; the socket is full
+    expect(produced).toBe(0);
+    for (let i = 1; i <= 3; i++) {
+      socket.emit('drain'); // only the socket's drain, never the response's
+      await sleep(20);
+      expect(produced).toBe(i);
+      expect(res.written).toHaveLength(i + 1);
+    }
+    socket.emit('drain'); // the end line is written, then one more drain finishes the stream
+    await sleep(20);
+    socket.emit('drain');
+    await finishes(done);
+    expect(res.written.at(-1)).toBe(encodeFilesLine(end));
+    expect(res.ended).toBe(1);
+    expect(socket.listenerCount('drain')).toBe(0);
+    expect(socket.listenerCount('close')).toBe(0);
   });
 
-  it('regression: a write callback called synchronously inside write finishes the stream and leaves no drain or close listener behind', async () => {
-    const res = callbackOnlyResponse((cb) => cb());
-    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles()));
+  it("regression: a full write still corked in the response waits for the response's uncork tick before the next line", async () => {
+    const { res } = socketResponse(false);
+    const baseWrite = res.write.bind(res);
+    res.write = (chunk: string) => {
+      res.writableLength = 100; // held in the response, not yet on the socket
+      setImmediate(() => void (res.writableLength = 0)); // the uncork tick
+      return baseWrite(chunk);
+    };
+    const lengthsAtPull: number[] = [];
+    async function* lines(): AsyncGenerator<FilesLine> {
+      yield plan;
+      for (let i = 0; i < 3; i++) {
+        lengthsAtPull.push(res.writableLength);
+        yield { kind: 'file', path: `f${i}`, content: 'x' };
+      }
+      yield end;
+    }
+    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, lines()));
+    expect(lengthsAtPull).toEqual([0, 0, 0]);
     expect(res.written).toHaveLength(5);
+    expect(res.ended).toBe(1);
+  });
+
+  it('regression: a response that stays corked waits for its drain', async () => {
+    const { res } = socketResponse(false);
+    const baseWrite = res.write.bind(res);
+    res.write = (chunk: string) => {
+      res.writableLength = 100; // still held after the uncork tick
+      return baseWrite(chunk);
+    };
+    let produced = 0;
+    async function* lines(): AsyncGenerator<FilesLine> {
+      yield plan;
+      for (let i = 0; i < 3; i++) {
+        produced++;
+        yield { kind: 'file', path: `f${i}`, content: 'x' };
+      }
+      yield end;
+    }
+    const done = serveFilesStream(getReq, res as unknown as ServerResponse, lines());
+    await sleep(50);
+    expect(res.written).toHaveLength(1);
+    expect(produced).toBe(0); // the tick passed and the response still holds the plan
+    for (let i = 1; i <= 3; i++) {
+      res.writableLength = 0;
+      res.emit('drain');
+      await sleep(50);
+      expect(produced).toBe(i);
+      expect(res.written).toHaveLength(i + 1);
+    }
+    res.writableLength = 0;
+    res.emit('drain'); // the end line is written, held, then released
+    await sleep(50);
+    res.writableLength = 0;
+    res.emit('drain');
+    await finishes(done);
+    expect(res.written.at(-1)).toBe(encodeFilesLine(end));
     expect(res.ended).toBe(1);
     expect(res.listenerCount('drain')).toBe(0);
-    expect(res.listenerCount('close')).toBe(1); // only the handler's own close watcher
   });
 
-  it('regression: a write callback called with an Error does not reject the stream, which still finishes', async () => {
-    const res = callbackOnlyResponse((cb) => void setImmediate(() => cb(new Error('socket write failed'))));
-    await finishes(serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles()));
-    expect(res.written).toHaveLength(5);
-    expect(res.ended).toBe(1);
-  });
-
-  it('regression: a response destroyed during a pending write settles the stream, writes nothing more and does not end', async () => {
-    const res = callbackOnlyResponse(() => undefined); // the callback never runs
+  it('regression: a response that closes while waiting for the socket settles the stream, writes nothing more and does not end', async () => {
+    const { res, socket } = socketResponse(true);
     const done = serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles());
-    await sleep(20); // the plan is written and the handler waits on it
+    await sleep(20); // the plan is written and the handler waits on the socket
     expect(res.written).toHaveLength(1);
     res.destroyed = true;
     res.emit('close');
     await finishes(done);
     expect(res.written).toHaveLength(1);
     expect(res.ended).toBe(0);
+    expect(socket.listenerCount('drain')).toBe(0);
+    expect(socket.listenerCount('close')).toBe(0);
+  });
+
+  it('regression: a socket that closes while full settles the stream', async () => {
+    const { res, socket } = socketResponse(true);
+    const done = serveFilesStream(getReq, res as unknown as ServerResponse, threeFiles());
+    await sleep(20);
+    expect(res.written).toHaveLength(1);
+    socket.destroyed = true;
+    res.destroyed = true; // a closed socket destroys the response
+    socket.emit('close');
+    await finishes(done);
+    expect(res.written).toHaveLength(1);
+    expect(res.ended).toBe(0);
+    expect(socket.listenerCount('drain')).toBe(0);
   });
 
   it('regression: an error after the plan destroys the connection: the client sees no end line, and reading rejects', async () => {

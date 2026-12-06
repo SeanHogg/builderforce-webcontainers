@@ -1,39 +1,63 @@
 /**
  * `GET /__bf/files`: write the files stream (filesStream.ts) as it is produced. Each line goes out as soon as its file was
- * read, and the next file is not read until the socket has taken the last line (backpressure: a write that returned false is
- * awaited by its own write callback, not the response's 'drain', which Node 26 swallows when the socket drains first), so a slow page never makes
- * the launcher hold the project in memory. A failure before the plan is a plain 500; one after it destroys the connection
+ * read, and the next file is not read until the socket has taken the last line (backpressure: a write that returned false
+ * waits until the bytes are really on the socket and it has room: the socket's own 'drain' when it is full, a tick for bytes
+ * Node 26 still holds corked in the response, never the response's 'drain' alone, which Node 26 swallows when the socket
+ * drains first), so a slow page never makes the launcher hold the project in memory. A failure before the plan is a plain 500;
+ * one after it destroys the connection
  * (`launcher.ts` `handler`), and a stream with no `end` line is what the page reads as cut short.
  *
  * A client that goes away stops the handler at once, wherever it is (waiting for the walk, for the next file, or for the
  * socket to drain): the stream is closed, and a walk it was waiting on is left to finish for whoever else shares it.
  */
+import type { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { encodeFilesLine, FILES_CONTENT_TYPE, type FilesLine } from '../filesStream.js';
 import { apiHeaders } from './previewHeaders.js';
 
 /**
- * Writes `line`, and resolves once `res` can take more writes, or is gone (already, or when it closes). A write that
- * returned false is awaited by its own completion callback (called once the chunk is flushed to the socket, with or without
- * an error), raced against 'drain' and 'close': Node 26 swallows the response's 'drain' when the socket drains first, so
- * 'drain' alone can never come.
+ * Resolves on the first of `events` on `primary`, or on `secondaryEvents` (default 'close') on `secondary`, and removes every
+ * listener it added.
  */
-function writeLine(res: ServerResponse, line: string): Promise<void> {
+function eventOf(primary: EventEmitter, events: string[], secondary?: EventEmitter, secondaryEvents: string[] = ['close']): Promise<void> {
   return new Promise((resolve) => {
-    if (res.destroyed || res.writableEnded) return resolve();
-    let settled = false;
+    const watched: [EventEmitter, string][] = events.map((event) => [primary, event]);
+    if (secondary) for (const event of secondaryEvents) watched.push([secondary, event]);
     const done = (): void => {
-      if (settled) return;
-      settled = true;
-      res.off('drain', done);
-      res.off('close', done);
+      for (const [emitter, event] of watched) emitter.off(event, done);
       resolve();
     };
-    const full = !res.write(line, done);
-    if (!full || settled) return done();
-    res.once('drain', done);
-    res.once('close', done);
+    for (const [emitter, event] of watched) emitter.once(event, done);
   });
+}
+
+/**
+ * Writes `line`, and resolves once the bytes have really reached the socket and it has room, or the connection is gone. A
+ * write that returned true, or to a response that is gone, resolves at once. Otherwise three things can hold the bytes:
+ * the socket itself (`writableNeedDrain`: wait for the SOCKET's 'drain'), the response (Node 26 corks the response and keeps
+ * chunks in its own buffer until a nextTick, so the socket still looks empty: wait one macrotask for that uncork, then for
+ * any progress on the response or socket), or nothing (the socket has them and has room: done). The response's own 'drain'
+ * is never the only thing awaited, because Node 26 drops it when the socket empties first. Without a usable socket the
+ * response's 'drain' is all there is. 'close' always ends a wait.
+ */
+async function writeLine(res: ServerResponse, line: string): Promise<void> {
+  if (res.destroyed || res.writableEnded || res.write(line)) return;
+  for (let tick = 0; ; tick++) {
+    if (res.destroyed || res.writableEnded) return;
+    const socket = res.socket;
+    if (!socket || socket.destroyed) return eventOf(res, ['drain', 'close']);
+    if (socket.writableNeedDrain) {
+      await eventOf(socket, ['drain', 'close'], res);
+      continue;
+    }
+    const heldByResponse = res.writableLength - socket.writableLength; // corked in the response, not yet on the socket
+    if (!(heldByResponse > 0)) return; // the socket has the bytes and room: Node 26 may never emit the response's 'drain'
+    if (tick === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve)); // let the response's uncork tick run
+      continue;
+    }
+    await eventOf(res, ['drain', 'close'], socket, ['drain', 'close']); // still held after a tick: wait for any progress
+  }
 }
 
 const CLOSED = Symbol('closed');
