@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launcher design: loading progress and preview switcher</title>
+<style>
+/* Tokens copied from packages/browser/src/launcher/page/launcher.css, so the design is the launcher's own palette. */
+:root{--bf-bg:#f6f7f9;--bf-surface:#fff;--bf-text:#1b1f24;--bf-muted:#5b6470;--bf-border:#d8dde3;--bf-accent:#1f5fd6;--bf-accent-text:#fff;--bf-ok:#1a7f37;--bf-warn:#9a6700;--bf-error:#c62828;--bf-track:#e7ebf0;--bf-radius:8px;--bf-gap:clamp(8px,2vw,16px);--bf-tap:44px;--bf-font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--bf-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:light}
+:root[data-theme=dark]{--bf-bg:#0d1117;--bf-surface:#161b22;--bf-text:#e6edf3;--bf-muted:#9aa5b1;--bf-border:#30363d;--bf-accent:#4c8dff;--bf-accent-text:#0d1117;--bf-ok:#3fb950;--bf-warn:#d29922;--bf-error:#f85149;--bf-track:#262c35;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bf-bg);color:var(--bf-text);font:15px/1.45 var(--bf-font)}
+.doc{max-width:1280px;margin:0 auto;padding:24px var(--bf-gap) 64px}
+.doc>header h1{font-size:1.5rem;margin:0 0 6px}
+.doc>header p{margin:0;color:var(--bf-muted);max-width:75ch}
+.doc h2.section{font-size:1.1rem;margin:40px 0 4px}
+.doc p.why{margin:0 0 14px;color:var(--bf-muted);max-width:80ch}
+.theme{position:fixed;top:12px;right:12px;z-index:5;min-height:36px;padding:0 12px;border:1px solid var(--bf-border);border-radius:999px;background:var(--bf-surface);color:var(--bf-text);font:inherit;cursor:pointer}
+/* --- the launcher frame --- */
+.frame{border:1px solid var(--bf-border);border-radius:12px;overflow:hidden;background:var(--bf-bg);box-shadow:0 8px 30px rgb(0 0 0 / .08)}
+.bf-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--bf-gap);padding:var(--bf-gap);background:var(--bf-surface);border-bottom:1px solid var(--bf-border)}
+.bf-header h1{font-size:1.25rem;margin:0}
+.hmain{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.chip{display:inline-block;padding:2px 8px;border:1px solid var(--bf-border);border-radius:999px;font-size:.8rem;color:var(--bf-muted);white-space:nowrap}
+.chip.ok{color:var(--bf-ok);border-color:currentColor}
+.status{color:var(--bf-muted);margin:0;display:flex;align-items:center;gap:8px}
+.status b{color:var(--bf-text);font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:var(--bf-gap);padding:var(--bf-gap)}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--bf-surface);border:1px solid var(--bf-border);border-radius:var(--bf-radius);padding:var(--bf-gap);min-width:0}
+.panel h2{font-size:1rem;margin:0}
+.phead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.muted{color:var(--bf-muted)}
+.mono{font-family:var(--bf-mono);font-size:.82rem}
+/* loading panel */
+.steps{list-style:none;margin:0 0 18px;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media (max-width:560px){.steps{grid-template-columns:1fr}}
+.steps li{border-top:3px solid var(--bf-track);padding-top:6px;font-size:.82rem;color:var(--bf-muted)}
+.steps li.done{border-color:var(--bf-ok);color:var(--bf-text)}
+.steps li.now{border-color:var(--bf-accent);color:var(--bf-text);font-weight:600}
+.steps li small{display:block;font-weight:400;color:var(--bf-muted)}
+.big{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:8px}
+.big strong{font-size:1.35rem}
+.bar{height:10px;border-radius:999px;background:var(--bf-track);overflow:hidden;margin-bottom:6px}
+.bar>span{display:block;height:100%;background:var(--bf-accent);border-radius:inherit}
+.bar.thin{height:6px;margin:0}
+.facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:.85rem;color:var(--bf-muted);margin-bottom:16px}
+.facts b{color:var(--bf-text);font-variant-numeric:tabular-nums}
+table.folders{width:100%;border-collapse:collapse;font-size:.85rem}
+table.folders th{text-align:left;font-weight:600;color:var(--bf-muted);padding:6px 8px 6px 0;border-bottom:1px solid var(--bf-border)}
+table.folders td{padding:7px 8px 7px 0;border-bottom:1px solid var(--bf-border);vertical-align:middle;font-variant-numeric:tabular-nums}
+table.folders td.n{text-align:right;white-space:nowrap}
+table.folders td.p{width:32%}
+.current{margin-top:14px;padding:8px 10px;border:1px dashed var(--bf-border);border-radius:6px;display:flex;gap:8px;align-items:center;overflow:hidden}
+.current .mono{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{margin-top:14px;font-size:.85rem;color:var(--bf-muted);display:flex;gap:8px}
+details.skip{margin-top:10px;font-size:.85rem;color:var(--bf-muted)}
+details.skip summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+/* services */
+.svc{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--bf-border)}
+.svc:first-of-type{border-top:0}
+.svc .id{font-weight:600}
+.svc .kind{font-size:.78rem;color:var(--bf-muted)}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;padding:2px 8px;border-radius:999px;border:1px solid var(--bf-border);color:var(--bf-muted);white-space:nowrap}
+.state i{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.state.wait{color:var(--bf-muted)}
+.state.run{color:var(--bf-ok)}
+.state.work{color:var(--bf-accent)}
+.state.warn{color:var(--bf-warn)}
+.filters{display:flex;gap:6px}
+.btn{min-height:36px;padding:0 12px;border:1px solid var(--bf-border);border-radius:6px;background:var(--bf-surface);color:var(--bf-text);font:inherit;font-size:.88rem;cursor:pointer}
+.btn[aria-pressed=true]{border-color:var(--bf-accent);color:var(--bf-accent);font-weight:600}
+/* preview switcher */
+.switcher{display:flex;flex-wrap:wrap;gap:6px}
+.site{display:inline-flex;align-items:center;gap:8px;min-height:var(--bf-tap);padding:0 14px;border:1px solid var(--bf-border);border-radius:var(--bf-radius);background:var(--bf-surface);color:var(--bf-text);font:inherit;cursor:pointer}
+.site[aria-pressed=true]{border-color:var(--bf-accent);box-shadow:inset 0 0 0 1px var(--bf-accent)}
+.site .port{font-family:var(--bf-mono);font-size:.75rem;color:var(--bf-muted)}
+.site .tag{font-size:.7rem;padding:1px 6px;border-radius:999px;background:var(--bf-track);color:var(--bf-muted)}
+.site[disabled]{opacity:.6;cursor:default}
+.urlbar{display:flex;gap:6px;align-items:center;margin:10px 0}
+.urlbar .addr{flex:1;min-width:0;min-height:36px;display:flex;align-items:center;padding:0 10px;border:1px solid var(--bf-border);border-radius:6px;font-family:var(--bf-mono);font-size:.82rem;color:var(--bf-muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.iconbtn{min-width:36px;min-height:36px;border:1px solid var(--bf-border);border-radius:6px;background:var(--bf-surface);color:var(--bf-text);cursor:pointer;font:inherit}
+.viewport{border:1px solid var(--bf-border);border-radius:6px;height:300px;background:linear-gradient(var(--bf-bg),var(--bf-bg));display:grid;place-items:center;overflow:hidden}
+.fake{width:86%;max-width:640px}
+.fake .nav{height:14px;border-radius:4px;background:var(--bf-track);margin-bottom:18px}
+.fake .hero{height:70px;border-radius:6px;background:var(--bf-accent);opacity:.18;margin-bottom:14px}
+.fake .row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.fake .row span{height:60px;border-radius:6px;background:var(--bf-track)}
+.svc .show{font-size:.75rem;color:var(--bf-accent);font-weight:600}
+/* annotations + impact */
+.callouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:14px}
+.callout{border-left:3px solid var(--bf-accent);background:var(--bf-surface);padding:10px 12px;border-radius:0 6px 6px 0;font-size:.88rem}
+.callout b{display:block;margin-bottom:2px}
+table.impact{width:100%;border-collapse:collapse;font-size:.86rem;background:var(--bf-surface);border:1px solid var(--bf-border);border-radius:var(--bf-radius);overflow:hidden}
+table.impact th,table.impact td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bf-border);vertical-align:top}
+table.impact th{color:var(--bf-muted);font-weight:600}
+.open{background:var(--bf-surface);border:1px solid var(--bf-warn);border-radius:var(--bf-radius);padding:12px 14px;font-size:.9rem}
+.open ol{margin:6px 0 0;padding-left:20px}
+</style>
+</head>
+<body>
+<button class="theme" type="button" id="theme">Dark</button>
+<main class="doc">
+<header>
+  <h1>Launcher: show what's loading, and pick which website to preview</h1>
+  <p>Two changes to the /launch page (<span class="mono">packages/browser/src/launcher/page</span>). <b>A</b>: while the project is being read and prepared, a progress panel says how far along it is, which folders are being read and what comes next, and the Services panel lists the planned services right away. <b>B</b>: when the repo has more than one website, the Preview panel gets a site switcher at the top. Today the only switch is a pressed card header in the Services list.</p>
+</header>
+
+<h2 class="section">A. While the project is read and prepared</h2>
+<p class="why">Today: "Reading the project files…" in the header, an empty Preview and "All (0) · Not started" for 2–4 minutes. New: the Preview area becomes a progress panel until a service serves a page, and the Services panel shows the manifest's services as soon as the manifest is known.</p>
+
+<div class="frame">
+  <div class="bf-header">
+    <div class="hmain"><h1>builderforce</h1><span class="chip">Environment: local</span><span class="chip">Target: browser</span><span class="chip ok">Non-production</span></div>
+    <p class="status">Step 1 of 5 · <b>Reading project files</b> · 44%</p>
+  </div>
+  <div class="grid">
+    <section class="panel" aria-labelledby="ld">
+      <div class="phead"><h2 id="ld">Starting builderforce</h2><span class="muted mono">0:48 elapsed</span></div>
+      <ol class="steps" aria-label="Launch steps">
+        <li class="now">Read project files<small>3,412 of 7,708</small></li>
+        <li>Install packages<small>api, web, documents</small></li>
+        <li>Prepare database<small>migrate</small></li>
+        <li>Build<small>Worker bundles</small></li>
+        <li>Start services<small>6 services</small></li>
+      </ol>
+      <div class="big"><strong>Reading project files</strong><span class="muted">about 1 min left</span></div>
+      <div class="bar" role="progressbar" aria-valuenow="44" aria-valuemin="0" aria-valuemax="100" aria-label="Files read"><span style="width:44%"></span></div>
+      <div class="facts"><span><b>3,412</b> of <b>7,708</b> files</span><span><b>27</b> of <b>62</b> MB</span><span>from <b>C:\code\agentic\Builderforce.ai</b></span></div>
+      <table class="folders" aria-label="Files by folder">
+        <thead><tr><th>Folder</th><th>Used by</th><th class="n">Files</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">api/</td><td>api, migrate</td><td class="n">2,104 / 2,104</td><td class="p"><div class="bar thin"><span style="width:100%;background:var(--bf-ok)"></span></div></td></tr>
+          <tr><td class="mono">packages/</td><td>api, web, documents</td><td class="n">1,188 / 2,950</td><td class="p"><div class="bar thin"><span style="width:40%"></span></div></td></tr>
+          <tr><td class="mono">frontend/</td><td>web</td><td class="n">120 / 2,431</td><td class="p"><div class="bar thin"><span style="width:5%"></span></div></td></tr>
+          <tr><td class="mono">documents/</td><td>documents</td><td class="n">0 / 223</td><td class="p"><div class="bar thin"><span style="width:0"></span></div></td></tr>
+        </tbody>
+      </table>
+      <div class="current"><span class="muted">Now</span><span class="mono">packages/agent-tools/src/knowledge/indexer.ts</span></div>
+      <details class="skip"><summary>Not read: node_modules, .git, dist, .next and 14 more (.gitignore and launcher ignore rules)</summary><span class="mono">node_modules/ · .git/ · dist/ · .next/ · .wrangler/ · coverage/ · …</span></details>
+      <p class="note"><span aria-hidden="true">ⓘ</span><span>A first launch takes about 7 minutes. The next launch in this browser reuses its builds and database and takes about 3½.</span></p>
+    </section>
+    <aside class="panel" aria-labelledby="sv">
+      <div class="phead"><h2 id="sv">Services</h2><div class="filters"><button class="btn" aria-pressed="false">Running</button><button class="btn" aria-pressed="true">All (6)</button></div></div>
+      <div class="svc"><div><div class="id">db</div><div class="kind">database · pglite</div></div><span class="state wait"><i></i>Waiting for files</span></div>
+      <div class="svc"><div><div class="id">install-api</div><div class="kind">task · node</div></div><span class="state wait"><i></i>Waiting for files</span></div>
+      <div class="svc"><div><div class="id">migrate</div><div class="kind">task · after install-api</div></div><span class="state wait"><i></i>Queued</span></div>
+      <div class="svc"><div><div class="id">documents</div><div class="kind">worker · :8788</div></div><span class="state wait"><i></i>Queued</span></div>
+      <div class="svc"><div><div class="id">api</div><div class="kind">worker · :8787</div></div><span class="state wait"><i></i>Queued</span></div>
+      <div class="svc"><div><div class="id">web</div><div class="kind">frontend · :3000</div></div><span class="state wait"><i></i>Queued</span></div>
+      <h2 style="margin-top:18px">Issues and declines</h2><p class="muted" style="margin:6px 0 0">No issues.</p>
+    </aside>
+  </div>
+</div>
+<div class="callouts">
+  <div class="callout"><b>Step strip</b>The same five steps every launch, taken from the launch plan. Earlier steps go green, the current one is blue. The header status repeats the step for anyone not looking at the panel.</div>
+  <div class="callout"><b>Files / MB / time left</b>The server sends the file count and total size up front, then streams the files. The estimate is computed from the bytes read so far.</div>
+  <div class="callout"><b>By folder, with "Used by"</b>This answers "which project files?". Folders come from the services' declared reads (<span class="mono">reads</span> in builderforce.json), so the user can see why each one is read.</div>
+  <div class="callout"><b>Services listed early</b>The manifest is known before the files, so "All (0) · Not started" becomes the six planned services, each saying what it is waiting for.</div>
+</div>
+
+<h2 class="section">B. More than one website: choosing what the preview shows</h2>
+<p class="why">Every service that serves a page gets a button at the top of the Preview panel. The default is the first frontend, as today (<span class="mono">primaryServiceOf</span>), marked "default". A service that isn't serving yet shows its state and can't be clicked. The choice is remembered per project. The service card header switch stays, labelled "Shown in preview".</p>
+
+<div class="frame">
+  <div class="bf-header">
+    <div class="hmain"><h1>builderforce</h1><span class="chip">Environment: local</span><span class="chip">Target: browser</span><span class="chip ok">Non-production</span></div>
+    <p class="status" style="color:var(--bf-ok)">All services running · ready in 7:12</p>
+  </div>
+  <div class="grid">
+    <section class="panel" aria-labelledby="pv">
+      <div class="phead"><h2 id="pv">Preview</h2><span class="muted" style="font-size:.85rem">3 websites in this project</span></div>
+      <div class="switcher" role="group" aria-label="Website shown in the preview">
+        <button class="site" aria-pressed="true">web <span class="port">:3000</span><span class="tag">default</span></button>
+        <button class="site" aria-pressed="false">docs <span class="port">:4321</span></button>
+        <button class="site" aria-pressed="false" disabled>admin <span class="port">:5173</span><span class="state work" style="border:0;padding:0"><i></i>building</span></button>
+      </div>
+      <div class="urlbar"><span class="addr">https://web-3000.localhost:57991/</span><button class="iconbtn" title="Reload preview" aria-label="Reload preview">↻</button><button class="iconbtn" title="Open in a new tab" aria-label="Open in a new tab">↗</button></div>
+      <div class="viewport"><div class="fake"><div class="nav"></div><div class="hero"></div><div class="row"><span></span><span></span><span></span></div></div></div>
+    </section>
+    <aside class="panel" aria-labelledby="sv2">
+      <div class="phead"><h2 id="sv2">Services</h2><div class="filters"><button class="btn" aria-pressed="true">Running</button><button class="btn" aria-pressed="false">All (8)</button></div></div>
+      <div class="svc"><div><div class="id">web</div><div class="kind">frontend · :3000 · <span class="show">Shown in preview</span></div></div><span class="state run"><i></i>Running</span></div>
+      <div class="svc"><div><div class="id">docs</div><div class="kind">frontend · :4321</div></div><span class="state run"><i></i>Running</span></div>
+      <div class="svc"><div><div class="id">admin</div><div class="kind">frontend · :5173</div></div><span class="state work"><i></i>Building</span></div>
+      <div class="svc"><div><div class="id">api</div><div class="kind">worker · :8787 · <span class="muted">API, no page</span></div></div><span class="state run"><i></i>Running</span></div>
+      <div class="svc"><div><div class="id">documents</div><div class="kind">worker · :8788 · <span class="muted">API, no page</span></div></div><span class="state run"><i></i>Running</span></div>
+    </aside>
+  </div>
+</div>
+<div class="callouts">
+  <div class="callout"><b>Who gets a button</b>Services that serve HTTP pages (<span class="mono">isPreviewable</span>): a frontend, or a worker whose role is "site". APIs are listed under Services but don't get a preview button. The switcher stays hidden while there is only one website.</div>
+  <div class="callout"><b>Default</b>The first frontend in the manifest, unchanged. An optional <span class="mono">"preview": true</span> on a service in builderforce.json would choose it explicitly (open question 1).</div>
+  <div class="callout"><b>Not serving yet</b>The button shows the service's state and can't be clicked. If the chosen site restarts, the existing "returns to it when it is serving" rule applies and its button shows "restarting".</div>
+  <div class="callout"><b>URL bar</b>Shows exactly which origin is framed, with reload and open-in-new-tab, so a 200 or 404 in the frame can be checked outside it.</div>
+</div>
+
+<h2 class="section">Impact</h2>
+<table class="impact">
+  <thead><tr><th>Where</th><th>Change</th><th>Kind</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">server/projectFiles.ts, pageRoutes.ts</td><td>The <span class="mono">/__bf/files</span> answer starts with a header line (total files, total bytes, folders with their reading services), then streams the files as NDJSON. This also stops the page from parsing 65 MB of JSON at once, which is the api agent's top remaining startup cost.</td><td>runtime + perf</td></tr>
+    <tr><td class="mono">page/launchConfig.ts</td><td><span class="mono">files()</span> reads the stream and reports <span class="mono">{files, bytes, folder, path}</span> progress through a callback.</td><td>client</td></tr>
+    <tr><td class="mono">page/view/loadingPanel.ts</td><td>New presentational component: step strip, bar, facts, folder table and "now reading" line. It takes a typed progress model and stays separate from launcherView.</td><td>UI (new)</td></tr>
+    <tr><td class="mono">page/launchPlan.ts</td><td>Exposes the five-step plan and the planned services (from the manifest) before the files arrive.</td><td>pure, tested</td></tr>
+    <tr><td class="mono">page/view/servicesPanel.ts</td><td>Lists planned services with "Waiting for files" or "Queued" before the runtime reports them.</td><td>UI</td></tr>
+    <tr><td class="mono">page/view/previewSwitcher.ts</td><td>New component built on <span class="mono">previewTarget.ts</span> (unchanged rules): one button per previewable service, a "default" tag, disabled while not serving, URL bar. Hidden when there is one site.</td><td>UI (new)</td></tr>
+    <tr><td class="mono">labels.ts</td><td>New labels for steps, progress facts, "Waiting for files", "default", "Shown in preview", reload and open in new tab.</td><td>copy</td></tr>
+    <tr><td class="mono">launcher.css</td><td>Uses the existing tokens only; no new colours. Light and dark are both covered, and the layout stacks below 760px.</td><td>style</td></tr>
+  </tbody>
+</table>
+
+<h2 class="section">Open questions</h2>
+<div class="open"><ol>
+  <li>Default website: keep "first frontend in the manifest", or add an explicit <span class="mono">"preview": true</span> flag in builderforce.json?</li>
+  <li>Remember the chosen website per project across launches (localStorage), or reset to the default each launch?</li>
+</ol></div>
+</main>
+<script>
+const b=document.getElementById('theme'),r=document.documentElement;
+const set=t=>{r.dataset.theme=t;b.textContent=t==='dark'?'Light':'Dark'};
+set(new URLSearchParams(location.search).get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+b.onclick=()=>set(r.dataset.theme==='dark'?'light':'dark');
+</script>
+</body>
+</html>

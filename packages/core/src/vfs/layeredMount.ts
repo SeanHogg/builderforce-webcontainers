@@ -21,6 +21,7 @@
  */
 import type { FileContent } from '../vfs.js';
 import type { PackReader } from './packReader.js';
+import { utf8Length } from './textBytes.js';
 
 /** What `VirtualFileSystem` asks of what is mounted below it. */
 export interface MountLayer {
@@ -33,6 +34,8 @@ export interface MountLayer {
   /** Children of a mounted directory, in the order an eager mount links them: explicit directories' first, then files'. */
   names(dir: string): string[];
   read(path: string): FileContent | undefined;
+  /** A mounted file's size in bytes (UTF-8 for text), without reading it when the pack can tell. */
+  size(path: string): number | undefined;
   version(path: string): number | undefined;
   mtime(path: string): number | undefined;
   /** Mounted files the overlay has not taken over (any order). */
@@ -58,6 +61,7 @@ export const NO_LAYER: MountLayer = {
   explicitDir: () => false,
   names: () => [],
   read: () => undefined,
+  size: () => undefined,
   version: () => undefined,
   mtime: () => undefined,
   files: () => [],
@@ -74,6 +78,8 @@ const REPLACED = 1;
 const REMOVED = 2;
 /** Lookups remembered (hits and misses), so module resolution's repeated probes cost one search each. */
 const MEMO_LIMIT = 65536;
+/** Directory listings remembered (each holds its children's names). */
+const NAMES_MEMO_LIMIT = 8192;
 
 export class PackLayer implements MountLayer {
   /** File index → REPLACED | REMOVED. Absent: as mounted. */
@@ -81,6 +87,8 @@ export class PackLayer implements MountLayer {
   private readonly removedDirs = new Set<number>();
   private readonly decoded = new Map<number, FileContent>();
   private memo = new Map<string, number>();
+  private dirMemo = new Map<string, boolean>();
+  private namesMemo = new Map<string, string[]>();
 
   /**
    * @param versionBase the file system's version clock when the pack was mounted: file `i` is version `versionBase + i + 1`, as `seed` numbers them.
@@ -106,11 +114,16 @@ export class PackLayer implements MountLayer {
     return this.liveIndex(path) >= 0;
   }
 
+  /** Remembered like `indexOf`: the answer is the pack's as mounted, which never changes, and resolution asks it for every probe. */
   dir(path: string): boolean {
+    const known = this.dirMemo.get(path);
+    if (known !== undefined) return known;
     const { fileCount } = this.pack;
-    if (this.search(fileCount, this.total, path) >= 0) return true;
     const prefix = path === '/' ? '/' : path + '/';
-    return this.hasBelow(0, fileCount, prefix) || this.hasBelow(fileCount, this.total, prefix);
+    const found = this.search(fileCount, this.total, path) >= 0 || this.hasBelow(0, fileCount, prefix) || this.hasBelow(fileCount, this.total, prefix);
+    if (this.dirMemo.size >= MEMO_LIMIT) this.dirMemo = new Map();
+    this.dirMemo.set(path, found);
+    return found;
   }
 
   explicitDir(path: string): boolean {
@@ -118,12 +131,21 @@ export class PackLayer implements MountLayer {
     return at >= 0 && !this.removedDirs.has(at);
   }
 
+  /**
+   * Remembered too (a fresh copy each call, the memo's array is never handed out): the children as mounted never
+   * change, and a dev server lists the same directories over and over, each listing a walk of the pack's paths.
+   */
   names(dir: string): string[] {
+    const known = this.namesMemo.get(dir);
+    if (known) return known.slice();
     const prefix = dir === '/' ? '/' : dir + '/';
     const out = new Set<string>();
     this.collect(this.pack.fileCount, this.total, prefix, out);
     this.collect(0, this.pack.fileCount, prefix, out);
-    return [...out];
+    const names = [...out];
+    if (this.namesMemo.size >= NAMES_MEMO_LIMIT) this.namesMemo = new Map();
+    this.namesMemo.set(dir, names);
+    return names.slice();
   }
 
   read(path: string): FileContent | undefined {
@@ -136,6 +158,15 @@ export class PackLayer implements MountLayer {
       this.pack.settle();
     }
     return contents;
+  }
+
+  size(path: string): number | undefined {
+    const at = this.liveIndex(path);
+    if (at < 0) return undefined;
+    const sized = this.pack.size(at);
+    if (sized !== undefined) return sized;
+    const contents = this.read(path)!;
+    return typeof contents === 'string' ? utf8Length(contents) : contents.byteLength;
   }
 
   version(path: string): number | undefined {

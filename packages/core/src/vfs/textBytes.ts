@@ -32,6 +32,33 @@ function wellFormed(text: string): boolean {
   return check ? check.call(text) : !LONE_SURROGATE.test(text);
 }
 
+/**
+ * How many bytes `TextEncoder` would make of `text`, without encoding it: a lone surrogate counts as U+FFFD (three
+ * bytes), as the encoder replaces it. `fs.stat` asks every file's size, and encoding a file only to measure it cost a
+ * copy of the file per call.
+ */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      bytes += 4;
+      i++;
+    } else bytes += 3; // the rest of the BMP, and a lone surrogate (written as U+FFFD)
+  }
+  return bytes;
+}
+
+/** `a` followed by `b`, in a new array. */
+export function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.byteLength + b.byteLength);
+  out.set(a, 0);
+  out.set(b, a.byteLength);
+  return out;
+}
+
 /** The heap a cached string costs: two bytes per UTF-16 unit. */
 const heapBytes = (text: string): number => text.length * 2;
 
@@ -58,6 +85,18 @@ export class TextBytes {
     const text = decoder.decode(stored.bytes);
     this.remember(key, text);
     return text;
+  }
+
+  /**
+   * What to store for `stored` (the file at `key`) followed by `added`, joined as bytes without decoding the file:
+   * well-formed text stays stored text, bytes make the file bytes. Text that is not well-formed is joined as strings
+   * (kept as the string, as `encode` keeps it).
+   */
+  append(key: string, stored: EncodedText, added: FileContent): StoredContent {
+    this.forget(key);
+    if (typeof added !== 'string') return concatBytes(stored.bytes, added);
+    if (!wellFormed(added)) return decoder.decode(stored.bytes) + added;
+    return new EncodedText(concatBytes(stored.bytes, encoder.encode(added)));
   }
 
   /** `key` was rewritten or removed: its cached string is stale. */

@@ -52,10 +52,44 @@ export function applyChange(fs: SyncedFileSystem, change: ProjectChange, handler
   return true;
 }
 
-/** Follow the change stream into `fs` until the returned stop is called. */
-export function startLiveSync(client: LaunchClient, fs: SyncedFileSystem, handlers: LiveSyncHandlers): () => void {
+/** How long the project read waits for the change stream to open before it goes on (and reports that it did). */
+export const CONNECT_TIMEOUT_MS = 10_000;
+
+/** The change stream, followed from before the project is read; its changes go into a file system once one is attached. */
+export interface LiveSync {
+  /** Settles once the server is watching, or the stream failed or {@link CONNECT_TIMEOUT_MS} passed (`error` reports both): a read begun after it misses no change. */
+  readonly connected: Promise<void>;
+  /** Write every change into `fs`: first the last one held per path since the stream opened, then each as it comes. */
+  attach(fs: SyncedFileSystem): void;
+  stop(): void;
+}
+
+/**
+ * Follow the change stream before reading the project: the read takes minutes for a large project, and a file edited
+ * during it (after the read passed it) would otherwise never reach the runtime. Each held change carries the file as the
+ * server read it after the edit, so applying it over the snapshot leaves the newer contents.
+ */
+export function followLiveSync(client: LaunchClient, handlers: LiveSyncHandlers): LiveSync {
   const abort = new AbortController();
-  const change = (next: ProjectChange) => {
+  // Each change carries the whole state of its path, so only the LAST one per path is kept (bounded by the project's
+  // paths, not by the edits made during the read). The key is deleted before it is set so a path moves to the end of
+  // the Map's order: the held changes then apply in order of each path's final change, which keeps a parent directory's
+  // delete and a later write under it (or the reverse) in the order they happened.
+  const held = new Map<string, ProjectChange>();
+  let target: SyncedFileSystem | undefined;
+  let release!: () => void;
+  const connected = new Promise<void>((resolve) => (release = resolve));
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    timer = undefined;
+    handlers.error(`The change stream did not open within ${CONNECT_TIMEOUT_MS / 1000}s; edits made while the project is read may be missing.`);
+    release();
+  }, CONNECT_TIMEOUT_MS);
+  const markConnected = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    release();
+  };
+  const apply = (fs: SyncedFileSystem, next: ProjectChange) => {
     try {
       applyChange(fs, next, handlers);
     } catch (error) {
@@ -63,6 +97,28 @@ export function startLiveSync(client: LaunchClient, fs: SyncedFileSystem, handle
       handlers.error(`${next.path}: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  void client.followChanges({ change, error: handlers.error }, abort.signal);
-  return () => abort.abort();
+  const change = (next: ProjectChange) => {
+    if (target) return apply(target, next);
+    held.delete(next.path);
+    held.set(next.path, next);
+  };
+  // A stream that fails or ends releases the read too (its `error` has reported why): the launch goes on without live sync.
+  // `.then(ok, failed)` leaves no rejection unhandled: a rejected stream is reported, and the read is released.
+  void client.followChanges({ change, error: handlers.error, connected: markConnected }, abort.signal).then(markConnected, (error: unknown) => {
+    handlers.error(error instanceof Error ? error.message : String(error));
+    markConnected();
+  });
+  return {
+    connected,
+    attach(fs) {
+      target = fs;
+      const pending = [...held.values()];
+      held.clear();
+      for (const next of pending) apply(fs, next);
+    },
+    stop() {
+      abort.abort();
+      markConnected();
+    },
+  };
 }

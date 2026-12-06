@@ -57,6 +57,11 @@ class RootedFileSystem extends VirtualFileSystem {
     this.inner.writeFile(this.real(path), contents);
   }
 
+  override appendFile(path: string, contents: FileContent): void {
+    if (normalizePath(path) === '/') throw new Error(`EISDIR: illegal operation on a directory, open '/'`);
+    this.inner.appendFile(this.real(path), contents);
+  }
+
   override readFile(path: string): FileContent | undefined {
     return this.inner.readFile(this.real(path));
   }
@@ -103,6 +108,10 @@ class RootedFileSystem extends VirtualFileSystem {
 
   override mtime(path: string): number | undefined {
     return this.inner.mtime(this.real(path));
+  }
+
+  override size(path: string): number | undefined {
+    return this.inner.size(this.real(path));
   }
 
   override toFlat(): FlatFiles {

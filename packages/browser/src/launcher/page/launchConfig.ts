@@ -51,6 +51,8 @@ export interface ChangeHandlers {
   change(change: ProjectChange): void;
   /** The server reported a watch failure, or the stream ended or failed. */
   error(message: string): void;
+  /** The stream is open: the server is watching, and a file changed from now on is sent. */
+  connected?(): void;
 }
 
 export interface LaunchClient {
@@ -87,6 +89,7 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
       try {
         const response = await fetchImpl(LAUNCH_PATHS.changes, { headers, signal });
         if (!response.ok || !response.body) throw new Error(`${LAUNCH_PATHS.changes} answered ${response.status}`);
+        handlers.connected?.(); // the server subscribed its watch before answering (pageRoutes.ts `serveChanges`)
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
         for (;;) {

@@ -16,12 +16,22 @@ import { planLaunch, projectReadOf } from './launchPlan.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
 import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
-import { startLiveSync } from './liveSync.js';
+import { followLiveSync, type LiveSync } from './liveSync.js';
 import { runtimeDeps } from './runtimeDeps.js';
 import { createLauncherView, type LauncherView } from './view/launcherView.js';
 import type { LogPanel } from './view/logPanel.js';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Await `step`; if it fails, stop following the change stream (nothing will attach to it) and rethrow. */
+async function releasingOnFailure<T>(sync: LiveSync, step: Promise<T>): Promise<T> {
+  try {
+    return await step;
+  } catch (error) {
+    sync.stop();
+    throw error;
+  }
+}
 
 async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel, reporter: LogReporter): Promise<void> {
   const reader = stream.getReader();
@@ -62,8 +72,19 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.loadingFiles);
+  // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
+  const sync = followLiveSync(client, {
+    skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
+    error: (message) => view.problems.add({ severity: 'warning', kind: 'issue', text: formatLabel(labels.liveSyncStopped, { message }) }),
+  });
+  const disposal: { current?: () => void } = {};
+  addEventListener('pagehide', () => {
+    sync.stop();
+    disposal.current?.();
+  });
+  await sync.connected;
   const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
-  const snapshot = await client.files(read.first, { only: read.only });
+  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }));
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {
     const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxMegabytes: PROJECT_LIMITS.maxTotalBytes / (1024 * 1024) };
@@ -71,7 +92,8 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.bootingRuntime);
-  const { runtime, application } = await bootApplication(plan, info, snapshot, { ...runtimeDeps, hostRelay: client.hostRelay() });
+  const { runtime, application } = await releasingOnFailure(sync, bootApplication(plan, info, snapshot,{ ...runtimeDeps, hostRelay: client.hostRelay() }));
+  sync.attach(runtime.fs);
   hold.application = application;
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
   const refresh = () => view.update(application.listServices());
@@ -83,14 +105,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   const reporter = createLogReporter(client.report);
   void pumpLogs(application.logs(), view.logs, reporter).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
-  const stopSync = startLiveSync(client, runtime.fs, {
-    skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
-    error: (message) => view.problems.add({ severity: 'warning', kind: 'issue', text: formatLabel(labels.liveSyncStopped, { message }) }),
-  });
-  addEventListener('pagehide', () => {
-    stopSync();
-    void application.dispose().finally(() => runtime.dispose());
-  });
+  disposal.current = () => void application.dispose().finally(() => runtime.dispose());
 
   // The manifest's `setup` steps, in order, before any service: the first failure stops the launch (setupSteps.ts).
   if (info.setup && info.setup.length > 0) {

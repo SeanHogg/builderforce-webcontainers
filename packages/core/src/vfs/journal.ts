@@ -17,7 +17,12 @@
 import type { FileContent, FsChange, VirtualFileSystem } from '../vfs.js';
 
 /** One state change, as data that crosses a postMessage. */
-export type VfsOp = { op: 'write'; path: string; content: FileContent } | { op: 'remove'; path: string } | { op: 'mkdir'; path: string };
+export type VfsOp =
+  | { op: 'write'; path: string; content: FileContent }
+  /** `content` added to the end of the file (created when absent): what an append (a log, a trace) sends instead of the whole file. */
+  | { op: 'append'; path: string; content: FileContent }
+  | { op: 'remove'; path: string }
+  | { op: 'mkdir'; path: string };
 
 export interface JournalOptions {
   /** Ops kept before the journal resets. Default 4096. */
@@ -31,23 +36,34 @@ export interface JournalOptions {
  * is reported; a change a listener made meanwhile is reported (and replayed)
  * after it, so the end state is the same — a file already removed again is
  * written empty, then removed.
+ *
+ * An append (`appended`) is the op that adds the same bytes: replayed in order onto a mirror that holds what the
+ * file held before, it gives the same file, and costs the new bytes instead of the whole file.
  */
 export function changeToOp(fs: VirtualFileSystem, change: FsChange): VfsOp {
-  return change.type === 'write' ? { op: 'write', path: change.path, content: fs.readFile(change.path) ?? '' } : { op: change.type, path: change.path };
+  if (change.type !== 'write') return { op: change.type, path: change.path };
+  if (change.appended !== undefined) return { op: 'append', path: change.path, content: change.appended };
+  return { op: 'write', path: change.path, content: fs.readFile(change.path) ?? '' };
 }
 
 /** Replay ops onto a mirror, in order. */
 export function applyOps(fs: VirtualFileSystem, ops: readonly VfsOp[]): void {
   for (const op of ops) {
     if (op.op === 'write') fs.writeFile(op.path, op.content);
+    else if (op.op === 'append') fs.appendFile(op.path, op.content);
     else if (op.op === 'mkdir') fs.mkdir(op.path);
     else fs.rm(op.path);
   }
 }
 
+/** Whether an op carries file contents (a write or an append). */
+export function carriesContent(op: VfsOp): op is Extract<VfsOp, { content: FileContent }> {
+  return op.op === 'write' || op.op === 'append';
+}
+
 /** Content bytes an op holds (string length for text: a cheap, stable estimate). */
 export function opBytes(op: VfsOp): number {
-  if (op.op !== 'write') return op.path.length;
+  if (!carriesContent(op)) return op.path.length;
   return typeof op.content === 'string' ? op.content.length : op.content.byteLength;
 }
 

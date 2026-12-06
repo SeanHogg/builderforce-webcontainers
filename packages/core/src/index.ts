@@ -1,7 +1,7 @@
 export { VirtualFileSystem } from './vfs.js';
 export type { FileContent, FileTree, FlatFiles, FsChange } from './vfs.js';
 export type { DirectoryEntry, HeldContent, MountStats, SeedContent, VirtualFileSystemOptions, WatchOptions } from './vfs.js';
-export { applyOps, changeToOp } from './vfs/journal.js';
+export { applyOps, carriesContent, changeToOp } from './vfs/journal.js';
 export type { VfsOp } from './vfs/journal.js';
 export { VfsSnapshots, mountSnapshot } from './vfs/snapshots.js';
 export { packPaths } from './vfs/packReader.js';

@@ -62,7 +62,7 @@ export function createSyncFs(ctx: FsContext) {
 
   const stat = (p: PathLike, options?: { throwIfNoEntry?: boolean }): Stats | undefined => {
     const path = resolve(p);
-    if (vfs.isFile(path)) return new Stats(path, 'file', bytesOf(path).length, vfs.mtime(path) ?? Date.now());
+    if (vfs.isFile(path)) return new Stats(path, 'file', vfs.size(path) ?? 0, vfs.mtime(path) ?? Date.now());
     if (vfs.isDirectory(path)) return new Stats(path, 'directory', 4096, 0);
     if (options?.throwIfNoEntry === false) return undefined;
     throw fsError('ENOENT', 'stat', path);
@@ -76,9 +76,7 @@ export function createSyncFs(ctx: FsContext) {
     requireParent(path, 'open');
     if (flag.includes('x') && vfs.isFile(path)) throw fsError('EEXIST', 'open', path);
     if (flag.startsWith('a') && vfs.isFile(path)) {
-      const before = vfs.readFile(path)!;
-      const add = toStored(data, encodingOf(options));
-      vfs.writeFile(path, typeof before === 'string' && typeof add === 'string' ? before + add : Buffer.concat([typeof before === 'string' ? encode(before) : before, typeof add === 'string' ? encode(add) : add]));
+      vfs.appendFile(path, toStored(data, encodingOf(options)));
       return;
     }
     vfs.writeFile(path, toStored(data, encodingOf(options)));
@@ -92,8 +90,16 @@ export function createSyncFs(ctx: FsContext) {
     }
     const file = fds.get(fd);
     if (!file || file.flags === 'r') throw fsError('EBADF', 'write');
-    const current = vfs.isFile(file.path) ? bytesOf(file.path) : new Uint8Array();
-    const at = file.flags.startsWith('a') ? current.length : position ?? file.position;
+    const exists = vfs.isFile(file.path);
+    const size = exists ? vfs.size(file.path) ?? 0 : 0;
+    const at = file.flags.startsWith('a') ? size : position ?? file.position;
+    if (exists && at === size) {
+      // Writing at the end (a log written line by line): an append, not a copy of the whole file per write.
+      vfs.appendFile(file.path, bytes.slice());
+      if (position === undefined || position === null) file.position = at + bytes.length;
+      return bytes.length;
+    }
+    const current = exists ? bytesOf(file.path) : new Uint8Array();
     const next = new Uint8Array(Math.max(current.length, at + bytes.length));
     next.set(current);
     next.set(bytes, at);

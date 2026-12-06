@@ -107,6 +107,17 @@ export class PackReader {
     return { kind: table[i * 3]!, offset: table[i * 3 + 1]!, length: table[i * 3 + 2]! };
   }
 
+  /**
+   * File `i`'s size in bytes as `fs.stat` reports it (UTF-8 for text), read off the file table without copying the
+   * contents. Undefined when the table cannot tell: the pack was released, or the file is UTF-16 text (its stored
+   * length is not its UTF-8 size).
+   */
+  size(i: number): number | undefined {
+    const table = this.contents?.table;
+    if (!table || table[i * 3] === UTF16) return undefined;
+    return table[i * 3 + 2]!;
+  }
+
   /** Copy file `i`'s contents out of the pack. Throws once the pack was released (every file settled). */
   read(i: number): FileContent {
     const held = this.contents;

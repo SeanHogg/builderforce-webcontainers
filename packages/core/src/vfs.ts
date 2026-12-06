@@ -1,7 +1,7 @@
 import { normalizePath, join, dirname } from './paths.js';
 import { MountedBase, type MountStats } from './vfs/mountedBase.js';
 import type { PackReader } from './vfs/packReader.js';
-import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES } from './vfs/textBytes.js';
+import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES, concatBytes, utf8Length } from './vfs/textBytes.js';
 
 export type FileContent = string | Uint8Array;
 
@@ -13,6 +13,14 @@ function assertNoFileAncestor(base: MountedBase, key: string): void {
   for (let dir = dirname(key); dir !== '/'; dir = dirname(dir)) {
     if (base.hasFile(dir)) throw new Error(`ENOTDIR: not a directory, '${dir}'`);
   }
+}
+
+const utf8 = new TextEncoder();
+
+/** `before` followed by `added`: text stays text when both are; otherwise the bytes (text as UTF-8). */
+export function joinContents(before: FileContent, added: FileContent): FileContent {
+  if (typeof before === 'string' && typeof added === 'string') return before + added;
+  return concatBytes(typeof before === 'string' ? utf8.encode(before) : before, typeof added === 'string' ? utf8.encode(added) : added);
 }
 
 /** A flat `{ 'src/main.tsx': '...' }` map: path → contents. */
@@ -38,6 +46,11 @@ export interface FsChange {
   path: string;
   /** For a write: the file did not exist before. A new file can change how imports resolve. */
   created?: boolean;
+  /**
+   * For a write made by `appendFile` to a file that existed: what was appended (the file is now its old contents
+   * followed by this). A mirror replays it as an append, so a growing log costs its new bytes, not the whole file.
+   */
+  appended?: FileContent;
   /**
    * For a mkdir: the directory already existed because it held files, and is now
    * explicit (it outlives its last file). Only watchers that ask for `promotions`
@@ -153,6 +166,29 @@ export class VirtualFileSystem {
     this.versions.set(key, ++this.clock);
     this.mtimes.set(key, Date.now());
     this.emit({ type: 'write', path: key, created });
+  }
+
+  /**
+   * Add `contents` to the end of a file (creating it when absent, as `writeFile`). Watchers see a write whose
+   * `appended` is what was added, so mirrors and journals carry the new bytes only: appending a log line by
+   * line used to resend the whole log per line, which is quadratic in the log's size.
+   */
+  appendFile(path: string, contents: FileContent): void {
+    const key = normalizePath(path);
+    if (!this.base.hasFile(key)) {
+      this.writeFile(key, contents);
+      return;
+    }
+    // Read before `retire`: a mounted file stops answering once the overlay takes it over.
+    const stored = this.files.get(key);
+    const next = stored instanceof EncodedText ? this.text!.append(key, stored, contents) : joinContents(this.content(key)!, contents);
+    if (!this.files.has(key)) this.link(key);
+    this.base.retire(key, 'replace');
+    if (next instanceof EncodedText) this.files.set(key, next);
+    else this.store(key, next);
+    this.versions.set(key, ++this.clock);
+    this.mtimes.set(key, Date.now());
+    this.emit({ type: 'write', path: key, created: false, appended: contents });
   }
 
   readFile(path: string): FileContent | undefined {
@@ -312,6 +348,19 @@ export class VirtualFileSystem {
     if (wasExplicit) this.base.dropExplicit(key);
     if (this.children.has(key)) this.unlinkDir(key);
     if (wasExplicit) this.emit({ type: 'remove', path: key });
+  }
+
+  /**
+   * The file's size in bytes as `fs.stat` reports it (UTF-8 for text), or undefined when absent. Answered from what
+   * the store already holds (stored bytes, the pack's file table) without decoding or encoding the contents.
+   */
+  size(path: string): number | undefined {
+    const key = normalizePath(path);
+    const stored = this.files.get(key);
+    if (stored === undefined) return this.base.size(key);
+    if (stored instanceof EncodedText) return stored.bytes.byteLength;
+    const contents = typeof stored === 'function' ? this.content(key)! : stored;
+    return typeof contents === 'string' ? utf8Length(contents) : contents.byteLength;
   }
 
   /** The file's version (bumped on every write), or undefined when absent. */

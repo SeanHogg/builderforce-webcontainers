@@ -8,7 +8,7 @@ import { VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, resolveLabels, DEFAULT_LAUNCHER_LABELS } from '../../src/launcher/labels.js';
 import { LAUNCH_TOKEN_HEADER } from '../../src/launcher/protocol.js';
 import { createLaunchClient, parseServerEvents, readLaunchToken } from '../../src/launcher/page/launchConfig.js';
-import { applyChange, runtimePathOf, startLiveSync } from '../../src/launcher/page/liveSync.js';
+import { applyChange, followLiveSync, runtimePathOf } from '../../src/launcher/page/liveSync.js';
 import { LogBuffer } from '../../src/launcher/page/logBuffer.js';
 import { probeOrigins, probeUrlsOf } from '../../src/launcher/page/originProbe.js';
 
@@ -107,9 +107,10 @@ describe('live sync', () => {
         handlers.change({ path: 'b', content: '2' });
       }),
     };
-    const stop = startLiveSync(client as never, fs, { skipped: () => undefined, error: (message) => errors.push(message) });
+    const sync = followLiveSync(client as never, { skipped: () => undefined, error: (message) => errors.push(message) });
+    sync.attach(fs);
     await Promise.resolve();
-    stop();
+    sync.stop();
     expect(fs.writeFile).toHaveBeenCalledTimes(2);
     expect(errors).toEqual(['a: EISDIR', 'b: EISDIR']);
   });

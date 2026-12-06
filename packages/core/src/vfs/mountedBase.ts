@@ -114,6 +114,10 @@ export class MountedBase {
     return this.layer.read(key);
   }
 
+  size(key: string): number | undefined {
+    return this.layer.size(key);
+  }
+
   version(key: string): number | undefined {
     return this.layer.version(key);
   }
