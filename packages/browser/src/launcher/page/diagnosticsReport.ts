@@ -122,6 +122,7 @@ export function buildDiagnosticsReport(state: DiagnosticsState): string {
     `Environment: ${header?.environment ?? '(none)'}`,
     `Target: ${header?.target ?? '(none)'}`,
     `Production: ${header?.tier === 'production' ? 'yes' : header?.tier === 'non-production' ? 'no' : '(unknown)'}`,
+    `Runtime: builderforce-webcontainers ${header?.runtimeVersion ?? 'unknown'}`,
     `Status: ${state.status.text}`,
     `Start error: ${state.status.tone === 'error' ? state.status.text : '(none)'}`,
   ];

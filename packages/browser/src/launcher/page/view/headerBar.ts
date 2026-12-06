@@ -40,6 +40,7 @@ export function createHeaderBar(labels: LauncherLabels) {
         header.environment && el('span', { className: 'bf-chip', text: `${labels.environment}: ${header.environment}` }),
         header.target && el('span', { className: 'bf-chip', text: `${labels.target}: ${header.target}` }),
         tier && el('span', { className: `bf-badge bf-badge-${header.tier}`, text: tier }),
+        header.runtimeVersion && el('span', { className: 'bf-chip bf-chip-version', text: formatLabel(labels.runtimeVersion, { version: header.runtimeVersion }) }),
       ]);
     },
     setStatus,

@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { packagePath } from './sourcePath.js';
 import { LEGACY_MANIFEST_DEPRECATION, manifestWritePath } from '../../src/manifest/locate.js';
 import { buildLaunchInfo } from '../../src/launcher/server/launchInfo.js';
 import type { LauncherHosts } from '../../src/launcher/server/hosts.js';
@@ -22,6 +23,14 @@ function root(): string {
   roots.push(dir);
   return dir;
 }
+
+describe('buildLaunchInfo runtime version', () => {
+  it('regression: launch.json carries the version from package.json', async () => {
+    const { version } = JSON.parse(readFileSync(join(packagePath(), 'package.json'), 'utf8')) as { version: string };
+    const info = await buildLaunchInfo({ root: root(), projectId: 'p1', hosts, dotnet: { dir: null, reason: 'none' }, aiRelay: false });
+    expect(info.runtimeVersion).toBe(version);
+  });
+});
 
 describe('buildLaunchInfo manifest source', () => {
   it('reads a root manifest as legacy and still names the canonical write path when missing', async () => {

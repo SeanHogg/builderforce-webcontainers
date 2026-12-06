@@ -119,7 +119,7 @@ describe('planContextFor: who reads each folder', () => {
     return realpathSync(dir);
   }
   const info = (manifest: unknown): LaunchInfo => ({
-    projectId: 'p0123456789abcdef01234567', environment: null, manifestText: JSON.stringify(manifest), projectDir: '/work/shop', manifestPath: '/work/shop/.builderforce/builderforce.json', manifestSource: 'file',
+    projectId: 'p0123456789abcdef01234567', runtimeVersion: '2026.11.47', environment: null, manifestText: JSON.stringify(manifest), projectDir: '/work/shop', manifestPath: '/work/shop/.builderforce/builderforce.json', manifestSource: 'file',
     relayUrl: 'https://127.0.0.1:4000/__bfwc/relay.html', previewOriginTemplate: 'https://{key}.localhost:4000', hostWorkerUrl: 'https://localhost:4000/__bfwc/process-worker.js',
     dotnet: { bundleUrl: null, reason: 'x' }, aiRelay: false,
   });

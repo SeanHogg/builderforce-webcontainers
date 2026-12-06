@@ -28,6 +28,16 @@ describe('brand mark', () => {
     expect(existsSync(join(pkg, 'src/launcher/page/brand-mark.png'))).toBe(true);
   });
 
+  it('regression: the header shows the runtime version as a chip, and none when absent', () => {
+    const bar = createHeaderBar(labels);
+    const header = { name: 'shop', environment: 'local', tier: null, target: 'browser' } as const;
+    bar.setHeader({ ...header, runtimeVersion: '2026.11.47' });
+    const chips = [...bar.root.querySelectorAll('.bf-chip-version')].map((chip) => chip.textContent);
+    expect(chips).toEqual(['WebContainers 2026.11.47']);
+    bar.setHeader(header);
+    expect(bar.root.querySelector('.bf-chip-version')).toBeNull();
+  });
+
   it('the mark has no background of its own (both themes show the image as it is)', () => {
     const css = readFileSync(join(pkg, 'src/launcher/page/launcher.css'), 'utf8');
     const rule = /\.bf-brand-mark\s*\{[^}]*\}/.exec(css)![0];

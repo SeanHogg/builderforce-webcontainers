@@ -12,6 +12,7 @@ import { DOTNET_BUNDLE_PREFIX, PREVIEW_SCRIPT_PREFIX, type LaunchInfo } from '..
 import type { DotnetBundleSource } from './dotnetBundle.js';
 import type { LauncherHosts } from './hosts.js';
 import { readHostSettings, type HostSettings, type HostSettingsOverrides } from './hostSettings.js';
+import { readRuntimeVersion } from './runtimeVersion.js';
 
 export { MANIFEST_FILE };
 
@@ -58,6 +59,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
   return {
     projectId: input.projectId,
     projectDir: input.root,
+    runtimeVersion: readRuntimeVersion(),
     environment: input.environment ?? null,
     ...(page !== undefined ? { page } : {}),
     ...(settings && settings.setup.length > 0 ? { setup: settings.setup } : {}),

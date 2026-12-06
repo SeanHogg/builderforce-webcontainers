@@ -20,6 +20,8 @@ export interface LauncherLabels {
   startFailed: string;
   environment: string;
   target: string;
+  /** `{version}`: the header chip naming the builderforce-webcontainers build that serves the launch. */
+  runtimeVersion: string;
   tierProduction: string;
   tierNonProduction: string;
   services: string;
@@ -227,6 +229,7 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   startFailed: 'Could not start: {message}',
   environment: 'Environment',
   target: 'Target',
+  runtimeVersion: 'WebContainers {version}',
   tierProduction: 'Production',
   tierNonProduction: 'Non-production',
   services: 'Services',

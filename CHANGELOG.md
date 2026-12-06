@@ -5,6 +5,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.47
+
+- **The launcher says which version is running.** The page header shows a `WebContainers <version>` chip, and
+  "Copy diagnostics" prints `Runtime: builderforce-webcontainers <version>` under Application, so you can tell at a
+  glance whether a launch window runs the build you expect.
+
 ## What's new in 2026.11.46
 
 - **The launcher waits for your website, not the first thing that listens.** The default preview is the service marked

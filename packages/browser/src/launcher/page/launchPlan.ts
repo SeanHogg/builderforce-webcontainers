@@ -33,6 +33,8 @@ export interface LaunchHeader {
   environment: string | null;
   tier: EnvironmentTier | null;
   target: string | null;
+  /** The builderforce-webcontainers version serving the launch (`LaunchInfo.runtimeVersion`). */
+  runtimeVersion?: string;
 }
 
 export type BlockedReason = 'no-manifest' | 'outside' | 'unreadable' | 'legacy' | 'invalid' | 'declined' | 'insecure';
@@ -70,7 +72,9 @@ function locationNotices(info: LaunchInfo, labels: LauncherLabels): PlanMessage[
 }
 
 export function planLaunch(info: LaunchInfo, labels: LauncherLabels): LaunchPlan {
-  const plan = planFromManifest(info, labels);
+  const planned = planFromManifest(info, labels);
+  // Every plan, blocked or ready, names the runtime version that served it.
+  const plan: LaunchPlan = info.runtimeVersion ? { ...planned, header: { ...planned.header, runtimeVersion: info.runtimeVersion } } : planned;
   // The launcher's own findings (egress, ingress targets, start page) sit beside the manifest's.
   const notices = [...locationNotices(info, labels), ...(info.hostIssues ?? []).map(issueMessage)];
   return notices.length ? { ...plan, messages: [...notices, ...plan.messages] } : plan;

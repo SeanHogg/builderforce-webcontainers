@@ -46,6 +46,12 @@ describe('buildDiagnosticsReport', () => {
     expect(report).toContain('[api] (runtime) exited 127');
   });
 
+  it('regression: names the runtime version under Application, and unknown when absent', () => {
+    const withVersion = buildDiagnosticsReport({ ...base(), header: { ...base().header!, runtimeVersion: '2026.11.47' } });
+    expect(withVersion).toContain('Runtime: builderforce-webcontainers 2026.11.47');
+    expect(buildDiagnosticsReport(base())).toContain('Runtime: builderforce-webcontainers unknown');
+  });
+
   it('says what is missing before the launch answered, with no error, services, issues or logs', () => {
     const report = buildDiagnosticsReport({ ...base(), header: null, status: { text: 'Loading the project…', tone: 'busy' }, services: [], problems: [], logs: { lines: [], dropped: 0 } });
     expect(report).toContain('Name: (unknown)');

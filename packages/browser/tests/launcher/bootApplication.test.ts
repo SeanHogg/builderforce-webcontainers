@@ -12,6 +12,7 @@ import type { LaunchPlan } from '../../src/launcher/page/launchPlan.js';
 
 const INFO: LaunchInfo = {
   projectId: 'p0123456789abcdef01234567',
+  runtimeVersion: '2026.11.47',
   environment: null,
   manifestText: '{}',
   projectDir: '/p',

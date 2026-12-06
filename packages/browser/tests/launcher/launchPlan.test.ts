@@ -14,6 +14,7 @@ const labels = DEFAULT_LAUNCHER_LABELS;
 function info(manifest: unknown, overrides: Partial<LaunchInfo> = {}): LaunchInfo {
   return {
     projectId: 'p0123456789abcdef01234567',
+    runtimeVersion: '2026.11.47',
     environment: null,
     manifestText: manifest === null ? null : typeof manifest === 'string' ? manifest : JSON.stringify(manifest),
     projectDir: '/work/shop',

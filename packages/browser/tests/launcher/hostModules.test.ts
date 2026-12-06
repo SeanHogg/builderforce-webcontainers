@@ -298,7 +298,7 @@ describe('log reporter', () => {
 
 describe('runtimeOptionsFor: egress and CDN pins', () => {
   const base: LaunchInfo = {
-    projectId: 'p', projectDir: '/p', environment: null, manifestText: null, manifestPath: '/p/.builderforce/builderforce.json', manifestSource: 'missing',
+    projectId: 'p', projectDir: '/p', runtimeVersion: '2026.11.47', environment: null, manifestText: null, manifestPath: '/p/.builderforce/builderforce.json', manifestSource: 'missing',
     relayUrl: 'https://127.0.0.1:1/__bfwc/relay.html', previewOriginTemplate: 'https://{key}.localhost:1', hostWorkerUrl: 'https://localhost:1/__bfwc/process-worker.js', dotnet: { bundleUrl: null, reason: 'x' }, aiRelay: false,
   };
   const deps = { previewOriginTemplate: (template: string) => template as never, phpOptions: {} };

@@ -126,6 +126,8 @@ export interface LaunchInfo {
   projectId: string;
   /** The project directory on disk (its real path): the header names the project after it when the manifest has no `name`. */
   projectDir: string;
+  /** The builderforce-webcontainers version serving this launch (its package.json): the header and diagnostics show it. */
+  runtimeVersion: string;
   /** The environment asked for; null lets the page pick (the first `browser` environment, else the first). */
   environment: string | null;
   /** A project-relative HTML file (`/mockup.html`) the application shows at `/` instead of `index.html`; absent for a whole project. */
