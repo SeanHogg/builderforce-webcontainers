@@ -7,7 +7,7 @@
 import type { HostRelay } from '../../app/hostRelay.js';
 import { launcherHostRelay } from './aiRelay.js';
 import { readFilesStream } from './filesClient.js';
-import type { FilesPlan, FilesProgress } from './launchProgress.js';
+import type { FilesPlan, FilesProgress, FilesScan } from './launchProgress.js';
 import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
 /** The token in a launch URL's fragment (`#token=…`), or null. */
@@ -63,7 +63,7 @@ export interface LaunchClient {
    * The project tree, the `first` folders read before the rest; with `only`, nothing but those folders (and their linked packages) and the workspace root's shared files.
    * The answer is a stream (filesStream.ts): `onPlan` hears what is coming, `onProgress` the files as they arrive (at most every 100 ms and every 1%, and once at the end).
    */
-  files(first?: readonly string[], options?: { only?: boolean }, onProgress?: (progress: FilesProgress) => void, onPlan?: (plan: FilesPlan) => void): Promise<ProjectSnapshot>;
+  files(first?: readonly string[], options?: { only?: boolean }, onProgress?: (progress: FilesProgress) => void, onPlan?: (plan: FilesPlan) => void, onScan?: (scan: FilesScan) => void): Promise<ProjectSnapshot>;
   /** Follow the change stream until `signal` aborts; resolves when it ends. */
   followChanges(handlers: ChangeHandlers, signal: AbortSignal): Promise<void>;
   /** The model relay through this launch's `/__bf/ai` (the token stays inside the client). */
@@ -81,12 +81,12 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
   }
   return {
     launch: () => getJson<LaunchInfo>(LAUNCH_PATHS.launch),
-    async files(first = [], options = {}, onProgress, onPlan) {
+    async files(first = [], options = {}, onProgress, onPlan, onScan) {
       const query = new URLSearchParams([...first.map((folder) => [FILES_FIRST_PARAM, folder]), ...(options.only ? [[FILES_ONLY_PARAM, '1']] : [])]).toString();
       const path = query ? `${LAUNCH_PATHS.files}?${query}` : LAUNCH_PATHS.files;
       const response = await fetchImpl(path, { headers });
       if (!response.ok) throw new Error(`${path} answered ${response.status}: ${await response.text()}`);
-      return readFilesStream(response, { onProgress, onPlan });
+      return readFilesStream(response, { onProgress, onPlan, onScan });
     },
     hostRelay: () => launcherHostRelay(token),
     async report(report) {

@@ -7,6 +7,7 @@
 import type { ServiceSnapshot } from '../../../app/types.js';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { buildDiagnosticsReport } from '../diagnosticsReport.js';
+import type { LaunchTimings } from '../launchLog.js';
 import { createPreviewSelection } from '../previewTarget.js';
 import { createCopyButton } from './copyButton.js';
 import { el } from './dom.js';
@@ -18,6 +19,7 @@ import { createServicesPanel, type ServicesPanelActions } from './servicesPanel.
 
 export function createLauncherView(container: HTMLElement, labels: LauncherLabels, actions: ServicesPanelActions) {
   let readRuntime: (() => string[]) | undefined;
+  let readTimings: (() => LaunchTimings) | undefined;
   const header = createHeaderBar(labels);
   // One choice, from the switcher or a card: the selection keeps it, the whole view re-resolves.
   const choose = (serviceId: string) => {
@@ -35,6 +37,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
       ...header.snapshot(),
       ...(summary ? { summary } : {}),
       runtime: readRuntime?.(),
+      ...(readTimings ? { timings: readTimings() } : {}),
       services: services.current(),
       problems: messages,
       logs: logs.allLines(),
@@ -76,7 +79,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
     logs.setServices(list.map((service) => service.id));
   }
 
-  return { header, preview, logs, services, problems, update, setRuntimeDiagnostics(read: () => string[]) { readRuntime = read; } };
+  return { header, preview, logs, services, problems, update, setRuntimeDiagnostics(read: () => string[]) { readRuntime = read; }, setLaunchTimings(read: () => LaunchTimings) { readTimings = read; } };
 }
 
 export type LauncherView = ReturnType<typeof createLauncherView>;

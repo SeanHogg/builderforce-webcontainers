@@ -28,7 +28,13 @@ export function createPreviewPanel(labels: LauncherLabels, actions: PreviewPanel
     select: (serviceId) => actions.select?.(serviceId),
     reload: () => {
       const frame = body.querySelector('iframe');
-      if (frame && shown) frame.setAttribute('src', shown);
+      if (!frame || !shown) return;
+      try {
+        frame.contentWindow!.location.reload();
+      } catch {
+        // The framed page is on another origin (or not loaded): its location is not ours to reload, so load its address again, cache-busted.
+        frame.setAttribute('src', `${shown.split('#')[0]}#bf-reload-${Date.now()}`);
+      }
     },
   });
   const root = el('section', { className: 'bf-panel bf-preview', attrs: { 'aria-label': labels.preview } }, [

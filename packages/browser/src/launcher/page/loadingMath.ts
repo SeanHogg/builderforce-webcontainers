@@ -4,10 +4,36 @@
  * step and the header status line.
  */
 import { formatLabel, type LauncherLabels } from '../labels.js';
-import type { FilesPlan, FilesProgress, LaunchStep, LaunchStepId } from './launchProgress.js';
+import type { FilesPlan, FilesProgress, LaunchStep, LaunchStepId, PlannedFolder } from './launchProgress.js';
 
 /** No estimate before this share of the bytes is read: the rate is too noisy to promise anything. */
 export const MIN_PROGRESS_FOR_ESTIMATE = 5;
+
+/** How a launch ended with no page served: it failed, the services are up and none serves a page, or the launcher server went away. */
+export type LoadingOutcome = 'failed' | 'no-page' | 'lost';
+
+/** A whole number with the reader's thousands separators (the browser's locale). */
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat(undefined).format(value);
+}
+
+/**
+ * Files read per folder, in `folders` order. The stream sends files in plan order, so every folder before the one
+ * `progress.folder` names is complete, that folder holds what is left of `progress.files`, and later ones nothing.
+ * `filesDone` completes every folder. A folder the plan does not name fills in order from `progress.files`.
+ */
+export function folderCountsOf(folders: readonly PlannedFolder[], progress: FilesProgress | undefined, filesDone: boolean): number[] {
+  if (filesDone) return folders.map((folder) => folder.files);
+  if (!progress) return folders.map(() => 0);
+  const current = folders.findIndex((folder) => folder.path === progress.folder);
+  let remaining = Math.max(0, progress.files);
+  return folders.map((folder, index) => {
+    if (current >= 0 && index > current) return 0;
+    const done = current >= 0 && index < current ? folder.files : Math.max(0, Math.min(remaining, folder.files));
+    remaining = Math.max(0, remaining - folder.files);
+    return done;
+  });
+}
 
 /** The share of the snapshot read so far, 0-100 (by bytes; by files when the plan has no bytes). */
 export function filesPercent(plan: FilesPlan | undefined, progress: FilesProgress | undefined): number {

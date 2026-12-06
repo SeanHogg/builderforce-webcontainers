@@ -75,7 +75,8 @@ describe('the snapshot rebuilt from the stream', () => {
   });
 
   it('puts text in files, other bytes in binary, and the end line\'s skipped and capped on the snapshot, in stream order', () => {
-    const snapshot = snapshotFromFilesStream([plan, text, binary, { kind: 'file', path: 'c.txt', content: 'c' }, end].map(encodeFilesLine).join(''));
+    const lines: FilesLine[] = [plan, text, binary, { kind: 'file', path: 'c.txt', content: 'c' }, end];
+    const snapshot = snapshotFromFilesStream(lines.map(encodeFilesLine).join(''));
     expect(snapshot).toEqual({ files: { 'a.txt': text.content, 'c.txt': 'c' }, binary: { 'b.bin': binary.base64 }, skipped: ['big.txt'], capped: 3 });
     expect(Object.keys(snapshot.files)).toEqual(['a.txt', 'c.txt']);
   });

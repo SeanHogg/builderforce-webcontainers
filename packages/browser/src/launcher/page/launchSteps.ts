@@ -5,6 +5,7 @@
  */
 import { readinessOf, roleOf, type ApplicationSpec, type ServiceState } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { FilesPlan, FilesProgress, LaunchStep, PlannedService } from './launchProgress.js';
+import { formatCount as count } from './loadingMath.js';
 
 /** The manifest's services as the launch plans them, in manifest order (the spec is the one derivation of them, databases included). */
 export function plannedServicesOf(spec: ApplicationSpec): PlannedService[] {
@@ -38,9 +39,6 @@ const BUILDING: ReadonlySet<ServiceState> = new Set(['preparing']);
 const UNDER_WAY: ReadonlySet<ServiceState> = new Set(['preparing', 'starting', 'ready', 'running']);
 /** States of a service the runtime has not got to yet. */
 const NOT_REACHED: ReadonlySet<ServiceState> = new Set(['discovered', 'preparing']);
-
-/** A whole number with thousands separators, the same in every locale so the step detail is stable. */
-const count = (value: number): string => value.toLocaleString('en-US');
 
 type StepState = LaunchStep['state'];
 

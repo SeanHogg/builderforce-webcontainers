@@ -82,6 +82,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.header.setStatus(labels.loadingFiles);
   const loading = createLoadingController({ labels, view, title: plan.header.name, planned: plannedServicesOf(plan.spec) });
   hold.loading = loading;
+  view.setLaunchTimings(loading.timings);
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
     skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
@@ -128,7 +129,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
       starting: (index, total) => view.header.setStatus(formatLabel(labels.runningSetup, { step: String(index + 1), total: String(total) })),
     });
     if (!setup.ok) {
-      loading.stop();
+      loading.stop('failed');
       view.header.setError(formatLabel(labels.setupFailed, { command: setup.failure.command, reason: setup.failure.reason }));
       return;
     }
@@ -137,10 +138,10 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.header.setStatus(labels.startingServices);
   try {
     await application.start();
-    loading.stop();
+    loading.stop('no-page');
     view.header.setStatus(labels.running, 'ok');
   } catch (error) {
-    loading.stop();
+    loading.stop('failed');
     view.header.setError(messageOf(error));
   } finally {
     refresh();
@@ -173,7 +174,7 @@ async function main(): Promise<void> {
     showLogs: () => undefined,
   });
   await run(client, info, view, labels, hold).catch((error: unknown) => {
-    hold.loading?.stop();
+    hold.loading?.stop('failed');
     view.header.setError(messageOf(error));
   });
 }

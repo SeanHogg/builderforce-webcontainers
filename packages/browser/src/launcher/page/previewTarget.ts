@@ -62,6 +62,17 @@ function comingBack(service: PreviewableService, held: boolean): boolean {
 }
 
 /**
+ * A website the switcher lists: a frontend, a `role: 'site'` service or the one marked `preview`, that serves a page now or has a
+ * port and is on its way (it shows its state). An API worker, a database, a port-less one-shot, and a service that stopped
+ * or failed for good are not websites.
+ */
+export function isSite(service: PreviewableService): boolean {
+  const onItsWay = service.type !== 'database' && service.port !== undefined && comingBack(service, false);
+  const isWebsite = service.role === 'frontend' || service.role === 'site' || service.preview === true;
+  return (isPreviewable(service) || onItsWay) && isWebsite;
+}
+
+/**
  * The preview for `services`, given the service chosen so far (if any). `held` is true
  * while a restart of the chosen service, asked for on this page, is under way: its
  * `stopped` step then waits instead of ending the choice.

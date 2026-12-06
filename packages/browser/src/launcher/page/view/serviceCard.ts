@@ -8,6 +8,7 @@
 import type { ServiceSnapshot } from '../../../app/types.js';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { el } from './dom.js';
+import { stateText } from './serviceText.js';
 
 export interface ServiceCardOptions {
   labels: LauncherLabels;
@@ -29,7 +30,7 @@ export function createServiceCard(service: ServiceSnapshot, options: ServiceCard
   const headParts = [
     el('strong', { text: service.id }),
     el('span', { className: 'bf-chip', text: service.runtime }),
-    el('span', { className: `bf-state bf-state-${service.state}`, text: service.state }),
+    el('span', { className: `bf-state bf-state-${service.state}`, text: stateText(labels, service.state) }),
   ];
   let head: HTMLElement;
   if (select) {

@@ -22,3 +22,5 @@ const page = await build({
 await writeFile('dist/launcher/page.js', page.outputFiles[0].text);
 await copyFile('src/launcher/page/index.html', 'dist/launcher/index.html');
 await copyFile('src/launcher/page/launcher.css', 'dist/launcher/launcher.css');
+// The Builderforce mark (the header's logo and the favicon): the same image Builderforce.ai's MascotIcon uses.
+await copyFile('src/launcher/page/brand-mark.png', 'dist/launcher/brand-mark.png');

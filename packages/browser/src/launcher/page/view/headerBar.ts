@@ -3,13 +3,19 @@ import { formatLabel, type LauncherLabels } from '../../labels.js';
 import type { LaunchHeader } from '../launchPlan.js';
 import { el, replaceChildren } from './dom.js';
 
+/** The Builderforce mark, served beside the page's other files; decorative (the title is the accessible name). */
+export const BRAND_MARK_SRC = '/launcher/brand-mark.png';
+
 export type LaunchStatusTone = 'busy' | 'ok' | 'error';
 
 export function createHeaderBar(labels: LauncherLabels) {
   const title = el('h1', { className: 'bf-title', text: labels.title });
   const meta = el('div', { className: 'bf-meta' });
   const status = el('p', { className: 'bf-status', attrs: { role: 'status', 'aria-live': 'polite' }, text: labels.loading });
-  const root = el('header', { className: 'bf-header' }, [el('div', { className: 'bf-header-main' }, [title, meta]), status]);
+  const root = el('header', { className: 'bf-header' }, [
+    el('div', { className: 'bf-header-main' }, [el('img', { className: 'bf-brand-mark', attrs: { src: BRAND_MARK_SRC, alt: '', width: '24', height: '24' } }), title, meta]),
+    status,
+  ]);
   let shown: LaunchHeader | null = null;
   let current: { text: string; tone: LaunchStatusTone } = { text: labels.loading, tone: 'busy' };
   const setStatus = (text: string, tone: LaunchStatusTone = 'busy') => {

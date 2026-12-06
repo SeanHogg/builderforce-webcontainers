@@ -5,6 +5,17 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## Unreleased
+
+- **`/__bf/files` streams the project.** The answer is newline-delimited JSON (`application/x-ndjson`) instead of one
+  document: a `plan` line first (total files and bytes, the top-level folders with the services that read them, the
+  directories never read), then one `file` line per file as it is read, then an `end` line with `skipped` and `capped`.
+  The page rebuilds the same `ProjectSnapshot` as it reads, reports progress, and no longer parses one 65 MB document.
+  A stream that stops before `end` is an error. `LaunchClient.files(first, options, onProgress?, onPlan?)`.
+- **`"preview": true`** on a service marks the website the launcher's preview shows first. At most one service may set
+  it, and it must have a port and not be a database. With none set the preview starts on the first frontend that is
+  serving, else the first service serving a page.
+
 ## What's new in 2026.11.42
 
 - **Edits saved while the launcher reads the project are no longer lost.** The launcher page now subscribes to

@@ -64,6 +64,7 @@ h2 { font-size: 1rem; }
   border-bottom: 1px solid var(--bf-border);
 }
 .bf-header-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.bf-brand-mark { width: 24px; height: 24px; flex: none; object-fit: contain; }
 .bf-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .bf-status { margin: 0; color: var(--bf-muted); }
 .bf-status[data-tone='ok'] { color: var(--bf-ok); }

@@ -30,6 +30,7 @@ import { mapLimit } from '../../shared/mapLimit.js';
 import { createSnapshotBuilder, type FilesLine } from '../filesStream.js';
 import { EXCLUDED_DIRECTORIES, PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 import { bareContext, planOf, type PlanContext } from './filesPlan.js';
+import { createScanReporter, planLogLine } from './scanReporter.js';
 import { createProjectIgnore, type ProjectIgnore } from './projectIgnore.js';
 import type { ReadScope } from './readScope.js';
 import { reserveCandidates } from './reserveCandidates.js';
@@ -166,6 +167,10 @@ type Selected = { path: string; absolute: string; file: { real: string; size: nu
  * its real path (`realpath`), so containment compares like with like. Entries the project's
  * `.gitignore` rules ignore (`ignore`: shared with the watcher; a fresh one per call by default)
  * are never listed, read or counted. `plan` says who the plan's folders are read for (default: nobody).
+ *
+ * While the walk and the selection run, `scan` lines (what was found so far) go out at most every 250 ms; once any did, a
+ * closing one equal to the plan's totals comes just before the plan. `timing.onLog` hears one line about the plan's size and
+ * how long the walk and selection took; `timing.now` is the clock (tests).
  */
 export async function* streamProjectTree(
   root: string,
@@ -175,7 +180,15 @@ export async function* streamProjectTree(
   ignore: ProjectIgnore = createProjectIgnore(root),
   scope?: ReadScope,
   plan: PlanContext = bareContext(root),
+  timing: { now?: () => number; onLog?: (line: string) => void } = {},
 ): AsyncGenerator<FilesLine, void, void> {
+  const now = timing.now ?? Date.now;
+  const startedAt = now();
+  const scanner = createScanReporter(now);
+  /** Files found by the walks so far, and the top-level folder being walked (the `scan` lines' numbers). */
+  let discovered = 0;
+  let currentFolder = '';
+  const tick = () => scanner.due({ files: discovered, bytes: reservedTotal, folder: currentFolder });
   const skipped: string[] = [];
   let capped = 0;
   const visited = new Set<string>();
@@ -219,9 +232,10 @@ export async function* streamProjectTree(
    * sorted), then every asset of this walk. Directories of one level are read concurrently; the
    * order is the serial queue's order.
    */
-  async function walk(start: string): Promise<Candidate[]> {
+  async function* walk(start: string): AsyncGenerator<FilesLine, Candidate[], void> {
     const sources: Candidate[] = [];
     const assets: Candidate[] = [];
+    let counted = 0;
     await loadRulesAbove(start);
     let level = [start];
     while (level.length > 0) {
@@ -230,6 +244,7 @@ export async function* streamProjectTree(
         visited.add(directory);
         return true;
       });
+      if (directories.length > 0) currentFolder = directories[0]!.split('/')[0]!;
       const listings = await mapLimit(directories, READ_CONCURRENCY, async (directory) => {
         const absolute = join(root, directory);
         const entries = await readdir(absolute, { withFileTypes: true });
@@ -241,6 +256,10 @@ export async function* streamProjectTree(
       const next: string[] = [];
       for (const { absolute, entries } of listings) classifyEntries(absolute, entries, sources, assets, next);
       level = next;
+      discovered += sources.length + assets.length - counted;
+      counted = sources.length + assets.length;
+      const scan = tick();
+      if (scan) yield scan;
     }
     return [...sources, ...assets];
   }
@@ -252,7 +271,7 @@ export async function* streamProjectTree(
    *  - probe: `containedFile` over the chunk, concurrently;
    *  - decide: in candidate order, skipped / capped / selected, reserving each selected file's count and bytes.
    */
-  async function selectCandidates(candidates: Candidate[]): Promise<void> {
+  async function* selectCandidates(candidates: Candidate[]): AsyncGenerator<FilesLine, void, void> {
     let index = 0;
     while (index < candidates.length) {
       if (reservedCount >= limits.maxFiles) {
@@ -275,6 +294,8 @@ export async function* streamProjectTree(
           reservedTotal += file.size;
         }
       });
+      const scan = tick();
+      if (scan) yield scan;
     }
   }
 
@@ -310,13 +331,13 @@ export async function* streamProjectTree(
     if (!folder || isExcludedPath(folder, excluded) || isManifestStateEntry(folder, true)) continue;
     await loadRulesAbove(folder);
     if (!ignore.ignoresWithin(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
-      await selectCandidates(await walk(folder));
+      yield* selectCandidates(yield* walk(folder));
     } else if (scope && !ignore.ignores(folder, false) && (await lstat(join(root, folder)).then((stat) => stat.isFile(), () => false))) {
       // A declared read may name one file: with a scope nothing else would read it.
-      await selectCandidates([{ path: folder, absolute: join(root, folder) }]);
+      yield* selectCandidates([{ path: folder, absolute: join(root, folder) }]);
     }
   }
-  if (!scope) await selectCandidates(await walk(''));
+  if (!scope) yield* selectCandidates(yield* walk(''));
   else {
     // Only what some view can open (readScope.ts): the `first` folders above, and the workspace root's shared files.
     await loadRulesAbove('');
@@ -324,9 +345,13 @@ export async function* streamProjectTree(
     const assets: Candidate[] = [];
     const entries = (await readdir(root, { withFileTypes: true })).filter((entry) => !entry.isDirectory() && scope.includes(entry.name));
     classifyEntries(root, entries, sources, assets, []);
-    await selectCandidates([...sources, ...assets]);
+    yield* selectCandidates([...sources, ...assets]);
   }
-  yield { kind: 'plan', ...planOf(selection.map(({ path, file }) => ({ path, size: file.size })), plan) };
+  const planned = planOf(selection.map(({ path, file }) => ({ path, size: file.size })), plan);
+  const closing = scanner.last({ files: planned.totalFiles, bytes: planned.totalBytes, folder: currentFolder });
+  if (closing) yield closing;
+  timing.onLog?.(planLogLine(planned, now() - startedAt));
+  yield { kind: 'plan', ...planned };
   yield* readSelection();
   yield { kind: 'end', skipped, capped };
 }

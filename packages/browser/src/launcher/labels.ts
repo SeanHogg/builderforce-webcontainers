@@ -152,9 +152,47 @@ export interface LauncherLabels {
   /** The switcher's group name. */
   websiteSwitcher: string;
   reloadPreview: string;
-  openPreviewInNewTab: string;
   /** The URL bar's name. */
   previewAddress: string;
+  /** The loading panel's heading once the launch ended with no page served / failed. */
+  loadingEndedNoPage: string;
+  loadingFailed: string;
+  /** The folder table's bar column (read by screen readers only). */
+  progressColumn: string;
+  /** A service's state, as shown on its card, in the switcher and in the planned list. */
+  stateDiscovered: string;
+  statePreparing: string;
+  stateStarting: string;
+  stateReady: string;
+  stateRunning: string;
+  stateStopping: string;
+  stateStopped: string;
+  stateFailed: string;
+  /** Launch log lines (the Logs panel, `[launcher]`). `{files}`, `{mb}`, `{folders}`. */
+  launchLogPlan: string;
+  /** `{pct}`, `{done}`, `{total}`, `{mb}`, `{folder}`. */
+  launchLogRead: string;
+  /** `{time}`. */
+  launchLogFilesRead: string;
+  /** `{name}`. */
+  launchLogStepStarted: string;
+  /** `{name}`, `{time}`. */
+  launchLogStepDone: string;
+  /** `{files}`, `{folder}`. */
+  launchLogScan: string;
+  /** `{outcome}`: one of `launchLogPageServed`, `loadingFailed`, `loadingEndedNoPage`. */
+  launchLogEnded: string;
+  launchLogPageServed: string;
+  /** The launcher server cannot be reached (header, loading panel and issues). */
+  connectionLost: string;
+  /** Shown in the loading panel and logged when this tab already started this launch. */
+  pageReloaded: string;
+  /** The services panel's "Hide finished" toggle. `{count}`: finished tasks it hides. */
+  hideFinished: string;
+  /** A service's type. */
+  typeApplication: string;
+  typeDatabase: string;
+  typeTraining: string;
 }
 
 export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
@@ -262,8 +300,32 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   websitesCount: '{count} websites in this project',
   websiteSwitcher: 'Website shown in the preview',
   reloadPreview: 'Reload preview',
-  openPreviewInNewTab: 'Open the preview in a new tab',
   previewAddress: 'Preview address',
+  loadingEndedNoPage: 'The services are up, but none serves a page',
+  loadingFailed: 'The launch stopped before a page was served',
+  progressColumn: 'Progress',
+  stateDiscovered: 'discovered',
+  statePreparing: 'preparing',
+  stateStarting: 'starting',
+  stateReady: 'ready',
+  stateRunning: 'running',
+  stateStopping: 'stopping',
+  stateStopped: 'stopped',
+  stateFailed: 'failed',
+  launchLogPlan: 'plan: {files} files, {mb} MB in {folders} folders',
+  launchLogRead: 'read {pct}% · {done} / {total} files · {mb} MB · now {folder}',
+  launchLogFilesRead: 'files read in {time}',
+  launchLogStepStarted: 'step {name} started',
+  launchLogStepDone: 'step {name} done in {time}',
+  launchLogScan: 'scanning: {files} files found · now {folder}',
+  launchLogEnded: 'launch ended: {outcome}',
+  launchLogPageServed: 'a page is served',
+  connectionLost: 'Lost the connection to the launcher. Is bfwc-launch still running? Reload once it is.',
+  pageReloaded: 'Page reloaded: restarting the launch. Builds and the database are reused.',
+  hideFinished: 'Hide finished ({count})',
+  typeApplication: 'application',
+  typeDatabase: 'database',
+  typeTraining: 'training',
 });
 
 /** The defaults with `overrides` on top; anything that is not a string is ignored. */

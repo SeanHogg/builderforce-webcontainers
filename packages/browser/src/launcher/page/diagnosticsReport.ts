@@ -12,7 +12,9 @@
 import type { PreviewRuntime } from '../../runtimeOptions.js';
 import type { ServiceSnapshot } from '../../app/types.js';
 import { scrubCredentials } from '../../security/securityEvent.js';
+import type { LaunchTimings } from './launchLog.js';
 import type { LaunchHeader, PlanMessage } from './launchPlan.js';
+import { clockOf, megabytesOf } from './loadingMath.js';
 import type { LogLine } from './logBuffer.js';
 
 /** The most issues and log lines a report lists, so it stays small enough to paste. */
@@ -49,6 +51,18 @@ export interface DiagnosticsState {
   services: readonly ServiceSnapshot[];
   problems: readonly PlanMessage[];
   logs: { lines: readonly LogLine[]; dropped: number };
+  /** The launch's step timings and plan totals, once the launch began. */
+  timings?: LaunchTimings;
+}
+
+function timingsSection(timings: LaunchTimings): string[] {
+  const { plan, steps, totalMs } = timings;
+  const lines = [
+    plan ? `Plan: ${plan.files} files, ${megabytesOf(plan.bytes)} MB, ${plan.folders} folders` : 'Plan: (not received)',
+    ...steps.map((step) => `- ${step.id}: start ${clockOf(step.startMs)}, ${step.durationMs === undefined ? 'running' : `took ${clockOf(step.durationMs)}`}`),
+  ];
+  if (totalMs !== undefined) lines.push(`Total: ${clockOf(totalMs)}`);
+  return section('Launch timings', lines, '(none)');
 }
 
 const section = (title: string, lines: readonly string[], empty: string): string[] => [``, `## ${title}`, ...(lines.length > 0 ? lines : [empty])];
@@ -114,6 +128,7 @@ export function buildDiagnosticsReport(state: DiagnosticsState): string {
   if (state.summary) lines.push(`Summary: ${state.summary}`);
   lines.push(...section(`Services (${state.services.length})`, state.services.map(serviceLine), '(none)'));
   lines.push(...problemSection(state.problems));
+  if (state.timings) lines.push(...timingsSection(state.timings));
   lines.push(...logSection(state.logs));
   // Every line, not just the logs: a URL with credentials can be in a service URL, an error or an issue.
   return `${lines.map(scrubCredentials).join('\n')}\n`;

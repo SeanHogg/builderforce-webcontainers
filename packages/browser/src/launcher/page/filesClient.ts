@@ -5,7 +5,7 @@
  */
 import { createFilesLineParser, createSnapshotBuilder, fileLineBytes, folderOfPath, type FilesLine } from '../filesStream.js';
 import type { ProjectSnapshot } from '../protocol.js';
-import type { FilesPlan, FilesProgress } from './launchProgress.js';
+import type { FilesPlan, FilesProgress, FilesScan } from './launchProgress.js';
 
 /** Progress is reported at most this often ... */
 export const PROGRESS_MIN_INTERVAL_MS = 100;
@@ -15,15 +15,17 @@ export const PROGRESS_MIN_FRACTION = 0.01;
 export interface FilesReadHandlers {
   onProgress?: (progress: FilesProgress) => void;
   onPlan?: (plan: FilesPlan) => void;
+  /** What the launcher has found so far while it walks the tree, before the plan (throttled by the server). */
+  onScan?: (scan: FilesScan) => void;
   /** The clock in milliseconds (tests). */
   now?: () => number;
 }
 
 /** Read `response`'s body (the files stream) into the snapshot; progress and plan go to the handlers. */
 export async function readFilesStream(response: Response, handlers: FilesReadHandlers = {}): Promise<ProjectSnapshot> {
-  const { onProgress, onPlan, now = () => Date.now() } = handlers;
+  const { onProgress, onPlan, onScan, now = () => Date.now() } = handlers;
   const parser = createFilesLineParser();
-  const builder = createSnapshotBuilder();
+  const builder = createSnapshotBuilder({ expectPlan: true });
   let planned: FilesPlan | undefined;
   const progress: FilesProgress = { files: 0, bytes: 0, folder: '', path: '' };
   let reportedAt = now();
@@ -31,7 +33,10 @@ export async function readFilesStream(response: Response, handlers: FilesReadHan
 
   const consume = (line: FilesLine): void => {
     builder.add(line);
-    if (line.kind === 'plan') {
+    if (line.kind === 'scan') {
+      const { kind: _kind, ...scan } = line;
+      onScan?.(scan);
+    } else if (line.kind === 'plan') {
       const { kind: _kind, ...plan } = line;
       planned = plan;
       onPlan?.(plan);

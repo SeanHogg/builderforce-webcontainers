@@ -396,7 +396,7 @@ may not, so use Chromium or Firefox.
 **The project tree** skips `node_modules`, `.git`, `dist`, `.next`, `bin`, `obj`, `vendor`,
 `__pycache__`, `.venv`, `.vscode-test`, `.wrangler`, `.turbo` and `.gradle`, and never reads or sends a subdirectory of the project's `.builderforce/` folder (its `builderforce.json` is read; cache, worktrees and notes are tool state), caps at 30,000 files, 8 MB per file and 200 MB in all. Each service's `root` folder is read first, then
 the rest breadth-first, with assets (images, media, fonts, wasm, archives, office documents) after every source so a cap cuts assets first, so a large repository does not cut a service's own files (a file left out
-on its own account is listed; those past the file count or total are reported as one count), never follows a link out of the project, and re-checks a file's real
+on its own account is listed; those past the file count or total are reported as one count), is sent as newline-delimited JSON (`/__bf/files`: a `plan` line with the exact file and byte counts and who reads each folder, then one line per file as it is read, then an `end` line with the skipped and capped counts; `filesStream.ts`), never follows a link out of the project, and re-checks a file's real
 path after reading it (a link swapped in meanwhile is dropped, listed as skipped). Changes
 stream from ONE recursive `fs.watch` of the project; a deleted directory removes everything
 under it in the runtime. The watch covers excluded directories too (their events are
@@ -533,6 +533,11 @@ iframe.src = app.getUrl('web')!;
   Unnamed applications use their service IDs and roots.
 - **Order.** A service starts once everything in its `dependsOn` is ready.
   `stop()` stops dependents first: `SIGTERM`, then `SIGKILL` after `stopTimeoutMs`.
+- **Preview.** In the launcher, the preview shows a default website first: the service with
+  `preview: true` (`"preview": true` in `builderforce.json`), else the first `frontend` that is serving, else the
+  first service serving a page, in manifest order. At most one service may set `preview`, and it must be able to serve a
+  page: not a database, and with a `port` (`validateSpec` reports `preview-multiple` and `preview-not-servable`). Which
+  site the user switches to lasts for that launch only; nothing is remembered, so every launch starts on the default.
 - **Readiness.** `port` (the port opens; the default with a port), `http` (a
   health path answers 2xx/3xx over the runtime's own localhost), `exit-zero` (the
   default without a port: a one-off command finished). `query` is for databases.

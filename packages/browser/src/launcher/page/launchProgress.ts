@@ -20,13 +20,24 @@ export interface PlannedFolder {
 
 /** Sent first, before any file: what the snapshot is going to send. */
 export interface FilesPlan {
-  /** The project directory as the user knows it (the launcher's `projectDir`). */
+  /** The project directory exactly as the user gave it (the launcher's `options.projectDir`), never its resolved real path. */
   root: string;
   totalFiles: number;
   totalBytes: number;
   folders: PlannedFolder[];
   /** Directory names never read (ignore rules and launcher exclusions), for the "Not read" line. Capped at 50. */
   skipped: string[];
+}
+
+/**
+ * Sent (as `scan` lines, throttled) while the launcher walks and probes the tree, before the plan: what it has found so far.
+ * `files` counts files found, `bytes` those already probed; the last scan line before the plan equals the plan's totals.
+ */
+export interface FilesScan {
+  files: number;
+  bytes: number;
+  /** The top-level folder being walked (`PlannedFolder.path`; `''` for the root's own level). */
+  folder: string;
 }
 
 /** Progress after each file that arrives. */

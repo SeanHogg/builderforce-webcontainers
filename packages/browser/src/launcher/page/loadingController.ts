@@ -8,6 +8,7 @@
 import type { ServiceSnapshot } from '../../app/types.js';
 import type { LauncherLabels } from '../labels.js';
 import { launchStepsOf, type StepService } from './launchSteps.js';
+import { createLaunchLog, LAUNCH_LOG_ID, type ScanReport } from './launchLog.js';
 import type { FilesPlan, FilesProgress, PlannedService } from './launchProgress.js';
 import { filesPercent, loadingStatusOf } from './loadingMath.js';
 import { defaultPreviewOf } from './previewTarget.js';
@@ -24,6 +25,8 @@ export interface LoadingControllerOptions {
   now?: () => number;
   /** Schedules a redraw (a frame by default). */
   schedule?: (draw: () => void) => void;
+  /** This tab already started this launch (the page was reloaded): the panel and the log say the launch restarts. */
+  reloaded?: boolean;
 }
 
 const nextFrame = (draw: () => void): void => {
@@ -37,24 +40,42 @@ export function createLoadingController(options: LoadingControllerOptions) {
   const schedule = options.schedule ?? nextFrame;
   const panel = createLoadingPanel(labels);
   const startedAt = now();
+  // The launch's own lines go to the log the Logs panel and "Copy diagnostics" read.
+  const log = createLaunchLog({ labels, now, write: (text) => view.logs.append({ serviceId: LAUNCH_LOG_ID, source: 'runtime', text }) });
+  if (options.reloaded) log.info(labels.pageReloaded);
   let plan: FilesPlan | undefined;
   let progress: FilesProgress | undefined;
   let filesDone = false;
   let snapshots: readonly ServiceSnapshot[] = [];
   let finished = false;
   let queued = false;
+  let stoppedAt: number | undefined;
 
   const stepServices = (): StepService[] =>
     planned.map((entry) => ({ id: entry.id, oneShot: entry.oneShot, state: snapshots.find((snapshot) => snapshot.id === entry.id)?.state ?? 'discovered' }));
 
-  /** Redraw the panel; `withStatus` also writes the header (the clock's tick does not: it would overwrite a message set since). */
-  function draw(withStatus = true): void {
+  /**
+   * Redraw the panel; `withStatus` also writes the header, but only while the files step is the active one: after that
+   * `main.ts` owns the header (it says what it is doing: booting, setup N of M, starting services).
+   */
+  function draw(withStatus = true, outcome?: LoadingOutcome): void {
     queued = false;
     if (finished) return;
     const steps = launchStepsOf({ ...(plan ? { plan } : {}), ...(progress ? { progress } : {}), filesDone, services: stepServices() });
-    panel.update({ title: options.title, elapsedMs: now() - startedAt, steps, ...(plan ? { plan } : {}), ...(progress ? { progress } : {}) });
+    log.steps(steps);
+    panel.update({
+      title: options.title,
+      elapsedMs: (stoppedAt ?? now()) - startedAt,
+      steps,
+      filesDone,
+      ...(options.reloaded ? { notice: labels.pageReloaded } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(plan ? { plan } : {}),
+      ...(progress ? { progress } : {}),
+    });
     const status = loadingStatusOf(labels, steps, plan ? filesPercent(plan, progress) : undefined);
-    if (status && withStatus) view.header.setStatus(status);
+    const filesActive = steps.some((step) => step.id === 'files' && step.state === 'active');
+    if (status && withStatus && filesActive) view.header.setStatus(status);
   }
 
   function request(): void {
@@ -74,31 +95,49 @@ export function createLoadingController(options: LoadingControllerOptions) {
   return {
     onPlan(next: FilesPlan): void {
       plan = next;
+      log.plan(next);
       request();
     },
     onProgress(next: FilesProgress): void {
       progress = next;
+      log.progress(plan, next);
       request();
     },
+    /** The scan of the project (before the plan): a "scanning" log line, at most every 5 s. */
+    scan(report: ScanReport): void {
+      log.scan(report);
+    },
+    /** What "Copy diagnostics" prints under "Launch timings". */
+    timings: () => log.timings(),
     /** The snapshot has arrived: the files step is done, and the unblocked planned services stop waiting for files. */
     filesRead(): void {
       filesDone = true;
+      log.filesRead();
       view.services.setPlanned(planned, false);
       request();
     },
     /** The runtime's services changed: the steps follow them; the panel goes away once a page is served. */
     observe(list: readonly ServiceSnapshot[]): void {
       snapshots = list;
-      if (defaultPreviewOf(list)) {
+      if (!finished && defaultPreviewOf(list)) {
+        draw(false);
+        log.end('page');
         finished = true;
         clearInterval(clock);
         return;
       }
       request();
     },
-    /** The launch ended (a failure, or services up with no page): draw the panel a last time, leave the header alone, stop the clock. */
-    stop(): void {
-      draw(false);
+    /**
+     * The launch ended with no page served (`failed`, or services up and none serving): the panel says so, the clock stops
+     * with its time frozen, and the planned services stop waiting for files. The header is `main.ts`'s. A no-op once a page was served.
+     */
+    stop(outcome: LoadingOutcome): void {
+      if (finished) return;
+      stoppedAt = now();
+      draw(false, outcome);
+      log.end(outcome);
+      view.services.setPlanned(planned, false);
       finished = true;
       clearInterval(clock);
     },

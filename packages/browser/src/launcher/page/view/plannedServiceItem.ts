@@ -6,11 +6,12 @@
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import type { PlannedService } from '../launchProgress.js';
 import { el } from './dom.js';
+import { typeText } from './serviceText.js';
 
 export function createPlannedServiceItem(service: PlannedService, labels: LauncherLabels, filesLoading: boolean): HTMLLIElement {
   const waitingForFiles = filesLoading && service.dependsOn.length === 0;
   const kind = [
-    service.oneShot ? labels.plannedTask : service.type,
+    service.oneShot ? labels.plannedTask : typeText(labels, service.type),
     service.dependsOn.length > 0 ? formatLabel(labels.plannedAfter, { services: service.dependsOn.join(', ') }) : undefined,
     service.port !== undefined ? `:${service.port}` : undefined,
   ].filter((part): part is string => !!part);
