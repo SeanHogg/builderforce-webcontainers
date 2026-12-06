@@ -105,6 +105,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     for (const id of graph.startOrder) {
       // Start order: every dependency is created before its dependents.
       const dependencies = graph.dependenciesOf(id).map((dependency) => services.get(dependency)!);
+      const buildDependencies = graph.buildDependenciesOf(id).map((dependency) => services.get(dependency)!);
       services.set(
         id,
         superviseService({
@@ -115,6 +116,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
           onStateChange: (change) => stateChanges.emit(change),
           onError: (error) => errors.emit(error),
           dependencies: () => dependencies,
+          buildDependencies: () => buildDependencies,
           readinessTimeoutMs: options.readinessTimeoutMs ?? DEFAULTS.readinessTimeoutMs,
           dependencyTimeoutMs: options.dependencyTimeoutMs ?? DEFAULTS.dependencyTimeoutMs,
           stopTimeoutMs: options.stopTimeoutMs ?? DEFAULTS.stopTimeoutMs,

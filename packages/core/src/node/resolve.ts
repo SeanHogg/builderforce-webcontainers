@@ -34,13 +34,35 @@ export function moduleNotFound(request: string, from?: string): Error {
   return error;
 }
 
+/**
+ * Parsed package.json files per file system, each kept with the file version it was parsed at. A bundle resolves tens of
+ * thousands of bare imports and every one reads the importer's scope and the target's manifest: without this each read
+ * decoded and parsed the same file again. A missing manifest (most directories an importer's scope lookup passes have
+ * none) is answered from its version alone, with no read: it has none until it is written.
+ */
+const parsedManifests = new WeakMap<VirtualFileSystem, Map<string, { version: number; pkg: PackageJsonLike | undefined }>>();
+
 function readPackageJson(fs: VirtualFileSystem, dir: string): PackageJsonLike | undefined {
-  const text = fs.readText(join(dir, 'package.json'));
+  const path = join(dir, 'package.json');
+  if (typeof fs.version !== 'function') return parsePackageJson(fs.readText(path)); // a file system that keeps no versions is read every time
+  // Every file the file system holds has a version (bumped on each write): none is a missing manifest, known without a read.
+  const version = fs.version(path);
+  if (version === undefined) return undefined;
+  let cache = parsedManifests.get(fs);
+  const kept = cache?.get(path);
+  if (kept && kept.version === version) return kept.pkg;
+  const pkg = parsePackageJson(fs.readText(path));
+  if (!cache) parsedManifests.set(fs, (cache = new Map()));
+  cache.set(path, { version, pkg });
+  return pkg;
+}
+
+function parsePackageJson(text: string | undefined): PackageJsonLike | undefined {
   if (text === undefined) return undefined;
   try {
     return JSON.parse(text) as PackageJsonLike;
   } catch {
-    return undefined;
+    return undefined; // error-logging: an unparseable manifest is no package scope; the resolution reports the module not found
   }
 }
 

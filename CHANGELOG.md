@@ -5,6 +5,19 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.41
+
+- **A large project no longer stops a service from starting.** Each process used to receive one blob holding the
+  whole page file system (1.5 GB for Builderforce.ai), which the browser refused to read. A process now reads only
+  what its view can see, a file at a time, from a stored content pack (`contentStore`, `storedPack`).
+- **Workers services start sooner.** A Worker bundle is cached by its inputs (`bundleStore`), bundles are built
+  ahead while a service's dependencies (installs, migrations) still run (`preparedBundles`), and bundles run one at
+  a time instead of competing for the bundler. In Builderforce.ai the api is ready at 495s instead of 547s.
+- **Module resolution reads each `package.json` once.** Manifests are cached by file version, including the answer
+  that a `package.json` does not exist.
+- **Known limit:** a large Next.js page can still take longer than a service's readiness window to compile the
+  first time; that is being worked on.
+
 ## What's new in 2026.11.40
 
 (2026.11.39 was tagged but never published: its release failed its own checks.)

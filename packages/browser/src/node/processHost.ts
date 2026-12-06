@@ -66,6 +66,7 @@ import { ProcessIdentities, type ProcessShieldOptions, type SpawnOptions, type S
 import { ProcessPorts } from './processPorts.js';
 import { IngressLimit } from '../security/ingressLimit.js';
 import { ViewSupplies } from './viewSupply.js';
+import { hostPacks } from './blobPack.js';
 import type { Proc } from './procRecord.js';
 import { DevHandoffs } from './devHandoffs.js';
 import { describeWorkerFailure, type WorkerFailureEvent } from '../workerFailure.js';
@@ -150,7 +151,10 @@ export class ProcessHost {
     this.ingress = new IngressLimit({ telemetry, maxBodyBytes: options.security?.maxBodyBytes });
     this.identities = new ProcessIdentities(options.cwd ?? '/', options.security, options.fs);
     const onRefused = (context: SecurityContext | undefined, op: unknown, decision: ShieldDecision) => context && this.identities.refused(context, op, decision);
+    // ONE pack pair for the page: the workspace's snapshots and every view's share one content store (REL-G017).
+    const packs = hostPacks();
     this.fsSync = new FsSync(options.fs, {
+      packs,
       send: (proc, ops) => this.post(proc, { type: 'fs', ops }),
       onRefused,
       scanner: options.security?.scanner,
@@ -158,7 +162,7 @@ export class ProcessHost {
     });
     this.workers = new WorkerSupply((kind) => options.createWorker(kind), this.fsSync.snapshots, options.warmWorker !== false);
     // An application's Workers start on its own preview origin when it has one.
-    this.views = new ViewSupplies(options.fs, (kind, applicationId) => options.createWorker(kind, applicationId), options.warmWorker !== false);
+    this.views = new ViewSupplies(options.fs, (kind, applicationId) => options.createWorker(kind, applicationId), options.warmWorker !== false, packs);
     this.served = new ProcessPorts(this.ports, (proc, message) => this.post(proc, message), (pid) => this.identityOf(pid), this.ingress);
     this.stopPorts = this.ports.watch(({ type, port }) => {
       const url = this.serverUrl(port);

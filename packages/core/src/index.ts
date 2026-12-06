@@ -4,8 +4,9 @@ export type { DirectoryEntry, HeldContent, MountStats, SeedContent, VirtualFileS
 export { applyOps, changeToOp } from './vfs/journal.js';
 export type { VfsOp } from './vfs/journal.js';
 export { VfsSnapshots, mountSnapshot } from './vfs/snapshots.js';
+export { packPaths } from './vfs/packReader.js';
 export type { VfsSnapshot, VfsDelta, SnapshotOptions } from './vfs/snapshots.js';
-export { bufferHolder, bufferAppender, bufferContents, packContentsOffset, heldContentsLength } from './vfs/packContents.js';
+export { bufferHolder, bufferAppender, bufferContents, packContentsOffset, packFileTable, heldContentsLength } from './vfs/packContents.js';
 export type { PackContents, PackHolder, PackAppender, HeldPack, PackContentsOpener } from './vfs/packContents.js';
 export { rootedFileSystem, projectToBase, baseToProject } from './rootedFs.js';
 export { exportZip, importZip, ZipLimitError, DEFAULT_ZIP_IMPORT_LIMITS } from './archive.js';

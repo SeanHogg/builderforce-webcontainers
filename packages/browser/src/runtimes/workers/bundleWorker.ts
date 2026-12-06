@@ -36,7 +36,7 @@ function asFile(fs: VirtualFileSystem, path: string): string | undefined {
   return undefined;
 }
 
-function createWorkerHost(fs: VirtualFileSystem, tsconfig: string | undefined, generated: Readonly<Record<string, string>>): BundleHost {
+function createWorkerHost(fs: VirtualFileSystem, tsconfig: string | undefined, generated: Readonly<Record<string, string>>, onRead?: (path: string) => void): BundleHost {
   const aliases = pathAliases(fs, tsconfig);
   const serviceRoot = tsconfig ? dirname(tsconfig) : undefined;
   const isInside = (root: string, dir: string) => dir === root || dir.startsWith(root === '/' ? '/' : `${root}/`);
@@ -75,6 +75,7 @@ function createWorkerHost(fs: VirtualFileSystem, tsconfig: string | undefined, g
     load(path) {
       const virtual = generated[path] ?? SHIM_SOURCES[path];
       if (virtual !== undefined) return { contents: virtual, loader: 'js' };
+      onRead?.(path);
       const contents = fs.readFile(path);
       if (contents === undefined) throw new Error(`Cannot read ${path}.`);
       const loader = LOADERS[/\.[^./]+$/.exec(path)?.[0] ?? ''];
@@ -95,20 +96,40 @@ export interface BundleWorkerOptions {
   onWarning?(message: string): void;
   /** A project path as the process that runs the bundle sees it (default: unchanged): where a module left out of the bundle is imported from. */
   inProcess?(path: string): string;
+  /** Told of each project file the bundle reads (the tsconfig and every module bundled): what a kept bundle is checked against (preparedBundles.ts). */
+  onRead?(path: string): void;
+  /** Told of each output file written (the bundle and anything beside it): what a stored bundle restores (bundleStore.ts). */
+  onWrite?(path: string): void;
 }
 
-/** Bundle `entrySource`, write every output file under `outDir`; the path of the entry's bundle. */
-export async function bundleWorker(options: BundleWorkerOptions): Promise<string> {
+/**
+ * The Worker bundle each engine is running (or the last it ran): one at a time per engine. esbuild-wasm is one single-threaded
+ * engine, so two bundles at once finish no sooner than one after the other; and one bundle's question about a module
+ * (unparseableModules.ts: a transform that may kill the engine) would kill the other's build mid-way, a crash that bundle
+ * cannot tell from one of its own.
+ */
+const running = new WeakMap<Bundler, Promise<unknown>>();
+
+/** Bundle `entrySource`, write every output file under `outDir`; the path of the entry's bundle. Bundles on one engine run one after another. */
+export function bundleWorker(options: BundleWorkerOptions): Promise<string> {
+  const turn = (running.get(options.bundler) ?? Promise.resolve()).then(() => bundleNow(options));
+  running.set(options.bundler, turn.catch(() => undefined)); // the next bundle waits for this one, not its outcome (which is its caller's)
+  return turn;
+}
+
+async function bundleNow(options: BundleWorkerOptions): Promise<string> {
   const entry = `${SHIM_ROOT}/entry.js`;
-  const host = createWorkerHost(options.fs, options.tsconfig, { [entry]: options.entrySource });
+  if (options.tsconfig) options.onRead?.(options.tsconfig);
+  const host = createWorkerHost(options.fs, options.tsconfig, { [entry]: options.entrySource }, options.onRead);
   const output = await bundleLeavingOutUnparseable({ fs: options.fs, bundler: options.bundler, onWarning: options.onWarning, inProcess: options.inProcess }, host, (guarded) =>
-    options.bundler.bundle({ entryPoints: [entry], host: guarded, define: {}, jsx: { runtime: 'automatic', importSource: 'react' }, minify: false }));
+    options.bundler.bundle({ entryPoints: [entry], host: guarded, define: {}, jsx: { runtime: 'automatic', importSource: 'react' }, minify: false, splitting: false }));
   const js = output.entries[entry]?.js;
   if (!js) throw new Error('The bundler produced no output for the Worker.');
   for (const file of output.files) {
     const target = resolveFrom(options.outDir, file.path);
     options.fs.mkdir(dirname(target));
     options.fs.writeFile(target, file.contents);
+    options.onWrite?.(target);
   }
   return resolveFrom(options.outDir, js);
 }

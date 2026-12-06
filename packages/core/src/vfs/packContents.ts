@@ -85,6 +85,16 @@ export function bufferContents(buffer: ArrayBuffer, base = 0): PackContents {
   };
 }
 
+/**
+ * The file table of a pack's index, as a live view: kind, offset (from the contents), byte length per file, in path
+ * order. A holder that lays the contents out elsewhere (the browser's shared content store) rewrites the offsets here.
+ */
+export function packFileTable(pack: ArrayBuffer): Uint32Array {
+  const head = new Uint32Array(pack, 0, HEADER_WORDS);
+  const files = head[4]!;
+  return new Uint32Array(pack, (HEADER_WORDS + files + head[5]!) * 4, files * 3);
+}
+
 /** Where the contents start in a whole pack (the header's last word): what a holder cuts the index at. */
 export function packContentsOffset(pack: ArrayBuffer): number {
   return new Uint32Array(pack, 0, HEADER_WORDS)[HEADER_WORDS - 1]!;

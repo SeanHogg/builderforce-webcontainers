@@ -39,12 +39,14 @@ import {
 import { isScannableCodePath, type CodeScanner, type CodeScanVerdict } from '@seanhogg/builderforce-webcontainers-core';
 import { isJournalOp, type FsView } from './fsScope.js';
 import { WriteScanGate } from './writeScan.js';
-import { hostPackAppender, hostPackHolder } from './blobPack.js';
+import { hostPacks, type HostPacks } from './blobPack.js';
 import type { FsOp } from './protocol.js';
 
 export interface FsSyncOptions<Peer> {
   /** How the cached pack new processes start from is held. Default: a Blob when the page has Workers (blobPack.ts), else an ArrayBuffer. */
   packHolder?: PackHolder;
+  /** The page's holder and appender pair, shared with its other snapshot owners (`hostPacks`). Default: a pair of its own. Ignored with `packHolder`. */
+  packs?: HostPacks;
   /** Send a batch of the page's changes to a process. */
   send(peer: Peer, ops: FsOp[]): void;
   /** A process's op the page refused. Telemetry: what happens to the op does not depend on it. */
@@ -76,7 +78,7 @@ export class FsSync<Peer> {
   private readonly scanGate?: WriteScanGate;
 
   constructor(private readonly fs: VirtualFileSystem, private readonly options: FsSyncOptions<Peer>) {
-    this.snapshots = new VfsSnapshots(fs, options.packHolder ? { holder: options.packHolder } : { holder: hostPackHolder(), appender: hostPackAppender() });
+    this.snapshots = new VfsSnapshots(fs, options.packHolder ? { holder: options.packHolder } : { ...(options.packs ?? hostPacks()) });
     this.unwatch = fs.watch((change) => this.onChange(change), { promotions: true });
     if (options.scanner) this.scanGate = new WriteScanGate(fs, options.scanner, (context, verdict) => options.onScanned?.(context, verdict));
   }

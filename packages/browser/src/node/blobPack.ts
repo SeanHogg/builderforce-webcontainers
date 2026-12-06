@@ -13,6 +13,8 @@
  * default ArrayBuffer). Worker side: {@link openPackContents}.
  */
 import { bufferAppender, bufferHolder, packContentsOffset, type HeldPack, type PackAppender, type PackContents, type PackHolder } from '@seanhogg/builderforce-webcontainers-core';
+import { BlobContentStore } from './contentStore.js';
+import { storePackAppender, storePackHolder } from './storedPack.js';
 
 /** The one method of `FileReaderSync` used (it is not in the DOM lib; it exists only in Workers). */
 export interface SyncBlobReader {
@@ -134,14 +136,31 @@ export function blobPackAppender(): PackAppender {
   };
 }
 
-/** The appender that pairs with {@link hostPackHolder}'s choice. */
-export function hostPackAppender(env: PackEnvironment = globalThis as PackEnvironment): PackAppender {
-  return canShareContents(env) ? blobPackAppender() : bufferAppender;
+/** How a page's snapshot owners hold and extend their packs: one pair per page, so every owner shares one content store. */
+export interface HostPacks {
+  holder: PackHolder;
+  appender: PackAppender;
 }
 
-/** THE decision for the host: a Blob holder when the page can share one, else the ArrayBuffer holder. */
+/**
+ * THE decision for the host: where the page can share Blobs, packs composed from ONE content store
+ * (storedPack.ts: each file's bytes stored once for every owner that packs them, REL-G017); else the ArrayBuffer pair.
+ * Give the same pair to every snapshot owner of a page (the workspace's and each view's).
+ */
+export function hostPacks(env: PackEnvironment = globalThis as PackEnvironment): HostPacks {
+  if (!canShareContents(env)) return { holder: bufferHolder, appender: bufferAppender };
+  const store = new BlobContentStore();
+  return { holder: storePackHolder(store), appender: storePackAppender(store) };
+}
+
+/** The appender of a {@link hostPacks} pair of its own (an owner that shares no store with another). */
+export function hostPackAppender(env: PackEnvironment = globalThis as PackEnvironment): PackAppender {
+  return hostPacks(env).appender;
+}
+
+/** The holder of a {@link hostPacks} pair of its own (an owner that shares no store with another). */
 export function hostPackHolder(env: PackEnvironment = globalThis as PackEnvironment): PackHolder {
-  return canShareContents(env) ? blobPackHolder() : bufferHolder;
+  return hostPacks(env).holder;
 }
 
 /** Worker side: the contents a snapshot's handle names. Throws when it is not a Blob or this scope cannot read one synchronously. */

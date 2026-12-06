@@ -12,6 +12,10 @@
  * 3. runs that bundle as a Node process (the Node provider's `start`, so the
  *    readiness, port and restart behaviour are a Node service's).
  *
+ * Step 2 is the provider's `prepare`: it runs once the installs are done, while the service still waits for its migration
+ * and sibling Workers, and `start` runs the bundle it built (preparedBundles.ts: the same bundle while nothing it read has
+ * changed, so a restart does not bundle again either).
+ *
  * The command is `wrangler dev` with the flags this runtime knows:
  * `--config <file>`, `--generate-secret NAME` (repeatable: a random value for a
  * secret nothing supplied, for this launch only; never logged or stored) and
@@ -20,13 +24,15 @@
  * (serviceBindings.ts) and `[vars]` / `.dev.vars` are provided; Containers answer 503. A KV, R2 or Durable Object's
  * data is kept under `/.bfwc/workers/<service>/`, outside the service's root.
  */
-import { readinessOf, type Acceptance, type RuntimeProvider, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
+import { readinessOf, type Acceptance, type RuntimeProvider, type ServiceSpec, type ServiceStartContext } from '@seanhogg/builderforce-webcontainers-core/app';
 import { projectToBase, resolveFrom, type Bundler, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { createNodeProvider, type NodeProviderOptions } from '../../app/nodeProvider.js';
 import type { NodeServiceHost } from '../../app/nodeReadiness.js';
 import { createEsbuildWasmBundler } from '../../esbuildWasm.js';
 import { pickTsconfig } from '../../shared/localLinks.js';
 import { bundleWorker } from './bundleWorker.js';
+import { createCacheStorageBundleStore, type BundleStore } from './bundleStore.js';
+import { createPreparedBundles } from './preparedBundles.js';
 import { readWorkerConfig, readWorkerLinks, type WorkerConfig } from './wranglerConfig.js';
 import { resolveServiceBindings, type BindableService } from './serviceBindings.js';
 
@@ -41,6 +47,8 @@ export interface WorkersProviderOptions extends NodeProviderOptions {
    * the bundle) is given below it.
    */
   root?: string;
+  /** Where bundles are kept across launches (bundleStore.ts). Default: the browser's Cache Storage. */
+  bundleStore?: BundleStore;
 }
 
 export interface WorkersInvocation {
@@ -121,22 +129,44 @@ export function acceptsWorkersService(service: ServiceSpec, fs?: VirtualFileSyst
 /** `host` is the runtime (`startPreviewRuntime()`'s): the bundle runs as a process of it. */
 export function createWorkersProvider(host: NodeServiceHost, options: WorkersProviderOptions): RuntimeProvider {
   const { start: startNode } = createNodeProvider(host, options);
-  const loadBundler = options.bundler ?? createEsbuildWasmBundler;
+  const createBundler = options.bundler ?? createEsbuildWasmBundler;
+  /** One bundler for every Worker of the runtime: its bundles run one at a time (bundleWorker.ts). A failed load is tried again. */
+  let bundler: Promise<Bundler> | undefined;
+  const loadBundler = (): Promise<Bundler> =>
+    (bundler ??= createBundler().catch((error: unknown) => {
+      bundler = undefined;
+      throw error;
+    }));
+  const bundles = createPreparedBundles(options.fs, options.bundleStore ?? createCacheStorageBundleStore());
+  const stateDirOf = (service: ServiceSpec) => `/.bfwc/workers/${service.id}`;
+  const inProcess = (path: string) => projectToBase(options.root ?? '/', path);
+
+  /** The service's bundle: the one `prepare` built (or is building) when it is still current, else a new one. */
+  function bundleOf(service: ServiceSpec, context: ServiceStartContext): Promise<string> {
+    const parsed = parseWorkersCommand(service);
+    if (!parsed.ok) return Promise.reject(new Error(parsed.reason));
+    const { invocation } = parsed;
+    const root = service.root ?? '/';
+    const config = withServiceBindings(service, readWorkerConfig(options.fs, root, invocation.config), readWorkerLinks(options.fs, root, invocation.config).services, () => bindableServices(options.fs, context.services ?? []));
+    const stateDir = stateDirOf(service);
+    const entrySource = workerEntrySource(config.main, { bindings: config.bindings, crons: config.crons, root: inProcess(root), stateDir: inProcess(stateDir), generateSecrets: invocation.generateSecrets, runCrons: invocation.runCrons });
+    const tsconfig = config.tsconfig ?? pickTsconfig(root, (path) => options.fs.isFile(path));
+    const outDir = `${stateDir}/dist`;
+    return bundles.get(`${context.projectId ?? ''}/${service.id}`, JSON.stringify([entrySource, tsconfig, outDir]), async (inputs) =>
+      bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig, outDir, inProcess, onRead: (path) => inputs.record(path), onWrite: (path) => inputs.wrote(path), onWarning: (message) => host.warn?.(context.security, message) }));
+  }
+
   return {
     id: 'workers',
     accepts: (service) => acceptsWorkersService(service, options.fs),
+    // The bundle needs the installed packages, not the database or the sibling Workers: it is built as soon as the installs finish.
+    prepare: async (service, context) => {
+      await bundleOf(service, context);
+    },
     async start(service, context) {
-      const parsed = parseWorkersCommand(service);
-      if (!parsed.ok) throw new Error(parsed.reason);
-      const { invocation } = parsed;
-      const root = service.root ?? '/';
-      const config = withServiceBindings(service, readWorkerConfig(options.fs, root, invocation.config), readWorkerLinks(options.fs, root, invocation.config).services, () => bindableServices(options.fs, context.services ?? []));
-      const stateDir = `/.bfwc/workers/${service.id}`;
-      const inProcess = (path: string) => projectToBase(options.root ?? '/', path);
       // The Worker's KV, R2 and Durable Object data: `/.bfwc` is read-only to application processes, this one directory is its own.
-      host.grantServiceState?.(context.security, stateDir);
-      const entrySource = workerEntrySource(config.main, { bindings: config.bindings, crons: config.crons, root: inProcess(root), stateDir: inProcess(stateDir), generateSecrets: invocation.generateSecrets, runCrons: invocation.runCrons });
-      const bundle = await bundleWorker({ fs: options.fs, bundler: await loadBundler(), entrySource, tsconfig: config.tsconfig ?? pickTsconfig(root, (path) => options.fs.isFile(path)), outDir: `${stateDir}/dist`, inProcess, onWarning: (message) => host.warn?.(context.security, message) });
+      host.grantServiceState?.(context.security, stateDirOf(service));
+      const bundle = await bundleOf(service, context);
       return startNode({ ...service, command: 'node', args: [inProcess(bundle)] }, context);
     },
   };

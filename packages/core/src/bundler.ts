@@ -43,6 +43,12 @@ export interface BundleRequest {
   define: Record<string, string>;
   jsx: { runtime: 'automatic' | 'classic'; importSource: string };
   minify: boolean;
+  /**
+   * Split code shared by dynamic imports into chunks of their own (default true: a site loads less up front). A server's
+   * bundle (a Worker) is one file, as its platform builds it: splitting it only adds the linker's chunking work, which is
+   * most of a large bundle's link time in esbuild-wasm.
+   */
+  splitting?: boolean;
   /** The project's tsconfig options, for every module (a module's own {@link BundleLoad.typescript} wins). */
   typescript?: TypeScriptOptions;
 }
@@ -190,7 +196,7 @@ export function createEsbuildBundler(esbuild: EsbuildBuildLike): Bundler {
         write: false,
         metafile: true,
         format: 'esm',
-        splitting: true,
+        splitting: request.splitting ?? true,
         target,
         outdir: OUT_DIR,
         entryNames: 'assets/[name]-[hash]',

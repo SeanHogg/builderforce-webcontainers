@@ -163,3 +163,15 @@ function lazyFile(reader: PackReader, i: number): () => FileContent {
   };
   return Object.assign(read, { drop: settle });
 }
+
+const noContents: PackContents = {
+  byteLength: 0,
+  read() {
+    throw new Error('Only the index was given: there are no contents to read.');
+  },
+};
+
+/** Every path a pack's index names (files in table order, then explicit directories); `index` may be the index alone. */
+export function packPaths(index: ArrayBuffer): string[] {
+  return new PackReader(index, noContents).allPaths();
+}

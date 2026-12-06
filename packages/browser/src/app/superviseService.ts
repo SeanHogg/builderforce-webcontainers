@@ -39,6 +39,8 @@ export interface SuperviseOptions {
   onError(error: ServiceError): void;
   /** The services this one depends on. */
   dependencies(): readonly ReadinessSource[];
+  /** The ones its build waits for (`ServiceGraph.buildDependenciesOf`): once they are ready its provider's `prepare` runs. Default none (no early build). */
+  buildDependencies?(): readonly ReadinessSource[];
   readinessTimeoutMs: number;
   dependencyTimeoutMs: number;
   stopTimeoutMs: number;
@@ -126,8 +128,35 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
     void execute(run);
   }
 
+  /** The provider's start context for one run. */
+  const contextOf = (run: ServiceRun) => ({ env: options.env, signal: run.controller.signal, security: options.security, projectId: options.projectId, ...(options.services ? { services: options.services } : {}) });
+
+  /**
+   * Build while the other dependencies are still on their way: once the build dependencies are ready, the provider's
+   * `prepare` (when it has one). Its failure is noted, not the service's: the start builds again and reports its own.
+   */
+  function prepareEarly(run: ServiceRun): void {
+    const sources = options.buildDependencies?.();
+    if (!sources) return;
+    const resolution = options.registry.resolve(spec);
+    if (!resolution.ok || !resolution.provider.prepare) return;
+    const { provider } = resolution;
+    void untilReady(sources, { signal: run.controller.signal, timeoutMs: options.dependencyTimeoutMs }).then(
+      async () => {
+        if (active !== run) return;
+        try {
+          await provider.prepare!(spec, contextOf(run));
+        } catch (error) {
+          if (!run.controller.signal.aborted) logs.note(spec.id, `Building ahead of the start failed (${messageOf(error)}); it builds again when it starts.`);
+        }
+      },
+      () => undefined, // error-logging: a build dependency that fails fails the service through its own wait (`execute`), which reports it
+    );
+  }
+
   async function execute(run: ServiceRun): Promise<void> {
     lifecycle.transition('preparing');
+    prepareEarly(run);
     try {
       await untilReady(options.dependencies(), { signal: run.controller.signal, timeoutMs: options.dependencyTimeoutMs });
     } catch (error) {
@@ -143,7 +172,7 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
     lifecycle.transition('starting');
     let handle: ServiceHandle;
     try {
-      run.handlePromise = Promise.resolve(resolution.provider.start(spec, { env: options.env, signal: run.controller.signal, security: options.security, projectId: options.projectId, ...(options.services ? { services: options.services } : {}) }));
+      run.handlePromise = Promise.resolve(resolution.provider.start(spec, contextOf(run)));
       handle = await run.handlePromise;
     } catch (error) {
       return end(run, { phase: 'start', message: messageOf(error) });

@@ -4,7 +4,7 @@
  * same spec always yields the same order.
  */
 import { assertValidSpec } from './validateSpec.js';
-import type { ApplicationSpec } from './spec.js';
+import { readinessOf, type ApplicationSpec, type ServiceSpec } from './spec.js';
 
 export interface ServiceGraph {
   /** Every service after all of its dependencies. */
@@ -13,6 +13,17 @@ export interface ServiceGraph {
   readonly stopOrder: readonly string[];
   /** Direct dependencies of a service. */
   dependenciesOf(serviceId: string): readonly string[];
+  /**
+   * What a service's BUILD waits for (`RuntimeProvider.prepare`): every one-off among its dependencies, direct or
+   * transitive, that writes files rather than data — a one-off (`exit-zero` readiness) that depends on no database. An
+   * install is one; a migration (it depends on the database) and a long-running server are not. Spec order.
+   */
+  buildDependenciesOf(serviceId: string): readonly string[];
+}
+
+/** A one-off whose work is files: `exit-zero` readiness and no database among its direct dependencies. */
+function writesFiles(service: ServiceSpec, byId: ReadonlyMap<string, ServiceSpec>): boolean {
+  return readinessOf(service).kind === 'exit-zero' && !(service.dependsOn ?? []).some((id) => byId.get(id)?.type === 'database');
 }
 
 /** Throws `ApplicationSpecError` for an invalid spec (unknown dependencies, cycles, …). */
@@ -31,9 +42,23 @@ export function serviceGraph(spec: ApplicationSpec): ServiceGraph {
     startOrder.push(next.id);
     for (const dependent of directDependents.get(next.id)!) remaining.set(dependent, remaining.get(dependent)! - 1);
   }
+  const byId = new Map(spec.services.map((service) => [service.id, service]));
+  const buildDependenciesOf = (serviceId: string): readonly string[] => {
+    const reached = new Set<string>();
+    const visit = (id: string) => {
+      for (const dependency of dependencies.get(id) ?? []) {
+        if (reached.has(dependency)) continue;
+        reached.add(dependency);
+        visit(dependency);
+      }
+    };
+    visit(serviceId);
+    return spec.services.filter((service) => reached.has(service.id) && writesFiles(service, byId)).map((service) => service.id);
+  };
   return {
     startOrder,
     stopOrder: [...startOrder].reverse(),
     dependenciesOf: (serviceId) => dependencies.get(serviceId) ?? [],
+    buildDependenciesOf,
   };
 }

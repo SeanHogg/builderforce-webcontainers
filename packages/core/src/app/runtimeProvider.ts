@@ -78,6 +78,14 @@ export interface RuntimeProvider {
   accepts(service: ServiceSpec): Acceptance;
   start(service: ServiceSpec, context: ServiceStartContext): ServiceHandle | Promise<ServiceHandle>;
   /**
+   * Build ahead of the start: work that needs only the project's files (a Worker's bundle), begun as soon as the
+   * service's BUILD dependencies are ready (`ServiceGraph.buildDependenciesOf`: the one-offs that write files, such as an
+   * install) while the rest of its dependencies (a migration, a sibling server) are still on their way. The service is
+   * still started only once every dependency is ready; `start` then uses what this built, when it is still current.
+   * Optional. A failure here costs only the head start: `start` does the work itself and reports its own failure.
+   */
+  prepare?(service: ServiceSpec, context: ServiceStartContext): Promise<void>;
+  /**
    * For a database this provider runs: the credentials `client` connects with
    * (generated and held by the provider, on the page side), or undefined when
    * `client` may not connect. `serviceEnv` puts them in the client's URL.
