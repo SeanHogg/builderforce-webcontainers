@@ -15,6 +15,7 @@ import { normalizeRoot } from '../../shared/localLinks.js';
 import { containedFile, isInside } from '../../shared/containedFile.js';
 import { mapLimit } from '../../shared/mapLimit.js';
 import type { FilesScanLine } from '../filesStream.js';
+import { canOwnDist, isDefaultDist, readsPackageDist } from './packageDist.js';
 import type { ProjectIgnore } from './projectIgnore.js';
 import { isAssetPath, isExcludedPath, isManifestStateEntry, isUnlinkedDirectory, READ_CONCURRENCY, toProjectPath } from './projectPaths.js';
 import type { ReadScope } from './readScope.js';
@@ -98,13 +99,13 @@ export async function selectProjectTree(input: SelectionInput, report: (line: Fi
   }
 
   /** Phase 1, one directory: its entries as source candidates (in `sources`), asset candidates (in `assets`) and subdirectories (in `subdirectories`). */
-  function classifyEntries(directory: string, realDirectory: string | undefined, entries: Dirent[], sources: Candidate[], assets: Candidate[], subdirectories: string[]): void {
+  function classifyEntries(directory: string, realDirectory: string | undefined, entries: Dirent[], sources: Candidate[], assets: Candidate[], subdirectories: string[], distOpen = false): void {
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = toProjectPath(relative(root, absolute));
       if (entry.isDirectory()) {
-        if (!excluded.has(entry.name) && !isManifestStateEntry(path, true) && !ignore.ignores(path, true)) subdirectories.push(path);
+        if ((!excluded.has(entry.name) || (distOpen && entry.name === 'dist')) && !isManifestStateEntry(path, true) && !ignore.ignores(path, true)) subdirectories.push(path);
         continue;
       }
       if (!entry.isFile() && !entry.isSymbolicLink()) continue; // sockets, devices, FIFOs
@@ -113,6 +114,13 @@ export async function selectProjectTree(input: SelectionInput, report: (line: Fi
       const real = entry.isFile() && realDirectory !== undefined ? join(realDirectory, entry.name) : undefined;
       (isAssetPath(entry.name) ? assets : sources).push(real === undefined ? { path, absolute } : { path, absolute, real });
     }
+  }
+
+  /** Whether this listed `directory`'s own `dist` is a package's build output that is read (packageDist.ts): its listing holds both, so no probe is made otherwise. */
+  async function opensPackageDist(directory: string, entries: Dirent[]): Promise<boolean> {
+    if (!isDefaultDist(excluded) || !canOwnDist(directory)) return false;
+    const holds = (name: string, directoryEntry: boolean) => entries.some((entry) => entry.name === name && entry.isDirectory() === directoryEntry);
+    return holds('dist', true) && holds('package.json', false) && readsPackageDist(root, directory);
   }
 
   /**
@@ -139,10 +147,10 @@ export async function selectProjectTree(input: SelectionInput, report: (line: Fi
         // This directory's rules come from the listing just read (no extra traversal); its entries are classified after.
         loaded.add(directory);
         await ignore.refresh(directory, entries.some((entry) => entry.name === '.gitignore' && !entry.isDirectory()));
-        return { absolute, entries, real: real !== undefined && isInside(root, real) ? real : undefined };
+        return { absolute, entries, real: real !== undefined && isInside(root, real) ? real : undefined, distOpen: await opensPackageDist(directory, entries) };
       });
       const next: string[] = [];
-      for (const { absolute, real, entries } of listings) classifyEntries(absolute, real, entries, sources, assets, next);
+      for (const { absolute, real, entries, distOpen } of listings) classifyEntries(absolute, real, entries, sources, assets, next, distOpen);
       level = next;
       discovered += sources.length + assets.length - counted;
       counted = sources.length + assets.length;

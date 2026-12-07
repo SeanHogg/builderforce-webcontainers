@@ -5,7 +5,8 @@
  * - Order: the service folders named in `first` load before the rest of the project, so a cap
  *   never cuts a service's own config or sources; each walk is breadth-first, the same order
  *   app detection reads in.
- * - Excluded directories ({@link EXCLUDED_DIRECTORIES}) are never read, wherever they sit; nor is any
+ * - Excluded directories ({@link EXCLUDED_DIRECTORIES}) are never read, wherever they sit, except a package's own
+ *   `dist` when its `package.json` declares an entry there (`packageDist.ts`); nor is any
  *   subdirectory of the project-root manifest folder ({@link isManifestStateEntry}).
  * - Ignored entries ({@link ProjectIgnore}): what the project's `.gitignore` files (and `.git/info/exclude`)
  *   ignore is never read, listed or counted, except env files (`.env`, `.env.*`, `.dev.vars`).
@@ -31,7 +32,8 @@ import { createSnapshotBuilder, type FilesLine } from '../filesStream.js';
 import { PROJECT_LIMITS, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 import { bareContext, planOf, type PlanContext } from './filesPlan.js';
 import { createProjectIgnore, type ProjectIgnore } from './projectIgnore.js';
-import { encodeFile, EXCLUDED, isExcludedPath, READ_CONCURRENCY } from './projectPaths.js';
+import { isExcludedProjectPath } from './packageDist.js';
+import { encodeFile, EXCLUDED, READ_CONCURRENCY } from './projectPaths.js';
 import { selectProjectTree, type ProjectLimits, type TreeSelection } from './projectSelection.js';
 import type { ReadScope } from './readScope.js';
 import { planLogLine } from './scanReporter.js';
@@ -153,7 +155,7 @@ export async function readProjectTree(
  * excluded path, a directory). A path that no longer exists is `deleted`.
  */
 export async function readProjectChange(root: string, path: string, limits: ProjectLimits = PROJECT_LIMITS, excluded: ReadonlySet<string> = EXCLUDED, ignore?: ProjectIgnore): Promise<ProjectChange | null> {
-  if (!path || isExcludedPath(path, excluded, ignore)) return null;
+  if (!path || (await isExcludedProjectPath(root, path, excluded, ignore))) return null;
   const absolute = join(root, ...path.split('/'));
   if (!isInside(root, absolute)) return null;
   const exists = await lstat(absolute).then(() => true, () => false);

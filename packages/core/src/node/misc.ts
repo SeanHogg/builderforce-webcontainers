@@ -1,6 +1,6 @@
 /**
  * The small builtins: os, tty, timers (+promises), string_decoder, perf_hooks,
- * async_hooks, vm, dns, v8, diagnostics_channel and stubs for
+ * vm, dns, v8, diagnostics_channel and stubs for
  * the ones with nothing to offer in a browser (cluster, inspector). Each exists
  * so `require` succeeds and the common calls behave plausibly.
  */
@@ -105,73 +105,6 @@ export function createStringDecoderModule(): Record<string, unknown> {
   }
   // iconv-lite (body-parser) subclasses it the pre-ES2015 way: StringDecoder.call(this, enc).
   return { StringDecoder: callable(StringDecoderBase, init) };
-}
-
-export function createAsyncHooksModule(): Record<string, unknown> {
-  /**
-   * Context does not propagate across awaits here (that needs engine support);
-   * `run` scopes the store for synchronous code and whatever reads it in the
-   * same tick, which is how most request-scoped loggers use it.
-   */
-  class AsyncLocalStorage<T> {
-    private store: T | undefined;
-    getStore(): T | undefined {
-      return this.store;
-    }
-    run<R>(store: T, fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-      const previous = this.store;
-      this.store = store;
-      try {
-        return fn(...args);
-      } finally {
-        this.store = previous;
-      }
-    }
-    enterWith(store: T): void {
-      this.store = store;
-    }
-    exit<R>(fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-      return this.run(undefined as T, fn, ...args);
-    }
-    disable(): void {
-      this.store = undefined;
-    }
-    static bind<F>(fn: F): F {
-      return fn;
-    }
-    static snapshot() {
-      return <R>(fn: (...args: unknown[]) => R, ...args: unknown[]) => fn(...args);
-    }
-  }
-  class AsyncResource {
-    constructor(readonly type: string) {}
-    runInAsyncScope<R>(fn: (...args: unknown[]) => R, thisArg?: unknown, ...args: unknown[]): R {
-      return fn.apply(thisArg, args);
-    }
-    bind<F>(fn: F): F {
-      return fn;
-    }
-    static bind<F>(fn: F): F {
-      return fn;
-    }
-    emitDestroy(): this {
-      return this;
-    }
-    asyncId(): number {
-      return 1;
-    }
-    triggerAsyncId(): number {
-      return 0;
-    }
-  }
-  return {
-    AsyncLocalStorage,
-    AsyncResource,
-    createHook: () => ({ enable() { return this; }, disable() { return this; } }),
-    executionAsyncId: () => 1,
-    triggerAsyncId: () => 0,
-    executionAsyncResource: () => ({}),
-  };
 }
 
 const VM_CODE = '__bfwc_vm_code';

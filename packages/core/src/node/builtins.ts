@@ -27,13 +27,17 @@ import { createNetModule } from './net/index.js';
 import { createChildProcessModule } from './childProcess.js';
 import { createWorkerThreadsModule } from './workerThreads.js';
 import { createReadlineModule } from './readline.js';
-import { createAsyncHooksModule, createDiagnosticsChannelModule, createOsModule, createStringDecoderModule, createStubModules, createTimersModule, createTtyModule, createVmModule } from './misc.js';
+import { createAsyncHooksModule } from './asyncHooks.js';
+import type { AsyncContext } from './asyncContext.js';
+import { createDiagnosticsChannelModule, createOsModule, createStringDecoderModule, createStubModules, createTimersModule, createTtyModule, createVmModule } from './misc.js';
 
 
 export interface BuiltinDeps {
   fs: VirtualFileSystem;
   process: NodeProcess;
   loop: EventLoop;
+  /** This process's async-context frame manager (`async_hooks` reads and writes it). */
+  context: AsyncContext;
   system: System;
   io: ProgramIO;
   console: Console;
@@ -63,7 +67,7 @@ export function createBuiltins(deps: BuiltinDeps) {
   const factories: Record<string, Factory> = {
     assert: () => createAssertModule(false),
     'assert/strict': () => createAssertModule(true),
-    async_hooks: () => createAsyncHooksModule(),
+    async_hooks: () => createAsyncHooksModule(deps.context),
     buffer: () => createBufferModule(),
     child_process: () => createChildProcessModule(spawnDeps),
     worker_threads: () => createWorkerThreadsModule({ ...spawnDeps, thread: deps.thread, ipc: deps.ipc }),

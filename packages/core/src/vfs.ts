@@ -188,7 +188,7 @@ export class VirtualFileSystem {
     }
     // Read before `retire`: a mounted file stops answering once the overlay takes it over.
     const stored = this.files.get(key);
-    const next = this.appended(key, stored, contents);
+    const next = this.#appended(key, stored, contents);
     if (!this.files.has(key)) this.link(key);
     this.base.retire(key, 'replace');
     if (next instanceof GrowingBytes) {
@@ -211,7 +211,7 @@ export class VirtualFileSystem {
    * What the file at `key` (held as `stored`) becomes with `added` on its end. Bytes added to anything but text-only
    * appends grow a buffer (vfs/growingBytes.ts) instead of copying the file; text onto text is as it always was.
    */
-  private appended(key: string, stored: SeedContent | EncodedText | GrowingBytes | undefined, added: FileContent): SeedContent | EncodedText | GrowingBytes {
+  #appended(key: string, stored: SeedContent | EncodedText | GrowingBytes | undefined, added: FileContent): SeedContent | EncodedText | GrowingBytes {
     if (stored instanceof GrowingBytes) {
       stored.append(typeof added === 'string' ? utf8.encode(added) : added);
       return stored;

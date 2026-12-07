@@ -250,7 +250,7 @@ export function createProcess(options: ProcessOptions): NodeProcess {
       return true;
     },
     nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
-      queueMicrotask(() => loop._run(() => fn(...args)));
+      loop.nextTick(fn, ...args);
     },
     hrtime,
     memoryUsage,

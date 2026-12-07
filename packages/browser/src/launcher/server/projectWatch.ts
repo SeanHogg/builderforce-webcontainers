@@ -8,6 +8,7 @@
 import { watch, type FSWatcher } from 'node:fs';
 import type { ProjectChange } from '../protocol.js';
 import { isExcludedPath, readProjectChange, toProjectPath, type ProjectLimits } from './projectFiles.js';
+import { withoutDefaultDist } from './packageDist.js';
 import type { ProjectIgnore } from './projectIgnore.js';
 
 export interface ProjectWatchListener {
@@ -76,7 +77,8 @@ export function createProjectWatch(root: string, options: ProjectWatchOptions = 
         // burst's own `.gitignore` edits are read, so events of one burst are judged by the NEW rules.
         // A rule change reaches events from then on; files the page already holds stay until it
         // relaunches (the change protocol has no "resync" message, and none is invented here).
-        if (!path || isExcludedPath(path, options.excluded)) return;
+        // A default-excluded `dist` passes: whether it is a package's own is decided at flush (packageDist.ts), where a read is allowed.
+        if (!path || isExcludedPath(path, withoutDefaultDist(options.excluded))) return;
         if (options.ignore && (path === '.gitignore' || path.endsWith('/.gitignore'))) {
           const dir = path.slice(0, Math.max(0, path.length - '/.gitignore'.length));
           refreshes.push(options.ignore.refresh(dir).catch((error: unknown) => broadcastError(`Reading ${path} failed: ${errorMessage(error)}`)));

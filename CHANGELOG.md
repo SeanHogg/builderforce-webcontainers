@@ -5,6 +5,16 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.49
+
+- **Large binary writes are much faster.** Appending binary data to the virtual file system no longer costs more as
+  the file grows. Writing 32 MiB in 16 KiB appends, including the SHA and the read-back, took a median of 47.126 s
+  before and 0.197 s now (three samples each, equivalent bytes).
+- **Node's `promisify` returns the first success argument.** Callbacks that pass several success values resolve with
+  the first one, which is what Next's font resolver expects.
+- **The launcher includes the runtime `dist` for package manifests that declare an entry there.** Explicit
+  `ignoredDirs` and `.gitignore` are still honored.
+
 ## What's new in 2026.11.48
 
 - **The loading panel follows the launch.** While files are read it shows the folders as before; once the read is

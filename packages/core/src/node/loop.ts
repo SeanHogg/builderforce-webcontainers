@@ -13,6 +13,7 @@
  */
 
 import { settleExit } from './processExit.js';
+import type { AsyncContext, ContextFrame } from './asyncContext.js';
 
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const realClearTimeout = globalThis.clearTimeout.bind(globalThis);
@@ -35,6 +36,8 @@ export class Timeout {
     readonly _idleTimeout: number,
     private readonly args: unknown[],
     readonly _repeat: boolean,
+    /** The async-context frame current when the timer was set: its callback runs in it. */
+    private readonly frame?: ContextFrame,
   ) {}
 
   ref(): this {
@@ -68,7 +71,7 @@ export class Timeout {
   }
 
   _fire(): void {
-    this.loop._run(() => this._onTimeout(...this.args));
+    this.loop._run(() => this.loop.callIn(this.frame, this._onTimeout, this, this.args));
   }
 }
 
@@ -77,6 +80,8 @@ export interface EventLoopOptions {
   onIdle(): void;
   /** An exception escaped a callback. */
   onError(error: unknown): void;
+  /** The process's async-context manager: callbacks the loop runs re-enter the frame they were scheduled in. */
+  context?: AsyncContext;
 }
 
 export class EventLoop {
@@ -101,6 +106,12 @@ export class EventLoop {
     };
   }
 
+  /** Call `fn` in `frame` (the one captured when it was scheduled); a loop without a context just calls it. */
+  callIn<R>(frame: ContextFrame | undefined, fn: (...args: any[]) => R, thisArg: unknown, args: readonly unknown[]): R {
+    const context = this.options.context;
+    return context ? context.run(frame, fn, thisArg, args) : fn.apply(thisArg, args as unknown[]);
+  }
+
   /** Run `fn` the way a callback from the loop runs: errors become uncaught exceptions. */
   _run(fn: () => void): void {
     if (this.stopped) return;
@@ -118,6 +129,13 @@ export class EventLoop {
   setTimeout = (fn: Callback, ms?: number, ...args: unknown[]): Timeout => this.add(fn, ms, args, false);
   setInterval = (fn: Callback, ms?: number, ...args: unknown[]): Timeout => this.add(fn, ms, args, true);
   setImmediate = (fn: Callback, ...args: unknown[]): Timeout => this.add(fn, 0, args, false);
+  /** `process.nextTick`: after the current code, in the frame it was called from. */
+  nextTick = (fn: Callback, ...args: unknown[]): void => this.defer(fn, args);
+  /** The process's `queueMicrotask`: as `nextTick`, but it refuses a non-function the way Node does. */
+  queueMicrotask = (fn: () => void): void => {
+    if (typeof fn !== 'function') throw Object.assign(new TypeError('The "callback" argument must be of type function.'), { code: 'ERR_INVALID_ARG_TYPE' });
+    this.defer(fn, []);
+  };
   clearTimeout = (timer: unknown): void => this.clear(timer);
   clearInterval = (timer: unknown): void => this.clear(timer);
   clearImmediate = (timer: unknown): void => this.clear(timer);
@@ -178,12 +196,17 @@ export class EventLoop {
 
   private add(fn: Callback, ms: number | undefined, args: unknown[], repeat: boolean): Timeout {
     if (typeof fn !== 'function') throw new TypeError('The "callback" argument must be of type function');
-    const t = new Timeout(this, fn, Number.isFinite(ms) ? Number(ms) : 1, args, repeat);
+    const t = new Timeout(this, fn, Number.isFinite(ms) ? Number(ms) : 1, args, repeat, this.options.context?.current());
     if (this.stopped) return t;
     this.timers.set(t._id, t);
     this.refTimers++;
     this._arm(t);
     return t;
+  }
+
+  private defer(fn: Callback, args: unknown[]): void {
+    const frame = this.options.context?.current();
+    queueMicrotask(() => this._run(() => this.callIn(frame, fn, undefined, args)));
   }
 
   private disarm(t: Timeout): void {

@@ -16,6 +16,16 @@ import type { ProjectIgnore } from './projectIgnore.js';
 export const READ_CONCURRENCY = 32;
 
 export const EXCLUDED: ReadonlySet<string> = new Set(EXCLUDED_DIRECTORIES);
+
+/**
+ * The excluded sets that hold `dist` only as the default (`EXCLUDED` and the sets `resolveExcludedDirectories` builds
+ * without naming it), tracked by identity: any other set holding `dist` names it, so no package's `dist` is read (packageDist.ts).
+ */
+const defaultSets = new WeakSet<ReadonlySet<string>>([EXCLUDED]);
+
+/** Whether `excluded` is one of the default-`dist` sets: never a caller's own set, copies included. */
+export const isDefaultExcludedSet = (excluded: ReadonlySet<string>): boolean => defaultSets.has(excluded);
+
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 /** The most `first` folders one files request may name, and the longest each may be. */
@@ -47,13 +57,17 @@ export async function isUnlinkedDirectory(root: string, absolute: string): Promi
 
 /**
  * The directory names never read or watched: {@link EXCLUDED_DIRECTORIES} plus the integrator's `extra`.
- * Each extra is one path segment (no `/`, `\` or `..`); anything else throws.
+ * Each extra is one path segment (no `/`, `\` or `..`); anything else throws. An `extra` naming `dist` returns an
+ * untracked set (its `dist` is the integrator's own exclusion); otherwise the set is tracked as a default one.
  */
 export function resolveExcludedDirectories(extra: readonly string[] = []): ReadonlySet<string> {
   for (const name of extra) {
     if (name === '' || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error(`ignoredDirs: "${name}" is not a single directory name.`);
   }
-  return extra.length === 0 ? EXCLUDED : new Set([...EXCLUDED_DIRECTORIES, ...extra]);
+  if (extra.length === 0) return EXCLUDED;
+  const resolved = new Set([...EXCLUDED_DIRECTORIES, ...extra]);
+  if (!extra.includes('dist')) defaultSets.add(resolved);
+  return resolved;
 }
 
 /**

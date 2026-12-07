@@ -12,6 +12,7 @@ import { threadErrorEnvelope } from './workerThreads.js';
 import { Buffer } from './buffer.js';
 import { createBuiltins } from './builtins.js';
 import { createModuleSystem, type ModuleSystem } from './loader.js';
+import { AsyncContext } from './asyncContext.js';
 import { EventLoop } from './loop.js';
 import { createConsole, createProcess, ProcessExit, type NodeProcess } from './process.js';
 import { esmReady } from './esm.js';
@@ -143,7 +144,10 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
     }
   };
 
+  // This process's async-context frames, and the `Promise` that carries them (see asyncContext.ts).
+  const context = new AsyncContext();
   const loop = new EventLoop({
+    context,
     onIdle() {
       if (finished) return;
       try {
@@ -170,7 +174,7 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
   });
   if (options.ipc && !options.thread) attachProcessChannel(proc, options.ipc, loop);
   const console = createConsole(proc);
-  const builtins = createBuiltins({ fs: system.fs, process: proc, loop, system: processSystem, io, console, thread: options.thread, ipc: options.ipc });
+  const builtins = createBuiltins({ fs: system.fs, process: proc, loop, context, system: processSystem, io, console, thread: options.thread, ipc: options.ipc });
 
   const globals: Record<string, unknown> = {
     process: proc,
@@ -182,6 +186,8 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
     clearTimeout: loop.clearTimeout,
     clearInterval: loop.clearInterval,
     clearImmediate: loop.clearImmediate,
+    queueMicrotask: loop.queueMicrotask,
+    Promise: context.Promise,
     fetch: builtins.fetch,
     WebSocket: builtins.WebSocket,
   };
@@ -194,7 +200,8 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
   const run = (fn: () => unknown) => {
     if (finished) return;
     try {
-      const result = fn();
+      // Its own frame boundary: a store entered with `enterWith` here ends with this call, not in whatever runs next.
+      const result = context.run(undefined, fn);
       if (result instanceof Promise) result.catch(uncaught).finally(() => loop.scheduleCheck());
     } catch (error) {
       uncaught(error);
