@@ -149,6 +149,24 @@ describe('callbacks the process schedules run in the frame they were scheduled i
     loop.stop();
   });
 
+  it('regression: with the loop\'s queueMicrotask installed as the ambient global (installGlobals), nextTick and queueMicrotask still fire instead of recursing', async () => {
+    const { loop, errors } = rig();
+    const host = globalThis.queueMicrotask;
+    const seen: string[] = [];
+    // What installGlobals does in a dedicated worker; restored in `finally` so no other test sees it.
+    globalThis.queueMicrotask = loop.queueMicrotask;
+    try {
+      loop.nextTick(() => seen.push('tick'));
+      loop.queueMicrotask(() => seen.push('microtask'));
+      await tick();
+    } finally {
+      globalThis.queueMicrotask = host;
+    }
+    expect(seen).toEqual(['tick', 'microtask']);
+    expect(errors).toEqual([]);
+    loop.stop();
+  });
+
   it('queueMicrotask refuses a non-function the way Node does', () => {
     const { loop } = rig();
     expect(() => loop.queueMicrotask(undefined as never)).toThrow(/must be of type function/);
@@ -203,6 +221,28 @@ describe('run, enterWith, exit, disable', () => {
     await tick(40);
     expect(seen).toEqual([undefined]);
     loop.stop();
+  });
+
+  it('regression: a bound callback that enterWith()s a new store sees it, and the entry ends with the call even when the frame is the one already running', () => {
+    const { als, AsyncLocalStorage, context } = rig();
+    const s = als();
+    const bound = AsyncLocalStorage.bind(() => {
+      s.enterWith('Y');
+      return s.getStore();
+    });
+    expect(bound()).toBe('Y');
+    expect(s.getStore()).toBeUndefined();
+    expect(context.current()).toBeUndefined();
+    // Same-frame case: bound while 'X' is live, called while 'X' is live.
+    s.run('X', () => {
+      const same = AsyncLocalStorage.bind(() => {
+        s.enterWith('Y');
+        return s.getStore();
+      });
+      expect(same()).toBe('Y');
+      expect(s.getStore()).toBe('X');
+    });
+    expect(s.getStore()).toBeUndefined();
   });
 
   it('regression: disable() empties the store for callbacks already scheduled; a later run re-enables', async () => {
@@ -328,9 +368,10 @@ describe('the per-process Promise', () => {
     expect(P.resolve(1) instanceof P).toBe(true);
     expect((async () => 1)() instanceof P).toBe(true);
     expect(Promise.resolve(1) instanceof P).toBe(true);
-    class Sub extends (P as unknown as typeof Promise) {}
+    const Base = P as unknown as PromiseConstructor;
+    class Sub<T> extends Base<T> {}
     expect(Promise.resolve(1) instanceof Sub).toBe(false);
-    expect(new Sub(() => undefined) instanceof Sub).toBe(true);
+    expect(new Sub<void>(() => undefined) instanceof Sub).toBe(true);
     expect(await P.all([1, P.resolve(2)])).toEqual([1, 2]);
   });
 

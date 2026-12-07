@@ -28,7 +28,10 @@ export function installGlobalObject(globals: Record<string, unknown>, installOnR
     globals.global = globals.globalThis = globalThis;
     return undefined;
   }
-  const own = Object.assign(Object.create(globalThis), globals) as Record<PropertyKey, unknown>;
+  // Own data properties, defined rather than assigned: an assignment would run a setter inherited from the
+  // real global (Node's `process`) and replace the host's value instead of shadowing it.
+  const own = Object.create(globalThis) as Record<PropertyKey, unknown>;
+  defineOwn(own, globals);
   const view: Record<PropertyKey, unknown> = new Proxy(own, {
     get: (target, key) => (Object.hasOwn(target, key) ? target[key as string] : Reflect.get(globalThis, key)),
     // An assignment lands on this process's view: never on the shared real global, and
@@ -45,11 +48,15 @@ export function installGlobalObject(globals: Record<string, unknown>, installOnR
     get: (target, key) => (key === Symbol.unscopables ? undefined : Reflect.get(target, key)),
   });
   const scopedFunction = createScopedFunction(scope);
-  own.global = own.globalThis = view;
-  own.Function = scopedFunction;
+  defineOwn(own, { global: view, globalThis: view, Function: scopedFunction });
   globals.global = globals.globalThis = view;
   globals.Function = scopedFunction;
   return scope;
+}
+
+/** Give `target` an own, writable data property per entry, never invoking an inherited setter. */
+function defineOwn(target: object, values: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(values)) Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
 /**

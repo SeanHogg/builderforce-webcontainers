@@ -457,6 +457,16 @@ Node programs can dial WebSocket servers running in the runtime (the `ws` client
 Node's global `WebSocket`, `http.request` with `Upgrade`), and ES module imports
 are live bindings, so import cycles behave as in Node. One narrow case differs: an imported binding that a module re-exports with `import { a } from 'm'; export { a }` is not yet readable by a cycle member that runs while this module is still evaluating an *earlier* import of its own (`export … from` re-exports are unaffected).
 
+Opt-in async lowering: set `BFWC_ASYNC_CONTEXT_SWC` in a service's `env` to the name of an installed SWC package
+(`@next/swc-wasm-nodejs`, or the standard `@swc/wasm`, verified with `@swc/wasm@1.16.30`) and every module that mentions
+`async` or `await` is compiled through that package's `transformSync` (only the async and async-iteration transforms, on a
+chrome 130 baseline, helpers inlined); the output is kept only when it really lowered something, so `async` functions,
+async generators and `for await` are selectively lowered and their `await` goes through the process's context `Promise`, so
+`AsyncLocalStorage` survives it. Without the variable no module is scanned. Lowering changes the compiled code, so function
+reflection (`fn.toString()`, `constructor.name`, `AsyncFunction` checks) and source locations in stack traces may differ
+from the original. The package is resolved from the service's cwd, as its own `require` would, never from the host. The `eval("…//# sourceURL=webpack-internal:///…")` module bodies of webpack's `devtool: 'eval'` are lowered inside the
+literal and stay direct evals; any other `eval` is untouched. A package that cannot be loaded fails the module that needed it.
+
 Not supported (see the [ROADMAP](ROADMAP.md)): native addons (unless the
 package has a WebAssembly fallback), and Nuxt, whose every release needs threaded
 WebAssembly and so SharedArrayBuffer. Outside the browser

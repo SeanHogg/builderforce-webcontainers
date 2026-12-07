@@ -13,6 +13,7 @@
  * forwards the far reader's credits) do. Relays that carry an end across a
  * process boundary forward both the bytes and the credits.
  */
+import { hostQueueMicrotask } from '../hostScheduling.js';
 import type { ByteChannel, ConnectionHandler } from './types.js';
 
 /** Most bytes one end holds for a reader that has not attached yet; past it the channel is closed. */
@@ -52,7 +53,7 @@ class ChannelEnd implements ByteChannel {
   send(data: Uint8Array): void {
     if (this.closed) return;
     const copy = new Uint8Array(data); // a copy (a Buffer's slice would be a view)
-    queueMicrotask(() => {
+    hostQueueMicrotask(() => {
       const peer = this.peer;
       if (peer.closed) return;
       peer.receive(copy);
@@ -70,7 +71,7 @@ class ChannelEnd implements ByteChannel {
     if (this.closed) return;
     this.closed = true;
     // Delivered after any data already sent, like a FIN after the last segment.
-    queueMicrotask(() => {
+    hostQueueMicrotask(() => {
       if (this.peer.closed) return; // both hung up at once: neither needs telling
       this.peer.closed = true;
       this.peer.hearClose();
@@ -106,7 +107,7 @@ class ChannelEnd implements ByteChannel {
   private drain(): void {
     if (this.draining) return;
     this.draining = true;
-    queueMicrotask(() => {
+    hostQueueMicrotask(() => {
       while (this.backlog.length && this.data.size) {
         const { bytes, credited } = this.backlog.shift()!;
         this.backlogBytes -= bytes.byteLength;
@@ -140,7 +141,7 @@ class ChannelEnd implements ByteChannel {
       bytes -= paid;
     }
     if (this.closed || bytes <= 0) return;
-    queueMicrotask(() => {
+    hostQueueMicrotask(() => {
       for (const listener of this.peer.credits) listener(bytes);
     });
   }
@@ -153,7 +154,7 @@ class ChannelEnd implements ByteChannel {
 
   onClose(listener: () => void): () => void {
     this.closes.add(listener);
-    if (this.closeDelivered) queueMicrotask(listener);
+    if (this.closeDelivered) hostQueueMicrotask(listener);
     return () => this.closes.delete(listener);
   }
 

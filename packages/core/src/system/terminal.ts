@@ -13,6 +13,7 @@
  */
 import type { StdioChunk } from './types.js';
 import { BrokenPipeError } from './signals.js';
+import { hostQueueMicrotask } from '../hostScheduling.js';
 
 
 export class InputQueue<T extends StdioChunk = string> {
@@ -49,7 +50,7 @@ export class InputQueue<T extends StdioChunk = string> {
   private drain(): void {
     if (this.draining || !this.listeners.size || !this.buffered.length) return;
     this.draining = true;
-    queueMicrotask(() => {
+    hostQueueMicrotask(() => {
       this.draining = false;
       while (this.buffered.length && this.listeners.size) {
         const chunk = this.buffered.shift()!;

@@ -16,6 +16,7 @@
  * called `end()` is not delivered.
  */
 import { Buffer } from '../buffer.js';
+import { hostQueueMicrotask } from '../../hostScheduling.js';
 import { Duplex } from '../stream/index.js';
 import type { EventLoop, Timeout } from '../loop.js';
 import type { ByteChannel, System } from '../../system/types.js';
@@ -104,7 +105,7 @@ export class NetSocket extends Duplex {
     this.connecting = true;
     this.hold();
     const host = target.host.replace(/^\[|\]$/g, '');
-    const refuse = (error: Error) => queueMicrotask(() => this.deps.loop._run(() => this.fail(error)));
+    const refuse = (error: Error) => hostQueueMicrotask(() => this.deps.loop._run(() => this.fail(error)));
     if (target.path !== undefined) {
       refuse(connectError('ENOENT', target.path, undefined, 'Unix sockets are not available in the browser runtime'));
       return this;

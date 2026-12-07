@@ -7,6 +7,7 @@ import type { EventEmitterBase } from './events.js';
 import type { EventLoop } from './loop.js';
 import type { NodeProcess } from './process.js';
 import type { IpcEndpoint } from '../system/ipc.js';
+import { hostQueueMicrotask } from '../hostScheduling.js';
 
 export interface ChannelKeepAlive {
   /** Re-check whether the channel should hold the process open. */
@@ -41,7 +42,7 @@ export function keepAliveWhileListened(emitter: EventEmitterBase, events: readon
   };
   // `newListener` fires before the listener is added: look once it is in place.
   const changed = (event: string | symbol) => {
-    if (typeof event === 'string' && events.includes(event)) queueMicrotask(update);
+    if (typeof event === 'string' && events.includes(event)) hostQueueMicrotask(update);
   };
   emitter.on('newListener', changed);
   emitter.on('removeListener', changed);
@@ -80,10 +81,10 @@ export function attachProcessChannel(proc: NodeProcess, ipc: IpcEndpoint, loop: 
         ipc.send(message);
       } catch (error) {
         if (!callback) throw error;
-        queueMicrotask(() => loop._run(() => callback(error as Error)));
+        loop.queueMicrotask(() => callback(error as Error));
         return false;
       }
-      if (callback) queueMicrotask(() => loop._run(() => callback(null)));
+      if (callback) loop.queueMicrotask(() => callback(null));
       return true;
     },
     disconnect: () => ipc.disconnect(),

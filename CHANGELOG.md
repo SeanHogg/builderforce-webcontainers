@@ -5,6 +5,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.50
+
+- **Services that opt in get per-request async context.** A service can ask for per-request context, and a guest SWC
+  compiler provides it, so values belonging to overlapping requests stay separate after an `await` or a timer. This
+  is demonstrated with overlapping requests that each read back their own value after both kinds of boundary.
+
 ## What's new in 2026.11.49
 
 - **Large binary writes are much faster.** Appending binary data to the virtual file system no longer costs more as

@@ -1,6 +1,6 @@
 {
   "name": "@seanhogg/builderforce-webcontainers-core",
-  "version": "2026.11.49",
+  "version": "2026.11.50",
   "description": "BuilderForce WebContainers — core. A runtime-agnostic in-browser dev server: virtual file system, module resolution, import rewriting to a package CDN, CSS/JSON/asset modules and project detection. No COOP/COEP required.",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -70,6 +70,7 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
+    "acorn": "8.18.0",
     "es-module-lexer": "^1.5.4",
     "fflate": "^0.8.2",
     "sucrase": "^3.35.1",

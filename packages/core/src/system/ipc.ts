@@ -1,3 +1,5 @@
+import { hostQueueMicrotask } from '../hostScheduling.js';
+
 /**
  * A message channel between a process and the parent that started it — what
  * `child_process.fork()` opens (`child.send` ↔ `process.send`) and what a
@@ -35,7 +37,7 @@ export function createIpcEndpoint(post: (message: unknown) => void, onClose: () 
     connected = false;
     backlog = [];
     if (notifyFarEnd) onClose();
-    queueMicrotask(() => disconnectListeners.forEach((listener) => listener()));
+    hostQueueMicrotask(() => disconnectListeners.forEach((listener) => listener()));
   };
 
   const endpoint: IpcEndpoint = {
@@ -48,7 +50,7 @@ export function createIpcEndpoint(post: (message: unknown) => void, onClose: () 
       if (backlog.length) {
         const waiting = backlog;
         backlog = [];
-        queueMicrotask(() => waiting.forEach((message) => listener(message)));
+        hostQueueMicrotask(() => waiting.forEach((message) => listener(message)));
       }
       return () => listeners.delete(listener);
     },
@@ -67,7 +69,7 @@ export function createIpcEndpoint(post: (message: unknown) => void, onClose: () 
     receive(message: unknown) {
       if (!connected) return;
       if (!listeners.size) backlog.push(message);
-      else queueMicrotask(() => listeners.forEach((listener) => listener(message)));
+      else hostQueueMicrotask(() => listeners.forEach((listener) => listener(message)));
     },
     closed: () => close(false),
   };

@@ -14,8 +14,11 @@
  */
 import type { AsyncContext } from './asyncContext.js';
 
+// The host's native `Promise`, captured once at load (as the timers capture theirs): a worker that
+// re-initialises its globals must not make a later runtime subclass another runtime's `Promise`.
+const Native = Promise;
+
 export function createContextPromise(context: AsyncContext): PromiseConstructor {
-  const Native = Promise;
   const ordinaryHasInstance = (target: object, value: unknown): boolean => Function.prototype[Symbol.hasInstance].call(target, value);
   const bindReaction = <F>(reaction: F): F => (typeof reaction === 'function' ? context.bind(reaction as never) : reaction);
 

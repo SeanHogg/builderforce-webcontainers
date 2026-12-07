@@ -6,6 +6,7 @@
  * uses it to carry a preview's `new WebSocket('ws://localhost:3000')`.
  */
 import type { ByteChannel, HttpRequestData } from './types.js';
+import { hostQueueMicrotask } from '../hostScheduling.js';
 import { concatBytes, indexOfHeadEnd, parseHead } from './httpHead.js';
 import { FrameDecoder, Opcode, decodeClosePayload, encodeClosePayload, encodeFrame, webSocketAccept, webSocketKey } from './webSocketFrames.js';
 
@@ -113,7 +114,7 @@ export function connectWebSocket(upgrade: (request: HttpRequestData) => ByteChan
     }
   };
 
-  if (!channel) queueMicrotask(fail);
+  if (!channel) hostQueueMicrotask(fail);
   else {
     channel.onData(onBytes);
     channel.onClose(fail);

@@ -12,6 +12,7 @@
  * thrown from any callback are routed to the process as uncaught exceptions.
  */
 
+import { hostQueueMicrotask } from '../hostScheduling.js';
 import { settleExit } from './processExit.js';
 import type { AsyncContext, ContextFrame } from './asyncContext.js';
 
@@ -206,7 +207,7 @@ export class EventLoop {
 
   private defer(fn: Callback, args: unknown[]): void {
     const frame = this.options.context?.current();
-    queueMicrotask(() => this._run(() => this.callIn(frame, fn, undefined, args)));
+    hostQueueMicrotask(() => this._run(() => this.callIn(frame, fn, undefined, args)));
   }
 
   private disarm(t: Timeout): void {

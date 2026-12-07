@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { runNode } from './helpers.js';
 
-const lines = (output: string) => output.trim().split('\n');
+const lines = (output: string): [string, ...string[]] => output.trim().split('\n') as [string, ...string[]];
 
 describe('async context in a node process', () => {
   it('regression: timers, nextTick, queueMicrotask and promise reactions scheduled in als.run() see the store after run() returned', async () => {

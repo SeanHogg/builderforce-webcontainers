@@ -9,6 +9,7 @@
  * `Buffer`, timers, `console`…) as parameters, so several runtimes can share
  * one JS realm (tests, the in-process kernel) without touching `globalThis`.
  */
+import { createAsyncLowering } from './asyncLowering.js';
 import { nativeAddonErrorFor } from '../installer/nativeAddons.js';
 import type { VirtualFileSystem } from '../vfs.js';
 import { dirname, extname, join } from '../paths.js';
@@ -63,6 +64,13 @@ export function createModuleSystem(options: LoaderOptions) {
   const globalNames = Object.keys(options.globals);
   const globalValues = globalNames.map((n) => options.globals[n]);
   let main: NodeModule | undefined;
+  // Opt-in (BFWC_ASYNC_CONTEXT_SWC): the guest SWC package named by the process's env is resolved from its cwd, as its own `require` would.
+  const proc = () => options.globals.process as { env?: Record<string, string | undefined>; cwd?(): string } | undefined;
+  const asyncLowering = createAsyncLowering({
+    env: () => proc()?.env,
+    cwd: () => proc()?.cwd?.() ?? '/',
+    load: (name, cwd) => Module.createRequire(join(cwd, '__bfwc_async_lowering.js'))(name),
+  });
 
   function isEsmFile(filename: string, source: string): boolean {
     const ext = extname(filename);
@@ -99,7 +107,7 @@ export function createModuleSystem(options: LoaderOptions) {
     static _extensions: Record<string, (module: Module, filename: string) => void> = {
       '.js'(module, filename) {
         const source = fs.readText(filename) ?? '';
-        if (isEsmFile(filename, source)) module._compile(esmToCjs(stripShebang(source)), filename, true);
+        if (isEsmFile(filename, source)) module._compile(esmToCjs(asyncLowering.lower(stripShebang(source), filename, true)), filename, true);
         else module._compile(source, filename);
       },
       // The key order is the resolver's probe order (it reads these keys live, so a hook that
@@ -116,7 +124,7 @@ export function createModuleSystem(options: LoaderOptions) {
         module._compile(fs.readText(filename) ?? '', filename);
       },
       '.mjs'(module, filename) {
-        module._compile(esmToCjs(stripShebang(fs.readText(filename) ?? '')), filename, true);
+        module._compile(esmToCjs(asyncLowering.lower(stripShebang(fs.readText(filename) ?? ''), filename, true)), filename, true);
       },
       '.node'(_module, filename) {
         throw nativeAddonErrorFor(filename);
@@ -180,13 +188,15 @@ export function createModuleSystem(options: LoaderOptions) {
       const dir = dirname(filename);
       const cjsNames = ['exports', 'require', 'module', '__filename', '__dirname'];
       const cjsValues: unknown[] = [this.exports, require, this, filename, dir];
-      let source = content;
+      // Before the dynamic-import rewrite and before any wrapper, so the compiler sees the author's own syntax (an ES module was lowered by its handler).
+      const original = esm ? content : asyncLowering.lower(stripShebang(content), filename, false);
+      let source = original;
       let helperNames: string[] = [];
       let helperValues: unknown[] = [];
       if (esm) {
         helperNames = ['__bfwc_exports', '__bfwc_import', '__bfwc_dynamic', '__bfwc_meta', '__bfwc_esm', '__bfwc_star', '__bfwc_get', '__bfwc_pending', '__bfwc_ready', '__bfwc_snap'];
         helperValues = [this.exports, ...esmHelpers(this, filename)];
-      } else if ((source = rewriteDynamicImports(content)) !== content) {
+      } else if ((source = rewriteDynamicImports(original)) !== original) {
         helperNames = ['__bfwc_dynamic'];
         helperValues = [esmHelpers(this, filename)[1]];
       }

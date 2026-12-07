@@ -16,6 +16,7 @@ import type { ChildHandle, StdioChunk, System, ThreadInfo } from '../system/type
 import { Buffer } from './buffer.js';
 import type { IpcEndpoint } from '../system/ipc.js';
 import { join } from '../paths.js';
+import { hostQueueMicrotask } from '../hostScheduling.js';
 import { keepAliveWhileListened, type ChannelKeepAlive } from './ipc.js';
 
 type Envelope = { kind: 'message'; value: unknown } | { kind: 'error'; error: { name: string; message: string; stack?: string } };
@@ -151,7 +152,7 @@ export function createWorkerThreadsModule(deps: WorkerThreadsDeps): Record<strin
         });
       } catch (error) {
         this.releaseLoop();
-        queueMicrotask(() => loop._run(() => this.emit('error', error)));
+        hostQueueMicrotask(() => loop._run(() => this.emit('error', error)));
         return;
       }
       const handle = this.handle;
@@ -161,7 +162,7 @@ export function createWorkerThreadsModule(deps: WorkerThreadsDeps): Record<strin
         const envelope = message as Envelope;
         loop._run(() => (envelope.kind === 'error' ? this.emit('error', errorFrom(envelope)) : this.emit('message', envelope.value)));
       });
-      queueMicrotask(() => loop._run(() => this.emit('online')));
+      hostQueueMicrotask(() => loop._run(() => this.emit('online')));
       void handle.exit.then((code) => {
         this.stdout.push(null);
         this.stderr.push(null);

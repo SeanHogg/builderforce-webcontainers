@@ -7,6 +7,7 @@
  */
 import type { ChildHandle, Program, ProgramIO, ProcessOptions, StdioChunk, System } from './types.js';
 import { InputQueue, LineDiscipline, textChunks, toTerminal } from './terminal.js';
+import { hostQueueMicrotask } from '../hostScheduling.js';
 import type { IpcEndpoint } from './ipc.js';
 
 let nextPid = 1000;
@@ -97,7 +98,7 @@ export function runProgram(options: RunProgramOptions): ChildHandle {
 
   const exit = new Promise<number>((resolve) => {
     forceExit = (code) => settle(resolve, code);
-    queueMicrotask(async () => {
+    hostQueueMicrotask(async () => {
       let code: number;
       try {
         code = await options.program({

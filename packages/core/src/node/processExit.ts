@@ -23,9 +23,13 @@ export function settleExit(result: unknown): void {
   });
 }
 
-/** `queueMicrotask` for a builtin's callback into user code (a stream tick, an fs callback). */
+/**
+ * `queueMicrotask` for a builtin's callback into user code (a stream tick, an fs callback). This is
+ * deliberately the realm's CURRENT `queueMicrotask`, not the host's: in a guest it is the loop's, so
+ * the callback runs in the async-context frame it was queued from. Host plumbing uses `hostQueueMicrotask`.
+ */
 export function queueCallback(fn: () => void): void {
-  queueMicrotask(() => {
+  globalThis.queueMicrotask(() => {
     try {
       settleExit(fn());
     } catch (error) {

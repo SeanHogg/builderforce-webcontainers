@@ -12,6 +12,7 @@ import { channelWhenDialled } from '../../system/byteChannel.js';
 import { connectWebSocket, type WebSocketConnection } from '../../system/webSocketClient.js';
 import type { ClientDeps } from './client.js';
 import { isLocalHost } from './localHost.js';
+import { hostQueueMicrotask } from '../../hostScheduling.js';
 
 const CONNECTING = 0;
 const OPEN = 1;
@@ -67,7 +68,7 @@ export function createWebSocketClass(deps: ClientDeps): typeof WebSocket {
       this.release = deps.loop.hold();
       const host = target.hostname.replace(/^\[|\]$/g, '');
       if (!isLocalHost(host)) {
-        queueMicrotask(() => deps.loop._run(() => this.finish({ code: 1006, reason: '', wasClean: false })));
+        hostQueueMicrotask(() => deps.loop._run(() => this.finish({ code: 1006, reason: '', wasClean: false })));
         return;
       }
       const port = Number(target.port || (target.protocol === 'wss:' || target.protocol === 'https:' ? 443 : 80));
