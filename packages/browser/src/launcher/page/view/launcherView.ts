@@ -14,6 +14,7 @@ import { createCopyButton } from './copyButton.js';
 import { el } from './dom.js';
 import { createHeaderBar } from './headerBar.js';
 import { createLogPanel } from './logPanel.js';
+import { createPanelTabs } from './panelTabs.js';
 import { createPreviewPanel } from './previewPanel.js';
 import { createProblemsPanel } from './problemsPanel.js';
 import { createServicesPanel, type ServicesPanelActions } from './servicesPanel.js';
@@ -67,10 +68,12 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
     select: choose,
   });
   const problems = createProblemsPanel(labels);
+  // The application's preview and logs are the first panel; a host plugin adds its own beside it (`../../plugin.ts`).
+  const panels = createPanelTabs({ title: labels.appPanel, element: el('div', { className: 'bf-panel-app' }, [preview.root, logs.root]) });
   container.replaceChildren(
     header.root,
     el('main', { className: 'bf-layout' }, [
-      el('div', { className: 'bf-column bf-column-main' }, [preview.root, logs.root]),
+      el('div', { className: 'bf-column bf-column-main' }, [panels.root]),
       el('div', { className: 'bf-column bf-column-side' }, [services.root, problems.root]),
     ]),
   );
@@ -109,7 +112,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
     logs.setServices(list.map((service) => service.id));
   }
 
-  return { header, preview, logs, services, problems, update, setRuntimeDiagnostics(read: () => string[]) { readRuntime = read; }, setLaunchTimings(read: () => LaunchTimings) { readTimings = read; },
+  return { header, preview, logs, services, problems, panels, update, setRuntimeDiagnostics(read: () => string[]) { readRuntime = read; }, setLaunchTimings(read: () => LaunchTimings) { readTimings = read; },
     /** `listener` is called once, the first time the preview frames a service (the default site, or one the user picked). */
     onFramed(listener: () => void) {
       onFramed = listener;

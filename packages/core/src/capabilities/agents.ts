@@ -8,12 +8,17 @@ import { isRecord } from '../manifest/overrides.js';
 import type { AgentsPolicy } from '../manifest/types.js';
 import { CHILD_RUNTIMES_CAPABILITY } from './childRuntimes.js';
 import { createCapabilityRegistry, type CapabilityConfigIssue, type CapabilityDefinition } from './registry.js';
+import { INTELLIGENCE_CAPABILITY } from './intelligence.js';
 import { STATE_CAPABILITY } from './state.js';
+import { WORKFORCE_CAPABILITY } from './workforce.js';
 
 export const AGENTS_CAPABILITY_ID = 'agents';
 
 /** A tool catalog key: dotted lowercase segments, no wildcards (`env.fs.read`). */
 export const TOOL_KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+
+/** A workforce event name (`opportunity.detected`): the tool key's shape, dotted lowercase segments, no wildcards. */
+export const EVENT_NAME_PATTERN = TOOL_KEY_PATTERN;
 
 /** A role or workload: a lowercase vocabulary key the host's model router resolves. */
 export const AGENT_ROLE_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -90,4 +95,4 @@ export const AGENTS_CAPABILITY: CapabilityDefinition = {
 };
 
 /** The capabilities core ships: `agents`, `child-runtimes` and `state`. */
-export const BUILTIN_CAPABILITIES = createCapabilityRegistry([AGENTS_CAPABILITY, CHILD_RUNTIMES_CAPABILITY, STATE_CAPABILITY]);
+export const BUILTIN_CAPABILITIES = createCapabilityRegistry([AGENTS_CAPABILITY, CHILD_RUNTIMES_CAPABILITY, STATE_CAPABILITY, WORKFORCE_CAPABILITY, INTELLIGENCE_CAPABILITY]);

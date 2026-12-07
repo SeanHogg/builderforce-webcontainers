@@ -5,7 +5,7 @@
  * declaration above one is refused, never clamped.
  */
 import { SERVICE_ID } from '../app/validateSpec.js';
-import { AGENT_ROLE_PATTERN, AGENTS_CAPABILITY, AGENTS_CAPABILITY_ID, budgetIssues, toolListIssues } from '../capabilities/agents.js';
+import { AGENT_ROLE_PATTERN, AGENTS_CAPABILITY, AGENTS_CAPABILITY_ID, budgetIssues, EVENT_NAME_PATTERN, toolListIssues } from '../capabilities/agents.js';
 import { ENV_TOOL_KEYS, ENV_TOOL_PREFIX, isEnvToolKey } from '../agents/contract.js';
 import { orderCapabilities, type CapabilityConfigIssue, type CapabilityRegistry } from '../capabilities/registry.js';
 import { resourceCapability } from './capabilities.js';
@@ -21,13 +21,24 @@ const MODEL_KEYS = ['model', 'models', 'modelId', 'provider'];
 const ROLE_KEYS = ['role', 'workload'] as const;
 /** Characters of a model id (`anthropic/claude`, `gpt-4o:latest`, `claude-3.5`), never of a role. */
 const MODEL_ID_CHARS = /[/:.]/;
-/** Each trigger shape by its one identifying key, with every key it allows. */
+/**
+ * Each trigger shape by its one identifying key, with every key it allows. `service` is checked before `event`:
+ * `{ service, event }` is a service's event, and a bare `{ event }` is a workforce event on the environment's bus.
+ */
 const TRIGGER_KEYS: Readonly<Record<string, readonly string[]>> = {
   manual: ['manual'],
   cron: ['cron', 'timezone'],
   service: ['service', 'event'],
+  event: ['event'],
 };
-const TRIGGER_DETAIL = 'A trigger is { "manual": true }, { "cron", "timezone"? } or { "service", "event" }.';
+const TRIGGER_DETAIL = 'A trigger is { "manual": true }, { "cron", "timezone"? }, { "service", "event" } or { "event" }.';
+
+/** The trigger's kind: the one identifying key it has (`service` wins over the `event` it carries), else undefined. */
+function triggerKind(trigger: Record<string, unknown>): string | undefined {
+  const kinds = Object.keys(TRIGGER_KEYS).filter((kind) => trigger[kind] !== undefined);
+  const named = kinds.includes('service') ? kinds.filter((kind) => kind !== 'event') : kinds;
+  return named.length === 1 ? named[0] : undefined;
+}
 
 /** Each config issue as an `invalid-value` under `prefix`. */
 function pushConfigIssues(found: readonly CapabilityConfigIssue[], prefix: string, issues: Issues): void {
@@ -125,8 +136,7 @@ function validateTriggers(triggers: unknown, path: string, services: Record<stri
   }
   triggers.forEach((trigger: unknown, index) => {
     const at = `${path}.${index}`;
-    const kinds = isRecord(trigger) ? Object.keys(TRIGGER_KEYS).filter((kind) => trigger[kind] !== undefined) : [];
-    const kind = kinds.length === 1 ? kinds[0]! : undefined;
+    const kind = isRecord(trigger) ? triggerKind(trigger) : undefined;
     if (!kind || !Object.keys(trigger as Record<string, unknown>).every((key) => TRIGGER_KEYS[kind]!.includes(key))) {
       issues.push(manifestIssue('invalid-value', at, { detail: TRIGGER_DETAIL }));
       return;
@@ -137,6 +147,10 @@ function validateTriggers(triggers: unknown, path: string, services: Record<stri
     } else if (kind === 'cron') {
       checkSchedule(entry.cron, `${at}.cron`, issues);
       checkTimeZone(entry.timezone, `${at}.timezone`, issues);
+    } else if (kind === 'event') {
+      if (!(typeof entry.event === 'string' && EVENT_NAME_PATTERN.test(entry.event))) {
+        issues.push(manifestIssue('invalid-value', `${at}.event`, { value: String(entry.event), detail: 'An event name is dotted lowercase segments, e.g. "opportunity.detected".' }));
+      }
     } else {
       if (typeof entry.service !== 'string' || !hasOwnKey(services, entry.service)) issues.push(manifestIssue('unknown-service', `${at}.service`, { value: String(entry.service) }));
       if (!isNonEmptyString(entry.event)) issues.push(manifestIssue('missing-field', at, { value: 'event' }));

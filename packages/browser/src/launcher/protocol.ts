@@ -6,6 +6,7 @@
  */
 import type { ManifestIssue } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { PREVIEW_ID } from '../protocol.js';
+import type { LaunchPluginInfo } from './plugin.js';
 import type { LauncherLabels } from './labels.js';
 
 /** The header the page forwards the per-launch token in. Every `/__bf/*` endpoint answers 403 without it. */
@@ -160,6 +161,8 @@ export interface LaunchInfo {
   aiRelay: boolean;
   /** Label overrides (English by default). */
   labels?: Partial<LauncherLabels>;
+  /** The host's page plugins (`plugin.ts`), in the order the host gave them: the page activates each once the application is booted. */
+  plugins?: LaunchPluginInfo[];
   /** Command lines to run, in order, before the services start (the manifest's `setup`, or the launcher option). */
   setup?: string[];
   /** The egress origins the launcher accepted (manifest `egress`, or the launcher option): previews may reach them. */

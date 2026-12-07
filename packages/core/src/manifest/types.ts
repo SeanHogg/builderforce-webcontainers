@@ -224,8 +224,12 @@ export type JobSpec = JobBase & ({ run: JobRun; invoke?: never } | { invoke: Job
 // Agents (the `agents` capability)
 // ---------------------------------------------------------------------------
 
-/** What starts an agent run: by hand, on a five-field cron (same reader as `jobs`), or on a service event. */
-export type AgentTrigger = { manual: true } | { cron: string; timezone?: string } | { service: string; event: string };
+/**
+ * What starts an agent run: by hand, on a five-field cron (same reader as `jobs`), on a service event, or on a
+ * workforce event (`{ event }`: a dotted name such as `opportunity.detected` that another agent or the host
+ * publishes on the environment's event bus).
+ */
+export type AgentTrigger = { manual: true } | { cron: string; timezone?: string } | { service: string; event: string } | { event: string };
 
 /** Spend limits of one agent run. Each a positive number. */
 export interface AgentBudget {

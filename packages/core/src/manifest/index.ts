@@ -69,4 +69,5 @@ export type { EnvironmentResolution } from './overrides.js';
 export { toApplicationSpec, toReadinessSpec } from './toApplicationSpec.js';
 export type { DeclinedResource, ManifestSpecResult, ToApplicationSpecOptions } from './toApplicationSpec.js';
 export { APP_MANIFEST_SCHEMA_V1 } from './schema.js';
+export { validateWorkforce, workforcePolicy } from './workforce.js';
 export * from '../capabilities/index.js';

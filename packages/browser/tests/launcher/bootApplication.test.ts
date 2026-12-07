@@ -30,6 +30,7 @@ const PLAN: Extract<LaunchPlan, { kind: 'ready' }> = {
   header: { name: 'x', environment: 'local', tier: 'non-production', target: 'browser' },
   spec: { projectId: INFO.projectId, services: [{ id: 'web', type: 'application', runtime: 'node', command: 'node server.js', port: 3000 }] },
   messages: [],
+  manifest: { version: 1, services: { web: { runtime: 'node', command: 'node server.js', port: 3000 } } },
 };
 
 const SNAPSHOT: ProjectSnapshot = { files: { 'server.js': 'listen()' }, binary: { 'a.bin': Buffer.from([0, 255, 7]).toString('base64') }, skipped: [], capped: 0 };

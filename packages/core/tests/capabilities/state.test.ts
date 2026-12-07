@@ -69,6 +69,6 @@ describe('the state capability', () => {
   });
 
   it('is described in the published schema with every other built-in', () => {
-    expect(Object.keys(APP_MANIFEST_SCHEMA_V1.properties.capabilities.properties).sort()).toEqual(['agents', 'child-runtimes', 'state']);
+    expect(Object.keys(APP_MANIFEST_SCHEMA_V1.properties.capabilities.properties).sort()).toEqual(['agents', 'child-runtimes', 'intelligence', 'state', 'workforce']);
   });
 });

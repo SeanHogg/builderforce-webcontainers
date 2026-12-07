@@ -10,6 +10,7 @@ import { hasMalformedReference } from '../app/serviceEnv.js';
 import { BUILTIN_CAPABILITIES } from '../capabilities/agents.js';
 import type { CapabilityRegistry } from '../capabilities/registry.js';
 import { validateAgents, validateCapabilities } from './agents.js';
+import { validateWorkforce } from './workforce.js';
 import { isResourceType } from './capabilities.js';
 import { checkDuration, checkEnum, checkIds, checkSchedule, checkTimeZone, checkType, isNonEmptyString, required, section, stringArray, type Issues } from './checks.js';
 import { validateHostSettings } from './hostSettings.js';
@@ -295,5 +296,6 @@ export function validateManifest(manifest: AppManifest, options: ValidateManifes
   validatePaths(raw.paths, issues);
   validateCapabilities(manifest, options.capabilities ?? BUILTIN_CAPABILITIES, issues);
   validateAgents(manifest, services, issues);
+  validateWorkforce(manifest, issues);
   return issues;
 }

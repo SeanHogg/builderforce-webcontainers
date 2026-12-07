@@ -41,7 +41,7 @@ export type BlockedReason = 'no-manifest' | 'outside' | 'unreadable' | 'legacy' 
 
 export type LaunchPlan =
   | { kind: 'blocked'; reason: BlockedReason; header: LaunchHeader; summary: string; messages: PlanMessage[] }
-  | { kind: 'ready'; header: LaunchHeader; spec: ApplicationSpec; messages: PlanMessage[] };
+  | { kind: 'ready'; header: LaunchHeader; spec: ApplicationSpec; messages: PlanMessage[]; /** The validated manifest the spec came from (host plugins read it). */ manifest: AppManifest };
 
 /** The project's name for the header: the manifest's, else the project directory's (never the manifest's own folder, `.builderforce`). */
 function projectName(info: LaunchInfo, manifest: AppManifest | null): string {
@@ -121,7 +121,7 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
       return { kind: 'blocked', reason: 'declined', header, summary: labels.declinedServices, messages: [...declined, ...messages] };
     }
   }
-  return { kind: 'ready', header, spec: result.spec, messages };
+  return { kind: 'ready', header, spec: result.spec, messages, manifest };
 }
 
 /** The service folders the launcher reads before the rest of the project, so its caps never cut a service's own files. */

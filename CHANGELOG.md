@@ -5,6 +5,26 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.53
+
+- **Launcher page plugins.** A host can hand `createLocalLauncher({ plugins })` its own ES modules (and
+  stylesheets). The launcher serves them from the page's origin under `/launcher/plugins/`, lists them in the
+  token-gated `launch.json` with their `config`, and the page calls each one's `activate(context)` once the
+  application is booted. A plugin receives the parsed manifest and its resolved state policy, the runtime and
+  application, the `env.*` tool port, the model relay, a Shield reporter and a panel beside the preview. A plugin
+  that fails to load or activate is reported, and the launch goes on. Types: `LauncherPluginSource`,
+  `LauncherPluginContext`, `LauncherPanel` and more, from `/launcher/server`.
+- **Panels beside the application.** When a plugin adds a panel, the launcher shows a tab strip (`App` first). A
+  plugin may ask to be the primary panel. Without plugins, the page looks exactly as before.
+- **`capabilities.workforce`.** The declared agents as an organisation: objectives, departments and their leads, an
+  autonomy mode every run is gated by, tools that always need a person's approval, a spend ceiling and how the
+  launcher presents it (`world`). Membership is checked against `agents`.
+- **`capabilities.intelligence`.** The sources an environment watches (a `connector` key the host resolves, a
+  schedule, on or off) with a usage policy that defaults to the conservative choice: kept 30 days, never used for
+  training or commercially.
+- **Workforce event triggers.** An agent can start on `{ "event": "opportunity.detected" }`, an event on the
+  environment's bus, alongside `manual`, `cron` and `{ service, event }`.
+
 ## What's new in 2026.11.52
 
 - **State management is on by default (opt-out).** One setting, `capabilities.state.durability` (`durable` by

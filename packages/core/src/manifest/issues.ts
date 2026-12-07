@@ -73,6 +73,8 @@ export type ManifestIssueCode =
   | 'agent-model-id'
   /** A declaration goes above a `capabilities.agents` ceiling; refused, never clamped. `value` is the field; `detail` the ceiling. */
   | 'policy-widening'
+  /** `capabilities.workforce` names an agent (a department member or lead, the executive) that `agents` does not declare. `value` is the id. */
+  | 'unknown-agent'
   /** The produced `ApplicationSpec` failed `validateSpec`. `spec` holds the issue. */
   | 'spec';
 
@@ -191,6 +193,8 @@ export function describeManifestIssue(issue: ManifestIssue): string {
       return `${at} names a model ("${issue.value ?? '?'}"); an agent declares a role or workload and the platform router picks the model.`;
     case 'policy-widening':
       return `${at} goes above the environment's "${issue.value ?? '?'}" ceiling; a declaration may only narrow it.${detail}`;
+    case 'unknown-agent':
+      return `${at} names agent "${issue.value ?? '?'}", which "agents" does not declare.`;
     case 'spec':
       return issue.spec ? describeIssue(issue.spec) : `The application spec is invalid.${detail}`;
   }

@@ -13,6 +13,7 @@ import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
 import { PAGE_FILES, type LauncherAssets } from './launcherAssets.js';
+import { LAUNCHER_PLUGIN_FILE_TYPES, LAUNCHER_PLUGIN_PREFIX } from '../plugin.js';
 import { serveReport, type ReportSink } from './reportRoute.js';
 import { apiHeaders, pageHeaders, workerScriptHeaders } from './previewHeaders.js';
 import { previewPageAllowed, previewPageHtml, previewPageTarget } from './previewPage.js';
@@ -39,6 +40,8 @@ export interface PageRouteContext {
   forwardAi?: LauncherForwardAi;
   /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
   report?: ReportSink;
+  /** The host's page plugins' files by name (`<id>.js`, `<id>.css`; `plugin.ts`), served under `/launcher/plugins/`. */
+  plugins?: ReadonlyMap<string, string>;
 }
 
 /** How often an idle change stream sends a comment, so proxies and the page see it is alive. */
@@ -118,6 +121,13 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
       return sendText(req, res, 403, headersFor('text/plain; charset=utf-8'), context.labels.previewInvalid);
     }
     return send(req, res, 200, headersFor('text/html; charset=utf-8'), previewPageHtml(src, context.labels));
+  }
+  if (url.pathname.startsWith(LAUNCHER_PLUGIN_PREFIX)) {
+    // Static assets like page.js and the page's stylesheet (its own script-src and style-src admit them); a plugin's config travels only on the token-gated launch.json.
+    const name = url.pathname.slice(LAUNCHER_PLUGIN_PREFIX.length);
+    const type = LAUNCHER_PLUGIN_FILE_TYPES[name.slice(name.lastIndexOf('.'))];
+    const body = type ? context.plugins?.get(name) : undefined;
+    if (type && body !== undefined) return send(req, res, 200, headersFor(type), body);
   }
   if (url.pathname.startsWith(PAGE_ASSET_PREFIX)) {
     const name = url.pathname.slice(PAGE_ASSET_PREFIX.length);

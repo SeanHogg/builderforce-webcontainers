@@ -59,6 +59,10 @@ export interface LauncherLabels {
   copyDiagnostics: string;
   copyDiagnosticsDone: string;
   copyDiagnosticsFailed: string;
+  /** The tab of the application's preview and logs, beside a host plugin's panels. */
+  appPanel: string;
+  /** A host plugin failed to load or start; the launch goes on without it: `{plugin}`, `{message}`. */
+  pluginFailed: string;
   preview: string;
   openInNewTab: string;
   /** The preview title when a backend shows its health page: `{service}`, `{path}`. */
@@ -268,6 +272,8 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   copyDiagnostics: 'Copy diagnostics',
   copyDiagnosticsDone: 'Copied',
   copyDiagnosticsFailed: 'Copy failed',
+  appPanel: 'App',
+  pluginFailed: '{plugin} could not start: {message}',
   preview: 'Preview',
   openInNewTab: 'Open in new tab',
   previewHealth: '{service} · health ({path})',

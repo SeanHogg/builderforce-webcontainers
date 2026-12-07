@@ -22,3 +22,5 @@ export { DEFAULT_LAUNCHER_LABELS } from '../labels.js';
 export type { LauncherLabels } from '../labels.js';
 export { EXCLUDED_DIRECTORIES, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PROJECT_LIMITS } from '../protocol.js';
 export type { LauncherReport, LaunchInfo, ProjectChange, ProjectSnapshot } from '../protocol.js';
+export { LAUNCHER_PLUGIN_ID, LAUNCHER_PLUGIN_PREFIX, launcherPluginPath, launcherPluginStylePath } from '../plugin.js';
+export type { LaunchPluginInfo, LauncherPanel, LauncherPanels, LauncherPluginContext, LauncherPluginModule, LauncherPluginSource } from '../plugin.js';

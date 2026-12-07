@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { WORKSPACE_PATH_DEFAULTS, type IngressProxy } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { resolveLabels, type LauncherLabels } from '../labels.js';
 import { LAUNCH_TOKEN_PARAM, type LauncherReport } from '../protocol.js';
+import { launcherPluginIssues, launcherPluginPath, launcherPluginStylePath, type LaunchPluginInfo, type LauncherPluginSource } from '../plugin.js';
 import { createDiagnosticsWriter } from './diagnosticsWriter.js';
 import type { HostSettings } from './hostSettings.js';
 import { enforceLanToken, lanWarning, LAN_TOKEN_QUERY, resolveBind } from './lanAccess.js';
@@ -91,6 +92,11 @@ export interface LocalLauncherOptions {
    * streams the completion back; never returns a token. Absent, `ai` resources get no `AI_BASE_URL`.
    */
   forwardAi?: LauncherForwardAi;
+  /**
+   * The host's page plugins (`../plugin.ts`): each module is served from the page's origin and activated by the
+   * page once the application is booted. A bad or duplicate id throws.
+   */
+  plugins?: readonly LauncherPluginSource[];
   /**
    * Extra origins that may frame a preview, beside the launcher page's own (a VS Code webview, an embedding
    * site): exact `https://host[:port]`, `http://localhost|127.0.0.1[:port]` or `vscode-webview://<id>` origins; a wildcard,
@@ -169,6 +175,15 @@ function listen(server: Server, port: number, host: string): Promise<number> {
 export async function createLocalLauncher(options: LocalLauncherOptions): Promise<LocalLauncher> {
   const root = await realpath(options.projectDir);
   const page = options.page === undefined ? undefined : await validateLaunchPage(root, options.page);
+  const pluginIssues = launcherPluginIssues(options.plugins ?? []);
+  if (pluginIssues.length > 0) throw new TypeError(`Launcher plugins: ${pluginIssues.join(' ')}`);
+  const pluginFiles = new Map((options.plugins ?? []).flatMap((plugin): Array<[string, string]> => [[`${plugin.id}.js`, plugin.module], ...(plugin.style !== undefined ? [[`${plugin.id}.css`, plugin.style] as [string, string]] : [])]));
+  const pluginInfo: LaunchPluginInfo[] = (options.plugins ?? []).map((plugin) => ({
+    id: plugin.id,
+    url: launcherPluginPath(plugin.id),
+    ...(plugin.style !== undefined ? { styleUrl: launcherPluginStylePath(plugin.id) } : {}),
+    ...(plugin.config !== undefined ? { config: plugin.config } : {}),
+  }));
   const assets = await loadLauncherAssets(options.distDir ?? options.assetsDir);
   const projectId = projectIdOf(root);
   const labels = resolveLabels(options.labels);
@@ -200,7 +215,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
   const buildInfo = () =>
     buildLaunchInfo({
-      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels,
+      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels, plugins: pluginInfo,
       host: {
         overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
         onSettings: (read) => void (settings = read),
@@ -226,6 +241,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         previewSecret,
         forwardAi: options.forwardAi,
         report: sink,
+        plugins: pluginFiles,
         launchInfo: buildInfo,
         files: async (first, only) => {
           const log = (line: string): void => (options.onLog ?? console.error)(line);

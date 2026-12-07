@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import { locateManifest, MANIFEST_FILE, manifestWritePath } from '../../manifest/locate.js';
 import type { LauncherLabels } from '../labels.js';
+import type { LaunchPluginInfo } from '../plugin.js';
 import { DOTNET_BUNDLE_PREFIX, PREVIEW_SCRIPT_PREFIX, type LaunchInfo } from '../protocol.js';
 import type { DotnetBundleSource } from './dotnetBundle.js';
 import type { LauncherHosts } from './hosts.js';
@@ -40,6 +41,8 @@ export interface LaunchInfoInput {
   /** Whether the host supplied a model relay (`LocalLauncherOptions.forwardAi`). */
   aiRelay: boolean;
   labels?: Partial<LauncherLabels>;
+  /** The host's page plugins as `launch.json` lists them; absent or empty: none. */
+  plugins?: readonly LaunchPluginInfo[];
   /** What the launcher acts on beside the manifest (hostSettings.ts); absent: launch.json carries none of it. */
   host?: {
     overrides?: HostSettingsOverrides;
@@ -82,5 +85,6 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     dotnet: input.dotnet.dir !== null ? { bundleUrl: `${hosts.relayOrigin}${DOTNET_BUNDLE_PREFIX}` } : { bundleUrl: null, reason: input.dotnet.reason },
     aiRelay: input.aiRelay,
     ...(input.labels ? { labels: input.labels } : {}),
+    ...(input.plugins && input.plugins.length > 0 ? { plugins: input.plugins.map((plugin) => ({ ...plugin })) } : {}),
   };
 }

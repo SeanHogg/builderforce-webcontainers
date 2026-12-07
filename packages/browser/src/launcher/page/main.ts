@@ -14,7 +14,7 @@ import { bootApplication } from './bootApplication.js';
 import { isConnectionLost, showConnectionLost } from './connectionLoss.js';
 import { createLaunchClient, LaunchHttpError, type LaunchClient } from './launchConfig.js';
 import { forgetLaunch, resumeLaunch } from './launchSession.js';
-import { planLaunch, projectReadOf } from './launchPlan.js';
+import { defaultEnvironment, planLaunch, projectReadOf } from './launchPlan.js';
 import { plannedServicesOf } from './launchSteps.js';
 import { createLoadingController, type LoadingController } from './loadingController.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
@@ -23,6 +23,9 @@ import { probeOrigins } from './originProbe.js';
 import { followLiveSync, type LiveSync } from './liveSync.js';
 import { runtimeDeps } from './runtimeDeps.js';
 import { createLauncherView, type LauncherView } from './view/launcherView.js';
+import { activatePlugins } from './pluginHost.js';
+import { createEnvironmentToolPort } from '../../agents/environmentToolPort.js';
+import { resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import type { LogPanel } from './view/logPanel.js';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -132,6 +135,31 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   void pumpLogs(application.logs(), view.logs, reporter, (entry) => hold.loading?.serviceOutput(entry)).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
   disposal.current = () => void application.dispose().finally(() => runtime.dispose());
+
+  // The host's page plugins (../plugin.ts), once the application exists: they add panels beside the preview and run beside it.
+  if (info.plugins && info.plugins.length > 0) {
+    const pagehide = new AbortController();
+    addEventListener('pagehide', () => pagehide.abort());
+    void activatePlugins(
+      info.plugins,
+      {
+        manifest: plan.manifest,
+        environment: plan.header.environment ?? defaultEnvironment(plan.manifest),
+        state: resolveStatePolicy(plan.manifest),
+        // A service with a port can be framed: the application has a page of its own to show first.
+        hasPreview: plan.spec.services.some((service) => service.type !== 'database' && service.port !== undefined),
+        runtime,
+        application,
+        environmentPort: (agent) => createEnvironmentToolPort({ fs: runtime.fs, runtime, app: application, shield: runtime.security() }, agent),
+        hostRelay: client.hostRelay(),
+        shield: runtime.security(),
+        report,
+        signal: pagehide.signal,
+      },
+      view.panels,
+      { onFailure: (plugin, message) => view.problems.add({ severity: 'warning', kind: 'issue', subject: plugin, text: formatLabel(labels.pluginFailed, { plugin, message }) }) },
+    );
+  }
 
   // The manifest's `setup` steps, in order, before any service: the first failure stops the launch (setupSteps.ts).
   if (info.setup && info.setup.length > 0) {
