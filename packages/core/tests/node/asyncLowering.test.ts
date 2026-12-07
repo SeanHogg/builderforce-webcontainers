@@ -237,7 +237,8 @@ describe('async lowering (BFWC_ASYNC_CONTEXT_SWC)', () => {
     }
 
     it('regression: without the variable the source is returned untouched and nothing is loaded or scanned', () => {
-      for (const env of [undefined, {}, { [ASYNC_LOWERING_ENV]: '' }]) {
+      const envs: Array<Record<string, string> | undefined> = [undefined, {}, { [ASYNC_LOWERING_ENV]: '' }];
+      for (const env of envs) {
         const { lowering, compiled, loads } = direct({ env });
         const source = 'exports.f = async () => 1;\neval(' + JSON.stringify('async () => 1\n//# sourceURL=webpack-internal:///./x.js') + ');';
         expect(lowering.lower(source, '/a.js', false)).toBe(source);
