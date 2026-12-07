@@ -48,6 +48,8 @@ export type {
   ResourceType,
   ScaleMetric,
   ScaleSpec,
+  StateDurability,
+  StatePolicy,
 } from './types.js';
 export { describeManifestIssue, hasErrors as manifestHasErrors } from './issues.js';
 export type { ManifestIssue, ManifestIssueCode, ManifestIssueSeverity } from './issues.js';

@@ -16,7 +16,8 @@ import { dedupeIssues, hasErrors, manifestIssue, type ManifestIssue } from './is
 import { isRecord, resolveEnvironment } from './overrides.js';
 import { isCommandLineWarning, jobCommandIssues, serviceCommand } from './serviceCommand.js';
 import { tierEnv } from './tierEnv.js';
-import type { AppManifest, ManifestReadiness, ManifestService, ResolvedEnvironment, ResourceSpec } from './types.js';
+import { resolveStatePolicy, resourcePersistent } from '../capabilities/state.js';
+import type { AppManifest, ManifestReadiness, ManifestService, ResolvedEnvironment, ResourceSpec, StateDurability } from './types.js';
 import { validateManifest } from './validate.js';
 
 export interface DeclinedResource {
@@ -104,13 +105,13 @@ function applicationService(id: string, service: ManifestService, environment: R
   return spec;
 }
 
-function databaseService(id: string, resource: ResourceSpec & { type: 'postgres' }, provider: string, port: number): ServiceSpec {
+function databaseService(id: string, resource: ResourceSpec & { type: 'postgres' }, provider: string, port: number, durability: StateDurability): ServiceSpec {
   return {
     id,
     type: 'database',
     runtime: provider,
     port,
-    database: { engine: 'postgres', provider, persistent: resource.persistent ?? false, ...(resource.name ? { name: resource.name } : {}), ...(resource.extensions?.length ? { extensions: [...resource.extensions] } : {}) },
+    database: { engine: 'postgres', provider, persistent: resourcePersistent(resource.persistent, durability), ...(resource.name ? { name: resource.name } : {}), ...(resource.extensions?.length ? { extensions: [...resource.extensions] } : {}) },
   };
 }
 
@@ -147,6 +148,8 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
 
   const resources = resolved.resources ?? {};
   const services = resolved.services ?? {};
+  // Opt-out state management: resources keep their data unless the environment (or the resource) says otherwise.
+  const { durability } = resolveStatePolicy(resolved);
   // A service the environment turned off is not run, so it is not declined either: the app is judged without it.
   const active = Object.entries(services).filter(([, service]) => service.enabled !== false);
   const disabled = new Set(Object.keys(services).filter((id) => services[id]!.enabled === false));
@@ -164,7 +167,7 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
     }
     const defaultPort = DATABASE_PORTS[resource.type];
     if (resource.type === 'postgres' && defaultPort !== undefined && capability.provider) {
-      specServices.push(databaseService(id, resource, capability.provider, freePort(defaultPort, takenPorts)));
+      specServices.push(databaseService(id, resource, capability.provider, freePort(defaultPort, takenPorts), durability));
       databaseIds.add(id);
     } else if (environment.target === 'browser' && resource.type === 'redis') {
       const queueBacked = Object.values(resources).some(value => value.type === 'queue' && value.engine === 'redis' && value.on === id);
@@ -173,7 +176,7 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
         continue;
       }
       specServices.push({ id, type: 'database', runtime: 'valkey', port: freePort(6379, takenPorts),
-        database: { engine: 'redis', provider: 'valkey', persistent: resource.persistent ?? queueBacked, maxMemoryMb: resource.maxMemoryMb },
+        database: { engine: 'redis', provider: 'valkey', persistent: queueBacked || resourcePersistent(resource.persistent, durability), maxMemoryMb: resource.maxMemoryMb },
         readiness: { kind: 'query' } });
       databaseIds.add(id);
     } else if (environment.target === 'browser' && resource.type === 'queue') {

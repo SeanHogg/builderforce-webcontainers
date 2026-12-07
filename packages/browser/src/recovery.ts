@@ -10,6 +10,8 @@ export { capabilityParticipants, createEnvironmentRecovery, RECOVERY_STAGES, Rec
 export type { Durability, EnvironmentRecovery, EnvironmentRecoveryOptions, RecoveryParticipant, RecoveryResult, RecoveryStage } from './recovery/environmentRecovery.js';
 export { createRecoveryStore, identityRedact, loadRecord, RECOVERY_STORE_ENTRIES, RecoveryStorageError, saveRecord } from './recovery/persistedRecord.js';
 export type { Persisted, PersistedRecord, Redact } from './recovery/persistedRecord.js';
+export { requestPersistentStorage } from './shared/storagePersistence.js';
+export type { StorageManagerLike, StoragePersistence } from './shared/storagePersistence.js';
 export { createVfsParticipant } from './recovery/vfsParticipant.js';
 export type { VfsParticipantOptions } from './recovery/vfsParticipant.js';
 export { createDatabaseParticipant } from './recovery/databaseParticipant.js';

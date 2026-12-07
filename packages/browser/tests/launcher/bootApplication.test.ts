@@ -108,3 +108,24 @@ describe('bootApplication', () => {
     expect(snapshotTree({ files: { 'a.txt': 'é' }, binary: {}, skipped: ['x'], capped: 0 })).toEqual({ 'a.txt': 'é' });
   });
 });
+
+describe('bootApplication and durable data', () => {
+  const withDatabase = (persistent: boolean): Extract<LaunchPlan, { kind: 'ready' }> => ({
+    ...PLAN,
+    spec: { ...PLAN.spec, services: [...PLAN.spec.services, { id: 'db', type: 'database', runtime: 'pglite', port: 5432, database: { engine: 'postgres', provider: 'pglite', persistent } }] },
+  });
+
+  it('asks the browser to keep storage when a database keeps its data', async () => {
+    const requestPersistentStorage = vi.fn(async () => 'persisted' as const);
+    const { all } = deps({ requestPersistentStorage });
+    await bootApplication(withDatabase(true), INFO, SNAPSHOT, all);
+    expect(requestPersistentStorage).toHaveBeenCalledOnce();
+  });
+
+  it('does not ask when nothing is durable', async () => {
+    const requestPersistentStorage = vi.fn(async () => 'persisted' as const);
+    await bootApplication(withDatabase(false), INFO, SNAPSHOT, deps({ requestPersistentStorage }).all);
+    await bootApplication(PLAN, INFO, SNAPSHOT, deps({ requestPersistentStorage }).all);
+    expect(requestPersistentStorage).not.toHaveBeenCalled();
+  });
+});

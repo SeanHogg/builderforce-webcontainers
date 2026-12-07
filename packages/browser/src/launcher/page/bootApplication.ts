@@ -15,6 +15,7 @@ import type { HostRelay } from '../../app/hostRelay.js';
 import type { PreviewOriginOption } from '../../previewOrigin.js';
 import type { PreviewRuntime, PreviewRuntimeOptions } from '../../runtimeOptions.js';
 import { LAUNCH_PROJECT_ROOT, type LaunchInfo, type ProjectSnapshot } from '../protocol.js';
+import { requestPersistentStorage, type StoragePersistence } from '../../shared/storagePersistence.js';
 import type { LaunchPlan } from './launchPlan.js';
 
 export interface BootDeps {
@@ -29,6 +30,8 @@ export interface BootDeps {
   hostRelay?: HostRelay;
   /** The package CDN with `pins` (`name -> range`) laid over the project's ranges (`withPinnedDependencies`); absent: pins are not applied. */
   pinnedCdn?(pins: Record<string, string>): PackageCdnFactory;
+  /** Asks the browser to keep durable data; default `requestPersistentStorage`. Injected for tests. */
+  requestPersistentStorage?(): Promise<StoragePersistence>;
 }
 
 export interface BootedApplication {
@@ -89,6 +92,8 @@ export async function bootApplication(
   const runtime = await deps.startPreviewRuntime(runtimeOptionsFor(info, deps));
   try {
     runtime.writeTree(snapshotTree(snapshot));
+    // Durable data (the default; `capabilities.state.durability`) lives in IndexedDB: ask the browser not to evict it.
+    if (plan.spec.services.some((service) => service.database?.persistent)) void (deps.requestPersistentStorage ?? requestPersistentStorage)();
     const application = deps.startApplicationRuntime(plan.spec, {
       runtime,
       providers: deps.providers(runtime),

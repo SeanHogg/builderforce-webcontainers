@@ -29,7 +29,7 @@ export type Availability = 'session' | 'always-on';
 
 export interface PostgresResource {
   type: 'postgres';
-  /** Data outlives the application. Default false. */
+  /** Data outlives the tab (kept in this browser). Default: the environment's `capabilities.state.durability` — true unless `ephemeral`. */
   persistent?: boolean;
   /** Postgres extensions, e.g. `vector`. */
   extensions?: string[];
@@ -39,6 +39,7 @@ export interface PostgresResource {
 
 export interface RedisResource {
   type: 'redis';
+  /** Data outlives the tab. Default: the environment's durability (true unless `ephemeral`); always true when a queue is backed by it. */
   persistent?: boolean;
   maxMemoryMb?: number;
 }
@@ -259,8 +260,16 @@ export interface AgentsPolicy {
   budget?: AgentBudget;
 }
 
-/** `capabilities.state`: how each kind of environment state persists. An absent key takes its default (`STATE_POLICY_DEFAULTS`). */
+/** `durable`: state is kept in this browser across reloads and closed tabs. `ephemeral`: nothing outlives the tab. */
+export type StateDurability = 'durable' | 'ephemeral';
+
+/**
+ * `capabilities.state`: how each kind of environment state persists. State management is opt-out: an absent
+ * `capabilities.state`, or an absent key, takes its default (`STATE_POLICY_DEFAULTS`, read with `resolveStatePolicy`).
+ */
 export interface StatePolicy {
+  /** The one switch the whole stack reads. Default `durable`; `ephemeral` opts the environment out. */
+  durability?: StateDurability;
   source?: 'journal' | 'snapshot';
   transcripts?: 'durable' | 'none';
   checkpoints?: 'durable' | 'none';

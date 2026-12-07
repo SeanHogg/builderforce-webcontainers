@@ -39,8 +39,12 @@ export interface RecoveryParticipant {
   recover(): Promise<RecoveryResult>;
 }
 
-/** `ephemeral`: nothing outlives the tab. `local`: checkpoints are kept in this browser. */
-export type Durability = 'ephemeral' | 'local';
+/**
+ * The manifest's `capabilities.state.durability`, the one switch the whole stack reads.
+ * `durable`: checkpoints are kept in this browser. `ephemeral`: nothing outlives the tab.
+ * `local` is the older name for `durable` and still accepted.
+ */
+export type Durability = 'durable' | 'ephemeral' | 'local';
 
 export interface EnvironmentRecoveryOptions {
   participants: RecoveryParticipant[];

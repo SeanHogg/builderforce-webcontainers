@@ -73,9 +73,10 @@ next to the code, processes and services they work on.
   a service event. `createJobScheduler` fires them under the runtime lease, so
   two tabs never both fire.
 - **Checkpoint, resume, no repeats.** Mutating calls carry an idempotency key.
-  After a crash, `createEnvironmentRecovery` restores files, database rows and
-  services. A run then continues from its next step without repeating a side
-  effect.
+  After a crash, `createEnvironmentRecovery` restores the state its host
+  registered (files, databases, services) in order. A run then continues from
+  its next step without repeating a side effect. What is kept, and when, is in
+  [State and persistence](#state-and-persistence).
 - **An environment inside an environment.** `createChildRuntimes` starts child
   runtimes that inherit the parent's limits and can only narrow them. A child's
   failure does not fail its parent.
@@ -519,6 +520,76 @@ else if ((await runtime.run('npm', ['install']).wait()) === 0) {
 ``` Console forwarding stops after
 1,000 messages per page load, so a logging loop cannot flood the host.
 
+### State and persistence
+
+State management is **on by default**. An environment keeps its state in the
+browser across reloads and closed tabs unless its manifest opts out. One
+setting controls it everywhere (the core, the IDE launcher and the Builderforce
+host): `capabilities.state.durability`.
+
+```json
+{ "capabilities": { "state": { "durability": "ephemeral" } } }
+```
+
+| Setting | Values | Default | Effect |
+|---|---|---|---|
+| `capabilities.state.durability` | `durable`, `ephemeral` | `durable` | `ephemeral` keeps nothing past the tab. |
+| `capabilities.state.source` | `journal`, `snapshot` | `journal` | How the workspace overlay is checkpointed. |
+| `capabilities.state.tempFiles` | `ephemeral`, `durable` | `ephemeral` | `durable` also keeps each service's scratch folder (`TMPDIR`). |
+| `resources.<id>.persistent` (Postgres, Redis) | `true`, `false` | the environment's `durability` | Overrides `durability` for that resource only. |
+
+`resolveStatePolicy(manifest)` returns the policy an environment runs with, and
+`resourcePersistent(persistent, durability)` returns a resource's setting.
+Both are exported from `/manifest`. In an `ephemeral` environment, a
+`durable` value for `transcripts`, `checkpoints` or `tempFiles` is a validation
+error. It is not silently dropped.
+
+**What is kept, and when.** All state is written to IndexedDB on this origin
+when it changes, never when the page closes. A page that is closing cannot wait
+for IndexedDB, so a save started on `pagehide` may not finish. Nothing uses
+`localStorage`.
+
+| State | Kept in | Written | Back on the next launch |
+|---|---|---|---|
+| Postgres (PGlite) | `idb://bfwc-…` | before each commit is acknowledged | yes, when persistent |
+| Redis (Valkey) | `bfwc-valkey:…` | on each write | yes, when persistent; a queue's Redis is always persistent |
+| Object storage (S3) | `bfwc-s3-…` | each `PUT` and `DELETE`, with strict durability | yes |
+| Workspace overlay | the host's store (`createVfsParticipant`) | by the host, as files change | when the host restores it |
+| Installed `node_modules` | `createSnapshotStore()` | after an install | when the host restores it |
+| Processes, memory, sockets | — | — | no: services start again from the manifest |
+| Secrets | — | never | issued again by the host |
+
+**One tab owns persistent state.** A persistent database or recoverable
+environment is owned by the tab that holds its Web Lock (`claimRuntimeLease`).
+The other tabs wait in line or act as followers. Persistent state therefore
+needs `navigator.locks`. Without it the runtime refuses the resource
+(`DatabaseCoordinationError`) rather than risk two writers. You can set
+`persistent: false` on the resource, or `durability: "ephemeral"`.
+
+**Keep it from being evicted.** IndexedDB is best-effort storage, which the
+browser may clear when the disk runs low. `requestPersistentStorage()` (package
+root and `/recovery`) asks the browser to keep it and returns `persisted`,
+`best-effort` or `unavailable`. It never throws. The IDE launcher calls it when
+any database is persistent.
+
+**What the host does.** The runtime keeps databases and object storage on its
+own. The workspace overlay and the install snapshot are the host's to wire up:
+
+- Register `createVfsParticipant` with `createEnvironmentRecovery` and call
+  `recover()` after mounting the project's files, before any service starts.
+- Call `checkpoint()` shortly after each change, and again at once on
+  `visibilitychange` when `document.visibilityState === 'hidden'`.
+- Retry a checkpoint that failed (`RecoveryCheckpointError`) and tell the user,
+  because a full disk otherwise loses work without any notice.
+- Never let state stop a run. If the lease cannot be claimed (no IndexedDB in a
+  private window, say) or `recover()` reports `failed`, run on the project's own
+  files without saving, and say so.
+- `durability: "ephemeral"` should skip all of this, and remove what an earlier
+  durable run saved.
+
+The IDE launcher reads the project from disk on every launch, so it keeps no
+workspace overlay. Its databases follow `durability` like any other host's.
+
 ### Isolating the preview (relay mode)
 
 Served as above, the preview runs on your app's origin, so its code can read
@@ -803,6 +874,19 @@ delete that file. `attribution: false` always wins over the marker. Don't build
 on the command.
 
 ## Upgrade notes
+
+### Upgrading to 2026.11.52 (state management on by default)
+
+- **Postgres and Redis resources now keep their data by default.** An unset
+  `persistent` follows `capabilities.state.durability`, which defaults to
+  `durable`. Previously an unset Postgres `persistent` meant in-memory. To keep
+  the old behaviour, set `"persistent": false` on the resource, or opt the
+  whole environment out with `"capabilities": { "state": { "durability": "ephemeral" } }`.
+- **Persistent data needs Web Locks** (`navigator.locks`, available in every
+  current browser). A browser without it now refuses a database it used to run
+  in memory. The error names both settings that opt out.
+- **`createEnvironmentRecovery`'s `durability`** is now `durable` or
+  `ephemeral`. `local` is still accepted as the older name for `durable`.
 
 ### Upgrading to 2026.11.51
 

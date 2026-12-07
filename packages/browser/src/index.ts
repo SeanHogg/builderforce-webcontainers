@@ -13,6 +13,8 @@ export type { SecurityEvent, SecurityEventSink, SecurityHealth, ShieldTelemetry 
 export { listenToPreview, CSP_VIOLATION_RUNTIME_LIMIT } from './previewMessages.js';
 export type { PreviewOriginMatch } from './previewMessages.js';
 export { createSnapshotStore } from './snapshotStore.js';
+export { requestPersistentStorage } from './shared/storagePersistence.js';
+export type { StorageManagerLike, StoragePersistence } from './shared/storagePersistence.js';
 export type { SnapshotStore, SnapshotStoreOptions } from './snapshotStore.js';
 export type { PreviewError, PreviewErrorSource, PreviewConsoleMessage, ConsoleLevel, PreviewMessages, PreviewCspViolation, PreviewTiming, PreviewTimingFeature } from './previewMessages.js';
 export type { PreviewCspMode } from './relayConfig.js';

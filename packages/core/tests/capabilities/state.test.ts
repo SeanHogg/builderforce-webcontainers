@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APP_MANIFEST_SCHEMA_V1, BUILTIN_CAPABILITIES, STATE_CAPABILITY, STATE_POLICY_DEFAULTS, validateManifest } from '../../src/manifest/index.js';
+import { APP_MANIFEST_SCHEMA_V1, BUILTIN_CAPABILITIES, resolveStatePolicy, resourcePersistent, STATE_CAPABILITY, STATE_POLICY_DEFAULTS, validateManifest } from '../../src/manifest/index.js';
 
 const validate = (config: unknown) => STATE_CAPABILITY.validateConfig?.(config);
 
@@ -35,7 +35,32 @@ describe('the state capability', () => {
   });
 
   it('defaults every kind to its first strategy', () => {
-    expect(STATE_POLICY_DEFAULTS).toEqual({ source: 'journal', transcripts: 'durable', checkpoints: 'durable', tempFiles: 'ephemeral' });
+    expect(STATE_POLICY_DEFAULTS).toEqual({ durability: 'durable', source: 'journal', transcripts: 'durable', checkpoints: 'durable', tempFiles: 'ephemeral' });
+  });
+
+  it('is opt-out: a manifest without capabilities.state is durable', () => {
+    expect(resolveStatePolicy({})).toEqual(STATE_POLICY_DEFAULTS);
+    expect(resolveStatePolicy(undefined)).toEqual(STATE_POLICY_DEFAULTS);
+    expect(resolveStatePolicy({ capabilities: { state: { tempFiles: 'durable' } } })).toEqual({ ...STATE_POLICY_DEFAULTS, tempFiles: 'durable' });
+  });
+
+  it('resolves every kind to its non-durable value when the environment opts out', () => {
+    expect(resolveStatePolicy({ capabilities: { state: { durability: 'ephemeral' } } })).toEqual({
+      durability: 'ephemeral', source: 'journal', transcripts: 'none', checkpoints: 'none', tempFiles: 'ephemeral',
+    });
+  });
+
+  it('refuses a durable kind inside an ephemeral environment', () => {
+    expect(validate({ durability: 'ephemeral', tempFiles: 'durable' })).toMatchObject([{ path: 'tempFiles' }]);
+    expect(validate({ durability: 'ephemeral', transcripts: 'none' })).toEqual([]);
+    expect(validate({ durability: 'forever' })).toMatchObject([{ path: 'durability' }]);
+  });
+
+  it('lets a resource override the environment durability either way', () => {
+    expect(resourcePersistent(undefined, 'durable')).toBe(true);
+    expect(resourcePersistent(undefined, 'ephemeral')).toBe(false);
+    expect(resourcePersistent(false, 'durable')).toBe(false);
+    expect(resourcePersistent(true, 'ephemeral')).toBe(true);
   });
 
   it('is validated inside a manifest', () => {

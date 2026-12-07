@@ -65,7 +65,7 @@ export interface LeaseTokenStore {
 
 export class DatabaseCoordinationError extends Error {
   constructor(readonly database: string) {
-    super(`"${database}" is persistent, and persistent databases and runtimes need the Web Locks API (navigator.locks) to keep one tab in charge of them. This browser lacks it; use persistent: false here.`);
+    super(`"${database}" is persistent, and persistent databases and runtimes need the Web Locks API (navigator.locks) to keep one tab in charge of them. This browser lacks it; set persistent: false on this resource, or capabilities.state.durability: "ephemeral" for the whole environment.`);
     this.name = 'DatabaseCoordinationError';
   }
 }

@@ -5,6 +5,21 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.52
+
+- **State management is on by default (opt-out).** One setting, `capabilities.state.durability` (`durable` by
+  default, or `ephemeral`), now controls what an environment keeps across reloads and closed tabs, in the core, the
+  IDE launcher and hosts. Postgres and Redis resources follow it unless they set `persistent` themselves, so an
+  unset Postgres resource now keeps its data (previously in-memory). In an `ephemeral` environment, a durable
+  `transcripts`, `checkpoints` or `tempFiles` value is a validation error instead of being silently ignored.
+  `resolveStatePolicy`, `resourcePersistent`, `StatePolicy` and `StateDurability` are exported from `/manifest`.
+  Upgrade notes: README › Upgrade notes.
+- **`requestPersistentStorage()`** asks the browser not to evict the origin's IndexedDB and reports `persisted`,
+  `best-effort` or `unavailable`. It never throws. The IDE launcher calls it when any database is persistent.
+- **`createEnvironmentRecovery` takes `durability: 'durable' | 'ephemeral'`.** `local` still works.
+- **The README describes state accurately.** A new "State and persistence" section says what is kept, where, when
+  it is written, and what the host must wire up. It replaces the claim that recovery restores everything on its own.
+
 ## What's new in 2026.11.51
 
 - **Async lowering accepts `@babel/standalone`.** Set `BFWC_ASYNC_CONTEXT_LOWERING` to the package name (the older

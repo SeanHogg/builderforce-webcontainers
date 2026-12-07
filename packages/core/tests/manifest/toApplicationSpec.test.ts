@@ -69,6 +69,29 @@ describe('toApplicationSpec', () => {
     expect(issues).toContainEqual(expect.objectContaining({ code: 'debug-in-production', severity: 'error' }));
   });
 
+  it('keeps resource data by default and drops it when the environment opts out of state', () => {
+    const persistence = (manifest: AppManifest) => Object.fromEntries(toApplicationSpec(manifest, 'local', { projectId }).spec!.services
+      .filter((service) => service.database).map((service) => [service.id, service.database!.persistent]));
+    const durable = reactNodePostgres();
+    delete (durable.resources!.db as { persistent?: boolean }).persistent;
+    durable.resources!.cache = { type: 'redis' };
+    expect(persistence(durable)).toEqual({ db: true, cache: true });
+
+    const ephemeral = structuredClone(durable);
+    ephemeral.capabilities = { state: { durability: 'ephemeral' } };
+    expect(persistence(ephemeral)).toEqual({ db: false, cache: false });
+
+    // A resource's own setting wins over the environment's, either way.
+    (ephemeral.resources!.db as { persistent?: boolean }).persistent = true;
+    (durable.resources!.cache as { persistent?: boolean }).persistent = false;
+    expect(persistence(ephemeral)).toEqual({ db: true, cache: false });
+    expect(persistence(durable)).toEqual({ db: true, cache: false });
+
+    // A queue's Redis keeps its messages even in an ephemeral environment.
+    ephemeral.resources!.tasks = { type: 'queue', engine: 'redis', on: 'cache' };
+    expect(persistence(ephemeral)).toMatchObject({ cache: true });
+  });
+
   it('maps a Redis queue to its durable database and keeps unsupported queue engines explicit', () => {
     const manifest = reactNodePostgres();
     manifest.resources!.cache = { type: 'redis' };
