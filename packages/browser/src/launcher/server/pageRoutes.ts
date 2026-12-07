@@ -122,7 +122,7 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
   if (url.pathname.startsWith(PAGE_ASSET_PREFIX)) {
     const name = url.pathname.slice(PAGE_ASSET_PREFIX.length);
     const file = Object.hasOwn(PAGE_FILES, name) ? PAGE_FILES[name] : undefined;
-    if (file && name !== 'index.html') return send(req, res, 200, headersFor(file.type), assets.page[name]);
+    if (file && name !== 'index.html' && assets.page[name] !== undefined) return send(req, res, 200, headersFor(file.type), assets.page[name]);
   }
   if (url.pathname === `${PREVIEW_SCRIPT_PREFIX}process-worker.js`) return send(req, res, 200, workerScriptHeaders(), assets.scripts['process-worker.js']);
   sendText(req, res, 404, headersFor('text/plain; charset=utf-8'), 'Not found.');

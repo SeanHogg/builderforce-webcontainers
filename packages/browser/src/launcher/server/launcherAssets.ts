@@ -25,6 +25,12 @@ export interface LauncherAssets {
 export interface PageFile {
   type: string;
   binary?: boolean;
+  /**
+   * The launcher still loads without it: a `distDir` written for an older release (an IDE's copied
+   * launcher, a pinned asset folder) lacks files added since, and a cosmetic file must not stop the
+   * launcher. A missing optional file is simply absent from `page` and its route answers 404.
+   */
+  optional?: boolean;
 }
 
 /** The page's files and how each is read and served. */
@@ -32,7 +38,7 @@ export const PAGE_FILES: Readonly<Record<string, PageFile>> = {
   'index.html': { type: 'text/html; charset=utf-8' },
   'page.js': { type: 'text/javascript; charset=utf-8' },
   'launcher.css': { type: 'text/css; charset=utf-8' },
-  'brand-mark.png': { type: 'image/png', binary: true },
+  'brand-mark.png': { type: 'image/png', binary: true, optional: true },
 };
 
 interface AssetsModule {
@@ -58,6 +64,7 @@ export async function loadLauncherAssets(distDir: string | undefined = findDistD
   const page: Record<string, string | Buffer> = {};
   for (const [name, file] of Object.entries(PAGE_FILES)) {
     const path = join(distDir, 'launcher', name);
+    if (file.optional && !existsSync(path)) continue;
     page[name] = file.binary ? await readFile(path) : await readFile(path, 'utf8');
   }
   return {

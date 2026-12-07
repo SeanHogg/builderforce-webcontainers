@@ -1,5 +1,5 @@
 /** The launcher page's files: text served as text, binary (the brand mark PNG) as its exact bytes. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,8 +54,24 @@ async function request(method: string, path: string, assets: LauncherAssets): Pr
 
 describe('launcher page assets', () => {
   it('regression: the brand mark is a binary page file served as image/png', () => {
-    expect(PAGE_FILES['brand-mark.png']).toEqual({ type: 'image/png', binary: true });
+    expect(PAGE_FILES['brand-mark.png']).toEqual({ type: 'image/png', binary: true, optional: true });
     expect(PAGE_FILES['page.js']!.binary).toBeUndefined();
+  });
+
+  it('regression: an asset folder from an older release (no brand mark) still loads, and the mark answers 404', async () => {
+    const dist = fakeDist();
+    unlinkSync(join(dist, 'launcher', 'brand-mark.png'));
+    const assets = await loadLauncherAssets(dist);
+    expect(assets.page['brand-mark.png']).toBeUndefined();
+    expect(assets.page['page.js']).toBe('export {};');
+    expect((await request('GET', '/launcher/brand-mark.png', assets)).status).toBe(404);
+    expect((await request('GET', '/', assets)).status).toBe(200);
+  });
+
+  it('a required page file that is missing still fails the load', async () => {
+    const dist = fakeDist();
+    unlinkSync(join(dist, 'launcher', 'launcher.css'));
+    await expect(loadLauncherAssets(dist)).rejects.toThrow(/launcher\.css/);
   });
 
   it('regression: binary files load as exact bytes, text files as strings', async () => {
