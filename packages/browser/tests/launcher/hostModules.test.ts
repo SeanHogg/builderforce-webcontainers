@@ -63,6 +63,36 @@ describe('sw.js egress gate', () => {
   });
 });
 
+describe('sw.js frame-ancestors gate', () => {
+  const PAGE = 'https://localhost:4000';
+  const withAncestors = (ancestors: string) => new URL(`https://k.localhost:4000/__bfwc/sw.js?mode=relay&ancestors=${encodeURIComponent(ancestors)}`);
+
+  it('serves an ancestors entry the launcher vouches for, and refuses one it does not', () => {
+    expect(serviceWorkerAllowed(withAncestors(PAGE), [], [PAGE])).toBe(true);
+    expect(serviceWorkerAllowed(withAncestors(`${PAGE} vscode-webview://abc-1`), [], [PAGE, 'vscode-webview://abc-1'])).toBe(true);
+    expect(serviceWorkerAllowed(withAncestors('https://evil.example'), [], [PAGE])).toBe(false);
+    expect(serviceWorkerAllowed(withAncestors(`${PAGE} https://evil.example`), [], [PAGE])).toBe(false);
+  });
+
+  it('regression: a sw.js query with an unvouched ancestors entry is refused, including when the launcher vouches for none', () => {
+    expect(serviceWorkerAllowed(withAncestors('https://evil.example'))).toBe(false);
+    expect(serviceWorkerAllowed(withAncestors(PAGE))).toBe(false);
+    // a wildcard or keyword is malformed, so the URL is unclean whatever the list holds
+    expect(serviceWorkerAllowed(withAncestors('*'), [], ['*'])).toBe(false);
+    expect(serviceWorkerAllowed(withAncestors("'self'"), [], ["'self'"])).toBe(false);
+    // named twice: the gate and the worker must read the same single value
+    expect(serviceWorkerAllowed(new URL(`${withAncestors(PAGE).href}&ancestors=${encodeURIComponent('https://evil.example')}`), [], [PAGE, 'https://evil.example'])).toBe(false);
+  });
+
+  it('compares case-insensitively: the runtime lowercases, the launcher list may not be', () => {
+    expect(serviceWorkerAllowed(withAncestors('https://localhost:4000'), [], ['HTTPS://Localhost:4000'])).toBe(true);
+  });
+
+  it('a URL naming no ancestors is still served (an older host: the app keeps its own framing controls)', () => {
+    expect(serviceWorkerAllowed(new URL('https://k.localhost:4000/__bfwc/sw.js?mode=relay'), [], [PAGE])).toBe(true);
+  });
+});
+
 describe('ingress proxy helpers', () => {
   it('isLoopbackHostname', () => {
     for (const name of ['localhost', 'a.localhost', '127.0.0.1', '127.5.5.5', '::1', '[::1]']) expect(isLoopbackHostname(name), name).toBe(true);

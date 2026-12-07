@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { attachModeOf, createSwRouter, readBoundedBody, type AttachClient, type AttachMode, type BodySource, type IngressRejection, type PortLike, type SwRouter } from '../src/swRouter.js';
-import { isWireAttached, isWireRequest, previewBase, previewPrefix, randomNonce, type AttachProof } from '../src/protocol.js';
+import { isWireAttached, isWireReply, isWireRequest, previewBase, previewPrefix, randomNonce, type AttachProof } from '../src/protocol.js';
 import { createRecentMap } from '../src/swBindings.js';
 
 /** Each attacher's last nonce per preview id: like the host page, a fresh nonce per attach, chained to the last. */
@@ -110,6 +110,205 @@ describe('createSwRouter', () => {
     expect((await router.respond({ id: 'p1', path: '/', search: '' })).status).toBe(504);
     expect((await router.respond({ id: 'p1', path: '/', search: '' })).status).toBe(200);
     expect(reattached).toBe(1);
+  });
+});
+
+describe('request acknowledgement (liveness vs server latency)', () => {
+  const ask = (router: SwRouter, path = '/') => router.respond({ id: 'p1', path, search: '' });
+  const reply = (port: PortLike, reqId: number, body: string) =>
+    port.onmessage?.({ data: { type: 'response', reqId, status: 200, headers: {}, body } });
+  /** A page that accepts every request at once and answers only when the test says so. */
+  function acceptingPort() {
+    const requests: Array<{ reqId: number; path: string }> = [];
+    const cancels: number[] = [];
+    const port: PortLike & { requests: typeof requests; cancels: number[] } = {
+      requests,
+      cancels,
+      onmessage: null,
+      postMessage(message) {
+        const m = message as { type: string; reqId?: number; path?: string };
+        if (m.type === 'cancel') cancels.push(m.reqId!);
+        if (m.type !== 'request') return;
+        requests.push({ reqId: m.reqId!, path: m.path! });
+        queueMicrotask(() => port.onmessage?.({ data: { type: 'accepted', reqId: m.reqId } }));
+      },
+    };
+    return port;
+  }
+  const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('regression: an accepted request outlives timeoutMs and its port is kept', async () => {
+    let reattached = 0;
+    const router = createSwRouter({ scopePath: '/', timeoutMs: 20, responseTimeoutMs: 1_000, reattachWaitMs: 10, requestReattach() { reattached++; } });
+    const port = acceptingPort();
+    await attachTo(router, 'p1', port);
+    const slow = ask(router, '/slow');
+    await tick(60); // well past timeoutMs: accepted, so not presumed gone
+    reply(port, port.requests[0]!.reqId, 'compiled');
+    expect(await slow).toMatchObject({ status: 200, body: 'compiled' });
+    const next = ask(router, '/next');
+    await tick(5);
+    reply(port, port.requests[1]!.reqId, 'again');
+    expect(await next).toMatchObject({ status: 200, body: 'again' });
+    expect(reattached).toBe(0);
+  });
+
+  it('regression: a slow server does not fail other in-flight requests on the port', async () => {
+    vi.useFakeTimers();
+    try {
+      const router = createSwRouter({ scopePath: '/', timeoutMs: 1_000, responseTimeoutMs: 60, now: () => Date.now(), requestReattach() {} });
+      const port = acceptingPort();
+      await attachTo(router, 'p1', port);
+      const slow = ask(router, '/slow');
+      await vi.advanceTimersByTimeAsync(40);
+      const fast = ask(router, '/fast'); // routed later: its own deadline is still ahead when the slow one expires
+      await vi.advanceTimersByTimeAsync(21);
+      expect(await slow).toMatchObject({ status: 504, body: 'The preview server did not answer in time.' });
+      expect(port.cancels).toEqual([port.requests[0]!.reqId]); // only the slow one was cancelled; the fast one is still pending
+      reply(port, port.requests[1]!.reqId, 'fast');
+      expect(await fast).toMatchObject({ status: 200, body: 'fast' });
+      // The port survives: another request still goes through it.
+      const after = ask(router, '/after');
+      await vi.advanceTimersByTimeAsync(5);
+      reply(port, port.requests[2]!.reqId, 'ok');
+      expect(await after).toMatchObject({ status: 200, body: 'ok' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('regression: a page that never accepts is still presumed gone after timeoutMs', async () => {
+    let reattached = 0;
+    const router = createSwRouter({
+      scopePath: '/',
+      timeoutMs: 10,
+      responseTimeoutMs: 1_000,
+      reattachWaitMs: 10,
+      requestReattach(id) {
+        reattached++;
+        void attachTo(router, id, answeringPort());
+      },
+    });
+    await attachTo(router, 'p1', silentPort());
+    expect(await ask(router)).toMatchObject({ status: 504, body: 'The preview did not answer in time.' });
+    expect((await ask(router)).status).toBe(200); // through the re-attach path
+    expect(reattached).toBe(1);
+  });
+
+  it('ignores an accepted for a request that was sent on another port', async () => {
+    const router = createSwRouter({ scopePath: '/', timeoutMs: 20, responseTimeoutMs: 1_000, reattachWaitMs: 10, requestReattach() {} });
+    /** A page that never answers or accepts by itself; remembers what it was sent. */
+    const recording = () => {
+      const requests: number[] = [];
+      const port: PortLike & { requests: number[] } = {
+        requests,
+        onmessage: null,
+        postMessage(message) {
+          const m = message as { type: string; reqId?: number };
+          if (m.type === 'request') requests.push(m.reqId!);
+        },
+      };
+      return port;
+    };
+    const a = recording();
+    const b = recording();
+    await attachTo(router, 'p1', a);
+    const onA = ask(router, '/a'); // keeps A draining after it is replaced
+    await attachTo(router, 'p1', b); // re-attach: B is current, A is retired
+    const onB = ask(router, '/b');
+    await tick(1);
+    expect(a.requests).toHaveLength(1);
+    expect(b.requests).toHaveLength(1);
+    a.onmessage?.({ data: { type: 'accepted', reqId: b.requests[0] } }); // a real reqId, but B's: must not start the long clock
+    const [, answerB] = await Promise.all([onA, onB]);
+    expect(answerB).toMatchObject({ status: 504, body: 'The preview did not answer in time.' });
+  });
+
+  it('regression: a detach during the accepted phase answers 502, with no later cancel or 504', async () => {
+    vi.useFakeTimers();
+    try {
+      const router = createSwRouter({ scopePath: '/', timeoutMs: 1_000, responseTimeoutMs: 40, now: () => Date.now(), requestReattach() {} });
+      const port = acceptingPort();
+      await attachTo(router, 'p1', port);
+      const answer = ask(router);
+      await vi.advanceTimersByTimeAsync(5); // accepted: the response clock is running
+      expect(router.detach('p1')).toBe(true);
+      expect(await answer).toMatchObject({ status: 502, body: 'The preview detached before it answered.' });
+      await vi.advanceTimersByTimeAsync(80); // past responseTimeoutMs: the cleared clock must not fire
+      expect(port.cancels).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('regression: a duplicate or late accepted is harmless', async () => {
+    vi.useFakeTimers();
+    try {
+      const router = createSwRouter({ scopePath: '/', timeoutMs: 1_000, responseTimeoutMs: 40, now: () => Date.now(), requestReattach() {} });
+      const port = acceptingPort();
+      await attachTo(router, 'p1', port);
+      const answer = ask(router);
+      await vi.advanceTimersByTimeAsync(5);
+      const reqId = port.requests[0]!.reqId;
+      port.onmessage?.({ data: { type: 'accepted', reqId } }); // a duplicate while waiting: no second clock
+      reply(port, reqId, 'done');
+      expect(await answer).toMatchObject({ status: 200, body: 'done' });
+      port.onmessage?.({ data: { type: 'accepted', reqId } }); // late: the request is over
+      await vi.advanceTimersByTimeAsync(80);
+      expect(port.cancels).toEqual([]);
+      const next = ask(router, '/next');
+      await vi.advanceTimersByTimeAsync(5);
+      reply(port, port.requests[1]!.reqId, 'again');
+      expect(await next).toMatchObject({ status: 200, body: 'again' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('regression: an accepted then streamed request has its clock cleared, so the stream outlives responseTimeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      const router = createSwRouter({ scopePath: '/', timeoutMs: 1_000, responseTimeoutMs: 20, now: () => Date.now(), requestReattach() {} });
+      const port = acceptingPort();
+      await attachTo(router, 'p1', port);
+      const answer = ask(router, '/__port/3000/events');
+      await vi.advanceTimersByTimeAsync(5);
+      const reqId = port.requests[0]!.reqId;
+      port.onmessage?.({ data: { type: 'response', reqId, status: 200, headers: { 'content-type': 'text/event-stream' }, body: null, streaming: true } });
+      const res = await answer;
+      expect(res.status).toBe(200);
+      await vi.advanceTimersByTimeAsync(60); // three times responseTimeoutMs
+      port.onmessage?.({ data: { type: 'chunk', reqId, data: new TextEncoder().encode('data: late').buffer } });
+      expect(new TextDecoder().decode(((await (res.body as ReadableStream<Uint8Array>).getReader().read()).value) as Uint8Array)).toBe('data: late');
+      expect(port.cancels).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('regression: one deadline from routing: a request accepted late still 504s at responseTimeoutMs, not at accept + responseTimeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      const router = createSwRouter({ scopePath: '/', timeoutMs: 1_000, responseTimeoutMs: 60, now: () => Date.now(), requestReattach() {} });
+      const port = acceptingPort();
+      port.postMessage = (message) => void ((message as { type: string; reqId?: number }).type === 'request' && port.requests.push({ reqId: (message as { reqId: number }).reqId, path: '' })); // no auto-accept
+      await attachTo(router, 'p1', port);
+      let settled: { status: number; body: unknown } | undefined;
+      void ask(router).then((res) => (settled = res));
+      await vi.advanceTimersByTimeAsync(40);
+      port.onmessage?.({ data: { type: 'accepted', reqId: port.requests[0]!.reqId } }); // 40 ms in: 20 ms of the deadline left
+      await vi.advanceTimersByTimeAsync(19);
+      expect(settled).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(settled).toMatchObject({ status: 504, body: 'The preview server did not answer in time.' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('isWireReply accepts an accepted message and rejects one without a reqId', () => {
+    expect(isWireReply({ type: 'accepted', reqId: 1 })).toBe(true);
+    expect(isWireReply({ type: 'accepted' })).toBe(false);
   });
 });
 

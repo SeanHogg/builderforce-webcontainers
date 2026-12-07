@@ -15,20 +15,22 @@
  * attempt one with any query (it is same-origin with `sw.js`). So the embedder's
  * server gate is the enforcement (README › Preview origin headers): it serves
  * `sw.js` only when `policy` verifies for that origin and `egress`/`report` are
- * within what that policy grants, refuses every query key it does not check and
+ * within what that policy grants and every `ancestors` entry is a framer the
+ * embedder itself vouches for (the worker replaces the app's framing controls
+ * with them, so a forged one would let any same-site page frame the preview), refuses every query key it does not check and
  * any key named twice (`relayConfigOf` reads such a URL as carrying nothing), and
  * refuses `csp` (which turns the WHOLE preview CSP report-only) unless the
  * deployment deliberately runs report-only. Without a `policy`, it serves
  * `sw.js` only with egress within the package CDN's origins. Nothing here can
  * tell a host-made URL from a preview-made one: there is no second check.
  */
-import { cspReportUrlOf, egressSources } from './previewCsp.js';
+import { cspReportUrlOf, egressSources, frameAncestorSources } from './previewCsp.js';
 import { WORKER_POLICY_ID } from './relayWorker.js';
 import { repeatsAKey } from './previewCsp.js';
 import { serviceWorkerConfigOf } from './previewHeaders.js';
 
 /** The query parameters the configuration travels in (relay URL → worker URL). */
-const PARAMS = { egress: 'egress', cdn: 'cdn', policy: 'policy', report: 'report', csp: 'csp' } as const;
+const PARAMS = { egress: 'egress', cdn: 'cdn', policy: 'policy', report: 'report', csp: 'csp', ancestors: 'ancestors' } as const;
 
 /** How the runtime's preview CSP is stamped: enforced (`Content-Security-Policy`), or report-only (`Content-Security-Policy-Report-Only`, migrations only). */
 export type PreviewCspMode = 'enforce' | 'report-only';
@@ -44,6 +46,12 @@ export interface RelayConfig {
   report?: string;
   /** `report-only` stamps the policy report-only (travels as `csp=report-only`); anything else enforces it. */
   cspMode?: PreviewCspMode;
+  /**
+   * The pages allowed to frame this origin's previews: exact origins only (`isFrameAncestorSource`: https, loopback http,
+   * `vscode-webview:`), at most 8. When present the worker REPLACES the app's own framing controls with
+   * `frame-ancestors 'self' <these>` (previewCsp.ts); absent, the app's are left as sent. Travels as `ancestors`, space-separated.
+   */
+  ancestors?: readonly string[];
 }
 
 /** The configuration as the worker trusts it: every part checked, anything malformed dropped. */
@@ -55,14 +63,18 @@ export interface CheckedRelayConfig {
   report?: string;
   /** Present only when report-only: absent (or malformed) means enforce. */
   cspMode?: 'report-only';
+  /** Present only when non-empty: well-formed, lowercased, deduplicated, at most 8. */
+  ancestors?: string[];
 }
 
 /** Check a configuration: egress narrowed to well-formed sources, a malformed policy id or report URL dropped. */
 export function checkRelayConfig(config: RelayConfig): CheckedRelayConfig {
   const egress = egressSources(config.egress);
   const cdn = egressSources(config.cdn).filter((origin) => egress.includes(origin));
+  const ancestors = frameAncestorSources(config.ancestors);
   return {
     egress,
+    ...(ancestors.length > 0 ? { ancestors } : {}),
     ...(cdn.length > 0 ? { cdn } : {}),
     ...(typeof config.policy === 'string' && WORKER_POLICY_ID.test(config.policy) ? { policy: config.policy } : {}),
     ...(cspReportUrlOf(config.report) ? { report: cspReportUrlOf(config.report) } : {}),
@@ -79,6 +91,7 @@ function writeConfig(url: URL, config: RelayConfig): URL {
   if (checked.cdn) url.searchParams.set(PARAMS.cdn, checked.cdn.join(' '));
   if (checked.report) url.searchParams.set(PARAMS.report, checked.report);
   if (checked.cspMode) url.searchParams.set(PARAMS.csp, checked.cspMode);
+  if (checked.ancestors) url.searchParams.set(PARAMS.ancestors, checked.ancestors.join(' '));
   return url;
 }
 
@@ -93,9 +106,11 @@ export function relayConfigOf(href: string): CheckedRelayConfig {
   try {
     const params = new URL(href).searchParams;
     if (repeatsAKey(params)) return { egress: [] };
+    const parsed = serviceWorkerConfigOf(href);
     return checkRelayConfig({
-      egress: serviceWorkerConfigOf(href).egress,
-      cdn: serviceWorkerConfigOf(href).cdn,
+      egress: parsed.egress,
+      cdn: parsed.cdn,
+      ancestors: parsed.ancestors,
       policy: params.get(PARAMS.policy) ?? undefined,
       report: params.get(PARAMS.report) ?? undefined,
       cspMode: params.get(PARAMS.csp) === 'report-only' ? 'report-only' : undefined,
@@ -129,11 +144,22 @@ export function serviceWorkerRegistrationError(scriptUrl: string, error: unknown
     ...(config.policy ? [`policy: ${config.policy}`] : []),
     ...(config.report ? [`report: ${config.report}`] : []),
     ...(config.cspMode ? [`csp: ${config.cspMode}`] : []),
+    ...(config.ancestors ? [`ancestors: ${config.ancestors.join(' ')} (the pages allowed to frame the preview; the gate must vouch for each)`] : []),
   ];
   return new Error(
     `Registering the preview service worker ${where} failed: ${reason}. If the server refused sw.js (403), its gate does not grant ` +
       `this configuration — ${carried.join('; ')}. A custom \`cdn\`'s origins are part of the egress, so the gate (and any signed policy) must grant them too.`,
   );
+}
+
+/**
+ * The pages the host vouches may frame its previews: `override` (the runtime option `previewFrameAncestors`, for a nested host
+ * such as a VS Code webview framing the app) when given, else the page that frames the relay and the previews, `pageOrigin`.
+ * An empty override is "use the default": it must not silently turn the framing replacement off.
+ * Unchecked: `relayConfigUrl` drops anything malformed.
+ */
+export function hostFrameAncestors(pageOrigin: string, override?: readonly string[]): readonly string[] {
+  return override && override.length > 0 ? override : [pageOrigin];
 }
 
 /** The relay URL the host frames for an origin: `relayUrl` with `config` in its query. */

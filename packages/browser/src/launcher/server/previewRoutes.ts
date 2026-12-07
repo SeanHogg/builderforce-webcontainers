@@ -90,7 +90,7 @@ export async function servePreviewOrigin(req: IncomingMessage, res: ServerRespon
     if (req.headers['service-worker'] !== undefined && script !== 'sw.js') return refused();
     if (script === 'relay.html') return send(req, res, 200, relayHeaders(frameAncestors), context.assets.relayHtml);
     if (script === 'sw.js') {
-      if (!serviceWorkerAllowed(url, context.egress?.())) return refused();
+      if (!serviceWorkerAllowed(url, context.egress?.(), frameAncestors)) return refused();
       return send(req, res, 200, serviceWorkerHeaders(serviceWorkerConfigOf(url.href).cdn), context.assets.scripts['sw.js']);
     }
     const ownPaths = script === 'dotnet-worker.js' && context.dotnetDir ? dotnetSources(host, context.hosts) : [];

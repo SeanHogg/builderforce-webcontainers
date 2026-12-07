@@ -19,7 +19,7 @@
  * workspace's ports (see `PreviewOrigins.mayServe`).
  */
 import { parsePortPath, type DevServer, type PortCookieJars } from '@seanhogg/builderforce-webcontainers-core';
-import { isPortPath, isWireAttached, isWireCancel, isWireRequest, randomNonce, type WireIngress, type WireReply, type WireResponse } from './protocol.js';
+import { isPortPath, isWireAttached, isWireCancel, isWireRequest, randomNonce, type WireAccepted, type WireIngress, type WireReply, type WireResponse } from './protocol.js';
 import type { IngressView } from './previewIngress.js';
 import { createPortResponder, type ProcessHost } from './node/index.js';
 import type { PreviewTransport } from './transport.js';
@@ -32,7 +32,8 @@ export function toWire(reqId: number, served: Awaited<ReturnType<DevServer['hand
   return { message: { type: 'response', reqId, status: served.status, headers: served.headers, body }, transfer: [body] };
 }
 
-const FORBIDDEN = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
+/** The headers of every plain-text error this module answers with (a refusal, a failed server). */
+const TEXT_NO_STORE = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
 
 export interface PreviewAttachOptions {
   transport: PreviewTransport;
@@ -65,7 +66,7 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
 
   const refuse = (reqId: number, reply: (message: WireReply, transfer: Transferable[]) => void, port?: number) => {
     options.onRefused?.(port);
-    reply({ type: 'response', reqId, status: 403, headers: FORBIDDEN, body: 'This preview origin may not reach that server.' }, []);
+    reply({ type: 'response', reqId, status: 403, headers: TEXT_NO_STORE, body: 'This preview origin may not reach that server.' }, []);
   };
 
   const attach = () => {
@@ -87,6 +88,8 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
       if (isWireCancel(event.data)) return ports.cancel(event.data.reqId);
       if (!isWireRequest(event.data)) return;
       const request = event.data;
+      // Tell the worker the page is alive and has the request, before anything slow: the head follows.
+      reply({ type: 'accepted', reqId: request.reqId } satisfies WireAccepted, []);
       if (isPortPath(request.path)) {
         const port = parsePortPath(request.path)?.port;
         if (port === undefined) return refuse(request.reqId, reply, port);
@@ -101,8 +104,13 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
         return ports.serve(request, reply);
       }
       if (!options.server) return refuse(request.reqId, reply);
-      const { message, transfer } = toWire(request.reqId, await options.server.handle(request.path, request.search));
-      reply(message, transfer);
+      try {
+        const { message, transfer } = toWire(request.reqId, await options.server.handle(request.path, request.search));
+        reply(message, transfer);
+      } catch (error) {
+        // The request was accepted, so the worker waits for an answer: a throwing server (a malformed URL) answers 500.
+        reply({ type: 'response', reqId: request.reqId, status: 500, headers: TEXT_NO_STORE, body: `The preview server failed: ${error instanceof Error ? error.message : String(error)}` }, []);
+      }
     };
     transport.attach(id, channel.port2, previous === undefined ? { nonce } : { nonce, previous });
     sendIngress(); // queued on the port until the worker takes it: one per attach (empty included), so a restarted worker knows it has the table

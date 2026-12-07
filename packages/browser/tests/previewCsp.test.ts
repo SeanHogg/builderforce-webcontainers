@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSP_REPORT_GROUP, cspReportUrlOf, egressSources, narrowCookieDomain, previewDocumentPolicy, stampPreviewResponse } from '../src/previewCsp.js';
+import { CSP_REPORT_GROUP, cspReportUrlOf, egressSources, narrowCookieDomain, previewDocumentPolicy, stampPreviewResponse, withoutFrameAncestors, frameAncestorSources, isFrameAncestorSource, MAX_FRAME_ANCESTORS } from '../src/previewCsp.js';
 import { headerKey, headerKeys, withoutHeader } from '../src/shared/headers.js';
 import { relayWorkerUrl } from '../src/relayWorker.js';
 
@@ -111,6 +111,181 @@ describe('the stamp on every service-worker response', () => {
     expect(narrowCookieDomain(`sid=1; Domain=${HOST}`, HOST)).toBe(`sid=1; Domain=${HOST}`);
     expect(narrowCookieDomain(`sid=1; Domain=.${HOST.toUpperCase()}`, HOST)).toBe(`sid=1; Domain=.${HOST.toUpperCase()}`);
     expect(stamped({ 'Set-Cookie': 'a=1; Domain=preview.example.com', 'set-cookie': 'b=2' })['set-cookie']).toBe('a=1, b=2');
+  });
+});
+
+describe('withoutFrameAncestors', () => {
+  it('removes a lone frame-ancestors directive among others', () => {
+    expect(withoutFrameAncestors("default-src 'self'; frame-ancestors 'self'; img-src *")).toBe("default-src 'self'; img-src *");
+  });
+
+  it('matches the name case-insensitively and tolerates extra whitespace', () => {
+    expect(withoutFrameAncestors("default-src 'self';   FRAME-ANCESTORS  'self' https://a.example  ; img-src *")).toBe("default-src 'self'; img-src *");
+  });
+
+  it('removes it from the start, the middle and the end', () => {
+    expect(withoutFrameAncestors("frame-ancestors 'none'; img-src *")).toBe('img-src *');
+    expect(withoutFrameAncestors("img-src *; frame-ancestors 'none'; font-src *")).toBe('img-src *; font-src *');
+    expect(withoutFrameAncestors("img-src *; frame-ancestors 'none'")).toBe('img-src *');
+  });
+
+  it("returns '' when frame-ancestors was all there was", () => {
+    expect(withoutFrameAncestors("frame-ancestors 'self'")).toBe('');
+    expect(withoutFrameAncestors("  Frame-Ancestors 'self';  ")).toBe('');
+  });
+
+  it('keeps the other directives in order, and tolerates a trailing semicolon', () => {
+    expect(withoutFrameAncestors("a-src 1; frame-ancestors 'self'; b-src 2; c-src 3;")).toBe('a-src 1; b-src 2; c-src 3');
+  });
+
+  it('leaves a value with no frame-ancestors as it was', () => {
+    expect(withoutFrameAncestors("default-src 'self'; img-src *")).toBe("default-src 'self'; img-src *");
+    expect(withoutFrameAncestors('')).toBe('');
+  });
+});
+
+describe('the frame-ancestor source validator', () => {
+  it('accepts exact https, loopback http and vscode-webview origins', () => {
+    for (const ok of ['https://host.example', 'https://host.example:8443', 'http://localhost', 'http://localhost:4000', 'http://127.0.0.1:4000', 'vscode-webview://abc-123']) {
+      expect(isFrameAncestorSource(ok), ok).toBe(true);
+    }
+  });
+
+  it('refuses wildcards, keywords, paths, other http hosts, other schemes and injection', () => {
+    for (const bad of ['*', 'https://*.example', "'self'", "'none'", 'http://host.example', 'https://host.example/', 'https://host.example/x', 'host.example', 'file://x', 'https://host.example;', 'https://a.example https://b.example', 'https://HOST.example', 'https://host.example,', "https://host.example'", 'https://host.example\\', 'https://host.example\n', 'https://host.example;script-src', 'https://u@host.example', 'https://host.example?x', 'https://host.example#x', 5, undefined]) {
+      expect(isFrameAncestorSource(bad), String(bad)).toBe(false);
+    }
+  });
+
+  it('frameAncestorSources lowercases, dedupes, drops malformed entries and caps at 8', () => {
+    expect(frameAncestorSources(['HTTPS://Host.Example', 'https://host.example', '*', 'https://ok.example'])).toEqual(['https://host.example', 'https://ok.example']);
+    expect(frameAncestorSources('https://host.example')).toEqual([]);
+    const many = Array.from({ length: MAX_FRAME_ANCESTORS + 3 }, (_, index) => `https://h${index}.example`);
+    expect(frameAncestorSources(many)).toHaveLength(8);
+    expect(MAX_FRAME_ANCESTORS).toBe(8);
+  });
+});
+
+describe("the host's framing controls replace the app's on a stamped response", () => {
+  const policy = previewDocumentPolicy(['https://api.example.com'], { host: HOST });
+  const ANCESTOR = 'https://host.example';
+  const ours = `frame-ancestors 'self' ${ANCESTOR}`;
+  const frameAncestors = [ANCESTOR];
+  const builderforce = {
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline'",
+  };
+
+  it("with frameAncestors the app's X-Frame-Options and frame-ancestors are gone and ours ends the enforced header", () => {
+    const out = stampPreviewResponse({ ...builderforce }, { policy, host: HOST, frameAncestors });
+    expect(headerKeys(out, 'x-frame-options')).toEqual([]);
+    const csp = out['content-security-policy']!;
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("base-uri 'self'");
+    expect(csp.endsWith(`, ${policy}, ${ours}`)).toBe(true);
+    // the app's own frame-ancestors is not among the policies: ours is the only one
+    expect(csp.match(/frame-ancestors/g)).toHaveLength(1);
+    expect(policy).not.toContain('frame-ancestors');
+  });
+
+  it('names every ancestor, after the app policy and ours', () => {
+    const out = stampPreviewResponse({ 'X-Frame-Options': 'DENY' }, { policy, host: HOST, frameAncestors: [ANCESTOR, 'vscode-webview://abc-1'] });
+    expect(out['content-security-policy']).toBe(`${policy}, frame-ancestors 'self' ${ANCESTOR} vscode-webview://abc-1`);
+  });
+
+  it('regression: an app with no framing headers gets no frame-ancestors from the worker even when ancestors are configured', () => {
+    const headers = { 'content-type': 'text/html', 'Content-Security-Policy': "default-src 'none'; img-src 'none'" };
+    const out = stampPreviewResponse({ ...headers }, { policy, host: HOST, frameAncestors });
+    expect(out).toEqual(stampPreviewResponse({ ...headers }, { policy, host: HOST }));
+    expect(out['content-security-policy']).not.toContain('frame-ancestors');
+    const bare = stampPreviewResponse({}, { policy, host: HOST, frameAncestors, reportOnly: true });
+    expect(bare).toEqual(stampPreviewResponse({}, { policy, host: HOST, reportOnly: true }));
+    expect(headerKeys(bare, 'content-security-policy')).toEqual([]);
+  });
+
+  it('a frame-ancestors in the app report-only CSP alone counts as the app carrying framing controls', () => {
+    const out = stampPreviewResponse({ 'Content-Security-Policy-Report-Only': "frame-ancestors 'none'" }, { policy, host: HOST, frameAncestors });
+    expect(out['content-security-policy']).toBe(`${policy}, ${ours}`);
+  });
+
+  it('every spelling of X-Frame-Options is removed', () => {
+    const out = stampPreviewResponse({ 'x-frame-options': 'DENY', 'X-FRAME-OPTIONS': 'SAMEORIGIN', 'content-type': 'text/html' }, { policy, host: HOST, frameAncestors });
+    expect(headerKeys(out, 'x-frame-options')).toEqual([]);
+    expect(out['content-type']).toBe('text/html');
+  });
+
+  it("report-only mode puts our frame-ancestors in the ENFORCED header, folded to the lowercase key like every header we rewrite, after the app's own policy", () => {
+    const out = stampPreviewResponse({ 'Content-Security-Policy': "script-src 'self'", 'X-Frame-Options': 'DENY' }, { policy, host: HOST, reportOnly: true, frameAncestors });
+    expect(out['content-security-policy']).toBe(`script-src 'self', ${ours}`);
+    expect(out['Content-Security-Policy']).toBeUndefined();
+    expect(out['content-security-policy-report-only']).toBe(policy);
+    expect(headerKeys(out, 'x-frame-options')).toEqual([]);
+  });
+
+  it('report-only mode with no app CSP still enforces ours', () => {
+    const out = stampPreviewResponse({ 'x-frame-options': 'DENY' }, { policy, host: HOST, reportOnly: true, frameAncestors });
+    expect(out['content-security-policy']).toBe(ours);
+    expect(out['content-security-policy-report-only']).toBe(policy);
+  });
+
+  it("report-only mode strips frame-ancestors from the app's enforced and report-only CSP, then adds ours to the enforced one", () => {
+    const out = stampPreviewResponse(
+      { ...builderforce, 'Content-Security-Policy-Report-Only': "img-src 'none'; frame-ancestors 'none'" },
+      { policy, host: HOST, reportOnly: true, frameAncestors },
+    );
+    expect(headerKeys(out, 'x-frame-options')).toEqual([]);
+    expect(out['content-security-policy']).toBe(`default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline', ${ours}`);
+    expect(out['content-security-policy-report-only']).toBe(`img-src 'none', ${policy}`);
+  });
+
+  it('enforced mode strips frame-ancestors from the app report-only CSP too, and drops it when nothing remains', () => {
+    const kept = stampPreviewResponse({ 'Content-Security-Policy-Report-Only': "img-src 'none'; frame-ancestors 'none'" }, { policy, host: HOST, frameAncestors });
+    expect(kept['content-security-policy-report-only']).toBe("img-src 'none'");
+    expect(kept['content-security-policy']).toBe(`${policy}, ${ours}`);
+    const dropped = stampPreviewResponse({ 'Content-Security-Policy-Report-Only': "frame-ancestors 'none'" }, { policy, host: HOST, frameAncestors });
+    expect(headerKeys(dropped, 'content-security-policy-report-only')).toEqual([]);
+  });
+
+  it('a comma-separated app policy that is only frame-ancestors disappears, leaving no empty fragment', () => {
+    const out = stampPreviewResponse({ 'Content-Security-Policy': "img-src 'none', frame-ancestors 'self', font-src 'none'" }, { policy, host: HOST, frameAncestors });
+    expect(out['content-security-policy']).toBe(`img-src 'none', font-src 'none', ${policy}, ${ours}`);
+    expect(out['content-security-policy']).not.toMatch(/,\s*,/);
+    const only = stampPreviewResponse({ 'Content-Security-Policy': "frame-ancestors 'self'" }, { policy, host: HOST, frameAncestors });
+    expect(only['content-security-policy']).toBe(`${policy}, ${ours}`);
+  });
+
+  it('an empty frameAncestors list is the same as none', () => {
+    const headers = { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" };
+    expect(stampPreviewResponse({ ...headers }, { policy, host: HOST, frameAncestors: [] })).toEqual(stampPreviewResponse({ ...headers }, { policy, host: HOST }));
+  });
+
+  it("regression: without frameAncestors the app's X-Frame-Options and frame-ancestors are kept exactly (the safe default)", () => {
+    const out = stampPreviewResponse({ ...builderforce }, { policy, host: HOST });
+    expect(out['X-Frame-Options']).toBe('SAMEORIGIN');
+    expect(out['content-security-policy']).toBe(`${builderforce['Content-Security-Policy']}, ${policy}`);
+    expect(out['content-security-policy']).toContain("frame-ancestors 'self'; script-src");
+  });
+
+  it("regression: without frameAncestors the app's framing headers survive in both CSP headers and every spelling", () => {
+    const out = stampPreviewResponse(
+      { 'x-frame-options': 'DENY', 'X-FRAME-OPTIONS': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'none'; img-src 'none'", 'Content-Security-Policy-Report-Only': "frame-ancestors 'self'" },
+      { policy, host: HOST },
+    );
+    expect(out['x-frame-options']).toBe('DENY');
+    expect(out['X-FRAME-OPTIONS']).toBe('SAMEORIGIN');
+    expect(out['content-security-policy']).toBe(`frame-ancestors 'none'; img-src 'none', ${policy}`);
+    expect(out['Content-Security-Policy-Report-Only']).toBe("frame-ancestors 'self'");
+    expect(out['content-security-policy']).not.toContain(ANCESTOR);
+  });
+
+  it('regression: an app with no framing headers and no frameAncestors is stamped exactly as before', () => {
+    const out = stampPreviewResponse({ 'content-type': 'text/html', 'Content-Security-Policy': "default-src 'none'; img-src 'none'" }, { policy, host: HOST });
+    expect(out).toEqual({
+      'content-type': 'text/html',
+      'content-security-policy': `default-src 'none'; img-src 'none', ${policy}`,
+      'x-content-type-options': 'nosniff',
+      'origin-agent-cluster': '?1',
+    });
   });
 });
 

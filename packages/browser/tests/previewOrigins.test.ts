@@ -29,7 +29,7 @@ const TEMPLATE = previewOriginTemplate('https://{key}.preview.example.com');
 const appOrigin = (applicationId: string, runtimeId = 'project-1') => `https://${previewOriginKey(runtimeId, applicationId)}.preview.example.com`;
 const noWorker = () => ({ onmessage: null, postMessage() {}, terminate() {} });
 
-type Extra = Pick<PreviewOriginsOptions, 'sharedPreviewOrigin' | 'previewEgress' | 'cspReportUrl' | 'createWorker'>;
+type Extra = Pick<PreviewOriginsOptions, 'sharedPreviewOrigin' | 'previewEgress' | 'cspReportUrl' | 'createWorker' | 'frameAncestors'>;
 
 function origins(options: { previewOrigin?: typeof TEMPLATE; workerPolicy?: string | ((applicationId: string) => string | undefined); runtimeId?: string } & Extra = {}) {
   const shared = fakeTransport('https://preview.example.com');
@@ -45,6 +45,7 @@ function origins(options: { previewOrigin?: typeof TEMPLATE; workerPolicy?: stri
     sharedPreviewOrigin: options.sharedPreviewOrigin,
     previewEgress: options.previewEgress,
     cspReportUrl: options.cspReportUrl,
+    frameAncestors: options.frameAncestors,
     createWorker: options.createWorker,
     open: (url) => {
       const fake = fakeTransport(new URL(url).origin);
@@ -199,6 +200,13 @@ describe('per-application preview origins', () => {
     set.createWorker!('node', 'shop');
     expect(relayConfigOf(opened[0]!.url)).toEqual({ egress: ['https://api.shop.example'], policy: 'signed.shop', report: 'https://api.example.com/csp' });
     expect(new URL(opened[0]!.url).pathname).toBe('/__bfwc/relay.html');
+  });
+
+  it("frames each application's relay with the host's frame ancestors, so the worker can replace the app's framing controls", () => {
+    const { set, opened } = origins({ previewOrigin: TEMPLATE, frameAncestors: [PAGE] });
+    set.createWorker!('node', 'shop');
+    expect(relayConfigOf(opened[0]!.url)).toEqual({ egress: [], ancestors: [PAGE] });
+    expect(new URL(opened[0]!.url).searchParams.get('ancestors')).toBe(PAGE);
   });
 
   it("starts an application's Workers under its egress policy id, and the workspace's under none", () => {

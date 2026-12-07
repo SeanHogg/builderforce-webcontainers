@@ -30,7 +30,7 @@ import { listenToPreviewBridge } from './previewBridge.js';
 import { openRelay, relayTransport, sameOriginTransport, type PreviewTransport } from './transport.js';
 import { attachPreview } from './previewAttach.js';
 import { checkPreviewOrigins } from './previewOrigin.js';
-import { relayConfigUrl } from './relayConfig.js';
+import { hostFrameAncestors, relayConfigUrl } from './relayConfig.js';
 import { createShieldTelemetry } from './security/shieldTelemetry.js';
 import { createListeners } from './app/listeners.js';
 import { createPreviewOrigins } from './previewOrigins.js';
@@ -78,7 +78,9 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
   /** The egress a preview origin's responses may reach (host-side; never from an attach): the package CDN's origins plus the embedder's. */
   const previewEgress = createPreviewEgress(options);
   // The shared origin's worker takes its egress, report endpoint and CSP mode from its own URL (`relayConfig`).
-  const sharedConfig = { egress: previewEgress(undefined), cdn: cdnOrigins, report: options.cspReportUrl, cspMode: options.previewCspMode };
+  // `ancestors`: who may frame the previews. The worker replaces an app's own framing controls with them, so the embedder's gate must vouch for each.
+  const frameAncestors = hostFrameAncestors(location.origin, options.previewFrameAncestors);
+  const sharedConfig = { egress: previewEgress(undefined), cdn: cdnOrigins, report: options.cspReportUrl, cspMode: options.previewCspMode, ancestors: frameAncestors };
   const transport = await diagnostics.time(
     'serviceWorker.ready',
     options.relayUrl
@@ -123,6 +125,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     cdnOrigins,
     cspReportUrl: options.cspReportUrl,
     cspMode: options.previewCspMode,
+    frameAncestors,
     runtimeId: id,
     workerPolicy: options.workerPolicy,
     createWorker: options.node?.createWorker,

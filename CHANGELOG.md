@@ -5,6 +5,25 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.51
+
+- **Async lowering accepts `@babel/standalone`.** Set `BFWC_ASYNC_CONTEXT_LOWERING` to the package name (the older
+  `BFWC_ASYNC_CONTEXT_SWC` still works). SWC 1.16.30 drops the return of async arrows that use `super`
+  (swc-project/swc#12883), which made Next 15 dev answer every page with 404.
+- **Apps that forbid framing now show in the preview.** Next, Rails, Django and helmet send `X-Frame-Options` or
+  `frame-ancestors 'self'` by default, which left the preview pane blank. The host now vouches for the pages that
+  may frame its previews (`ancestors` on the relay and `sw.js` URLs, the host page's origin by default, or the
+  `previewFrameAncestors` option). When an app's response carries framing controls, the service worker replaces
+  them with `frame-ancestors 'self' <those pages>`, which is always enforced, even in report-only mode. Responses
+  without framing controls are unchanged. Embedders that serve `sw.js` must allow the new `ancestors` key and refuse
+  any entry they do not vouch for, and must upgrade that gate before the runtime (README › Upgrade notes). A
+  `sw.js` URL without `ancestors` leaves the app's own framing headers as they were.
+- **A slow dev server no longer takes the preview down.** The page now acknowledges each request (`accepted`).
+  After that, the request may take up to `responseTimeoutMs` (290 s from when it was routed) to answer, which covers a
+  dev server compiling a route on first request. If it doesn't, it gets a 504 "The preview server did not answer
+  in time." and the request is cancelled on the page; other requests are not affected. Only a page that never
+  acknowledges within `timeoutMs` (30 s) is treated as gone and has its port released, as before.
+
 ## What's new in 2026.11.50
 
 - **Services that opt in get per-request async context.** A service can ask for per-request context, and a guest SWC

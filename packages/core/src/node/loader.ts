@@ -64,7 +64,7 @@ export function createModuleSystem(options: LoaderOptions) {
   const globalNames = Object.keys(options.globals);
   const globalValues = globalNames.map((n) => options.globals[n]);
   let main: NodeModule | undefined;
-  // Opt-in (BFWC_ASYNC_CONTEXT_SWC): the guest SWC package named by the process's env is resolved from its cwd, as its own `require` would.
+  // Opt-in (BFWC_ASYNC_CONTEXT_LOWERING, or the older BFWC_ASYNC_CONTEXT_SWC): the guest SWC or @babel/standalone package named by the process's env is resolved from its cwd, as its own `require` would.
   const proc = () => options.globals.process as { env?: Record<string, string | undefined>; cwd?(): string } | undefined;
   const asyncLowering = createAsyncLowering({
     env: () => proc()?.env,

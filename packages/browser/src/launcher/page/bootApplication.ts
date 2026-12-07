@@ -72,6 +72,8 @@ export function runtimeOptionsFor(info: LaunchInfo, deps: Pick<BootDeps, 'previe
     root: LAUNCH_PROJECT_ROOT,
     ...(info.page !== undefined ? { page: info.page } : {}),
     node: { workerUrl: info.hostWorkerUrl },
+    // Exactly what the launcher's sw.js gate vouches for (nested hosts, e.g. a webview, are in it).
+    ...(info.frameAncestors && info.frameAncestors.length > 0 ? { previewFrameAncestors: info.frameAncestors } : {}),
     php: deps.phpOptions,
     ...(info.dotnet.bundleUrl ? { dotnet: { bundleUrl: info.dotnet.bundleUrl } } : {}),
   };

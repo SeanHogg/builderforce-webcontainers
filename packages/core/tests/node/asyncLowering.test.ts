@@ -220,6 +220,163 @@ describe('async lowering (BFWC_ASYNC_CONTEXT_SWC)', () => {
     });
   });
 
+  describe('providers: SWC and Babel shapes', () => {
+    const repro = [
+      'class A { async h() { return 1; } }',
+      'class B extends A { async h() { const r = await t(async () => { await 0; return await super.h(); }); const r2 = await t(async () => super.h()); return [r, r2]; } m() { return t(async () => super.h()); } }',
+      'function t(f) { return f(); }',
+    ].join('\n');
+    const SWC_ENV = 'BFWC_ASYNC_CONTEXT_SWC';
+    const LOWERING_ENV = 'BFWC_ASYNC_CONTEXT_LOWERING';
+
+    /** A host whose `load` hands back `pkgs[name]`, recording every name asked for. */
+    function hostOf(env: Record<string, string>, pkgs: Record<string, unknown>) {
+      const loaded: string[] = [];
+      const lowering = createAsyncLowering({ env: () => env, cwd: () => '/', load: (name) => (loaded.push(name), pkgs[name]) });
+      return { lowering, loaded };
+    }
+
+    it('regression: a Babel provider lowers an async arrow that uses super and keeps its return value', async () => {
+      const babel = await import('@babel/standalone');
+      const { lowering } = hostOf({ [LOWERING_ENV]: '@babel/standalone' }, { '@babel/standalone': babel });
+      const lowered = lowering.lower(repro, '/repro.js', false);
+      expect(lowered).toMatch(/_asyncToGenerator/);
+      const B = new Function(`${lowered}\nreturn B;`)();
+      const b = new B();
+      expect([await b.h(), await b.m()]).toEqual([[1, 1], 1]);
+    });
+
+    it('regression: the same repro through the SWC shape still uses transformSync, never transform', () => {
+      const calls: string[] = [];
+      const swc = {
+        transformSync: (code: string) => (calls.push('transformSync'), { code: `/* _async_to_generator */ ${code}` }),
+        transform: () => (calls.push('transform'), { code: '' }),
+      };
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'swc' }, { swc });
+      expect(lowering.lower(repro, '/repro.js', false)).toContain('_async_to_generator');
+      expect(calls).toEqual(['transformSync']);
+    });
+
+    it('detects the Babel shape (transform + availablePlugins), on the package or its default, and passes Babel options', () => {
+      const seen: Array<{ code: string; options: Record<string, any> }> = [];
+      const babel = {
+        availablePlugins: {},
+        transform: (code: string, options: Record<string, any>) => (seen.push({ code, options }), { code: `/* _asyncToGenerator */ ${code}` }),
+      };
+      for (const pkg of [babel, { default: babel }]) {
+        const { lowering } = hostOf({ [LOWERING_ENV]: 'b' }, { b: pkg });
+        expect(lowering.lower('async () => 1;', '/a.mjs', true)).toContain('_asyncToGenerator');
+      }
+      expect(seen).toHaveLength(2);
+      expect(seen[0]!.options).toEqual({
+        filename: '/a.mjs',
+        sourceType: 'module',
+        babelrc: false,
+        configFile: false,
+        compact: false,
+        retainLines: true,
+        sourceMaps: false,
+        parserOpts: { allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true },
+        plugins: ['transform-async-to-generator', 'transform-async-generator-functions'],
+      });
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'b' }, { b: babel });
+      lowering.lower('async () => 1;', '/c.js', false);
+      expect(seen[2]!.options).toMatchObject({ sourceType: 'script', parserOpts: { allowReturnOutsideFunction: true, allowAwaitOutsideFunction: false } });
+    });
+
+    it('keeps Babel output only when it carries a Babel helper', () => {
+      const babel = { availablePlugins: {}, transform: (code: string) => ({ code }) };
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'b' }, { b: babel });
+      expect(lowering.lower('const x = "async";', '/a.js', false)).toBe('const x = "async";');
+    });
+
+    it('regression: a package of neither shape is reported naming both expected shapes', () => {
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'odd' }, { odd: { transform: () => ({ code: '' }) } });
+      expect(() => lowering.lower('async () => 1;', '/a.js', false)).toThrow(/BFWC_ASYNC_CONTEXT_LOWERING=odd: .*transformSync.*transform\(code, options\) with availablePlugins/);
+    });
+
+    it('regression: BFWC_ASYNC_CONTEXT_LOWERING takes precedence over BFWC_ASYNC_CONTEXT_SWC', () => {
+      const lowered = (code: string) => ({ code: `/* _async_to_generator */ ${code}` });
+      const { lowering, loaded } = hostOf(
+        { [SWC_ENV]: 'old', [LOWERING_ENV]: 'new' },
+        { old: { transformSync: lowered }, new: { transformSync: lowered } },
+      );
+      lowering.lower('async () => 1;', '/a.js', false);
+      expect(loaded).toEqual(['new']);
+    });
+
+    it('regression: BFWC_ASYNC_CONTEXT_SWC alone still opts in', () => {
+      const { lowering, loaded } = hostOf({ [SWC_ENV]: 'old' }, { old: { transformSync: (code: string) => ({ code: `/* _async_to_generator */ ${code}` }) } });
+      expect(lowering.lower('async () => 1;', '/a.js', false)).toContain('_async_to_generator');
+      expect(loaded).toEqual(['old']);
+    });
+
+    it('regression: the cache key includes the provider, so switching the package re-lowers', () => {
+      const env: Record<string, string> = { [LOWERING_ENV]: 'swc' };
+      const calls: string[] = [];
+      const pkgs = {
+        swc: { transformSync: (code: string) => (calls.push('swc'), { code: `/* _async_to_generator */ ${code}` }) },
+        babel: { availablePlugins: {}, transform: (code: string) => (calls.push('babel'), { code: `/* _asyncToGenerator */ ${code}` }) },
+      };
+      const lowering = createAsyncLowering({ env: () => env, cwd: () => '/', load: (name) => pkgs[name as keyof typeof pkgs] });
+      const first = lowering.lower('async () => 1;', '/a.js', false);
+      lowering.lower('async () => 1;', '/a.js', false);
+      expect(calls).toEqual(['swc']);
+      env[LOWERING_ENV] = 'babel';
+      const second = lowering.lower('async () => 1;', '/a.js', false);
+      expect(calls).toEqual(['swc', 'babel']);
+      expect(second).not.toBe(first);
+    });
+
+    it('regression: an object with transformSync AND availablePlugins/transform is detected as Babel, not SWC', () => {
+      const calls: string[] = [];
+      const babelCore = {
+        availablePlugins: {},
+        transform: (code: string) => (calls.push('transform'), { code: `/* _asyncToGenerator */ ${code}` }),
+        transformSync: (code: string) => (calls.push('transformSync'), { code }),
+      };
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'core' }, { core: babelCore });
+      expect(lowering.lower('async () => 1;', '/a.js', false)).toContain('_asyncToGenerator');
+      expect(calls).toEqual(['transform']);
+    });
+
+    it('regression: a Babel transform that returns null means nothing was lowered, not a crash', () => {
+      const babel = { availablePlugins: {}, transform: () => null };
+      const { lowering } = hostOf({ [LOWERING_ENV]: 'b' }, { b: babel });
+      expect(lowering.lower('const x = "async";', '/a.js', false)).toBe('const x = "async";');
+    });
+
+    it('regression: the cache key names the package, so two SWC packages never serve each other output', () => {
+      const env: Record<string, string> = { [LOWERING_ENV]: 'swc-a' };
+      const calls: string[] = [];
+      const pkgs = {
+        'swc-a': { transformSync: (code: string) => (calls.push('a'), { code: `/* _async_to_generator a */ ${code}` }) },
+        'swc-b': { transformSync: (code: string) => (calls.push('b'), { code: `/* _async_to_generator b */ ${code}` }) },
+      };
+      const lowering = createAsyncLowering({ env: () => env, cwd: () => '/', load: (name) => pkgs[name as keyof typeof pkgs] });
+      const first = lowering.lower('async () => 1;', '/a.js', false);
+      env[LOWERING_ENV] = 'swc-b';
+      const second = lowering.lower('async () => 1;', '/a.js', false);
+      expect(calls).toEqual(['a', 'b']);
+      expect(second).not.toBe(first);
+    });
+
+    it('regression: a compile error names the variable that selected the provider', () => {
+      const bad = { transformSync: () => { throw new Error('parse failed'); } };
+      const old = hostOf({ [SWC_ENV]: 'p' }, { p: bad });
+      expect(() => old.lowering.lower('async () => 1;', '/a.js', false)).toThrow(/^BFWC_ASYNC_CONTEXT_SWC: \/a\.js: parse failed/);
+      const neu = hostOf({ [LOWERING_ENV]: 'p' }, { p: bad });
+      expect(() => neu.lowering.lower('async () => 1;', '/a.js', false)).toThrow(/^BFWC_ASYNC_CONTEXT_LOWERING: \/a\.js: parse failed/);
+    });
+
+    it('regression: a CommonJS file with a top-level new.target lowers through real Babel without a parse error', async () => {
+      const babel = await import('@babel/standalone');
+      const { lowering } = hostOf({ [LOWERING_ENV]: '@babel/standalone' }, { '@babel/standalone': babel });
+      const lowered = lowering.lower('exports.target = new.target;\nexports.f = async () => { await 0; return 1; };', '/nt.js', false);
+      expect(lowered).toMatch(/_asyncToGenerator/);
+    });
+  });
+
   describe('opt-out and result cache', () => {
     const lowered = (code: string) => ({ code: `/* _async_to_generator */ ${code}` });
     function direct(options: { env?: Record<string, string>; cacheChars?: number } = {}) {
@@ -286,6 +443,69 @@ describe('async lowering (BFWC_ASYNC_CONTEXT_SWC)', () => {
       lowering.lower(code, '/k', false);
       expect(compiled).toHaveLength(2);
     });
+  });
+});
+
+/**
+ * The same loader path as `system`, but the guest provider (`/node_modules/babel-fixture`) forwards to the REAL
+ * `@babel/standalone`, so these exercise Babel's actual output through the module system.
+ */
+async function babelSystem(files: Record<string, string>, extra: Record<string, unknown> = {}) {
+  const babel = await import('@babel/standalone');
+  const fs = new VirtualFileSystem();
+  fs.writeTree({
+    '/node_modules/babel-fixture/package.json': JSON.stringify({ name: 'babel-fixture', main: 'index.js' }),
+    '/node_modules/babel-fixture/index.js': 'exports.transform = (code, options) => __babel.transform(code, options);\nexports.availablePlugins = __babel.availablePlugins;',
+    ...files,
+  });
+  const env = { BFWC_ASYNC_CONTEXT_LOWERING: 'babel-fixture' };
+  return createModuleSystem({ fs, isBuiltin: () => false, builtin: () => ({}), globals: { process: { env, cwd: () => '/' }, __babel: babel, ...extra } });
+}
+
+describe('async lowering through the module system with real @babel/standalone', () => {
+  it('regression: the context Promise passed through globals is the one the lowered helpers use', async () => {
+    let made = 0;
+    class ContextPromise<T> extends Promise<T> {
+      constructor(executor: ConstructorParameters<typeof Promise<T>>[0]) {
+        super(executor);
+        made++;
+      }
+    }
+    const modules = await babelSystem({ '/a.js': 'exports.f = async () => { await 1; return 2; };' }, { Promise: ContextPromise });
+    const { f } = modules.runMain('/a.js').exports;
+    expect(isNativeAsync(f)).toBe(false);
+    await expect(f()).resolves.toBe(2);
+    expect(made).toBeGreaterThan(0);
+  });
+
+  it('regression: an ES module with top-level await, a JSON import attribute and an async function runs correctly', async () => {
+    const modules = await babelSystem({
+      '/a.json': '{"n": 41}',
+      '/m.mjs': "import data from './a.json' with { type: 'json' };\nconst v = await Promise.resolve(data.n);\nexport const f = async () => { await 0; return v + 1; };\nexport default v;",
+    });
+    const mod = modules.runMain('/m.mjs');
+    await (mod as { __tla?: Promise<unknown> }).__tla;
+    expect(isNativeAsync(mod.exports.f)).toBe(false);
+    expect(mod.exports.default).toBe(41);
+    await expect(mod.exports.f()).resolves.toBe(42);
+  });
+
+  it('regression: a CJS file with "use strict" and a top-level return after an async function keeps both', async () => {
+    const modules = await babelSystem({ '/a.js': '"use strict";\nexports.strict = (function () { return this === undefined; })();\nexports.f = async () => { await 0; return 3; };\nreturn;\nexports.after = true;' });
+    const { exports } = modules.runMain('/a.js');
+    expect(exports.strict).toBe(true);
+    expect(exports.after).toBeUndefined();
+    expect(isNativeAsync(exports.f)).toBe(false);
+    await expect(exports.f()).resolves.toBe(3);
+  });
+
+  it('regression: a webpack devtool eval literal with an async arrow using super returns the right value', async () => {
+    const body = '(() => { class A { h() { return 5; } } class B extends A { m() { return (async () => { await 0; return super.h(); })(); } } return new B(); })()';
+    const source = `module.exports = { run: function () { return eval(${JSON.stringify(`${body}\n//# sourceURL=webpack-internal:///./x.js`)}); } };`;
+    const modules = await babelSystem({ '/w.js': source });
+    const instance = modules.runMain('/w.js').exports.run();
+    expect(isNativeAsync(instance.m)).toBe(false);
+    await expect(instance.m()).resolves.toBe(5);
   });
 });
 

@@ -457,15 +457,13 @@ Node programs can dial WebSocket servers running in the runtime (the `ws` client
 Node's global `WebSocket`, `http.request` with `Upgrade`), and ES module imports
 are live bindings, so import cycles behave as in Node. One narrow case differs: an imported binding that a module re-exports with `import { a } from 'm'; export { a }` is not yet readable by a cycle member that runs while this module is still evaluating an *earlier* import of its own (`export … from` re-exports are unaffected).
 
-Opt-in async lowering: set `BFWC_ASYNC_CONTEXT_SWC` in a service's `env` to the name of an installed SWC package
-(`@next/swc-wasm-nodejs`, or the standard `@swc/wasm`, verified with `@swc/wasm@1.16.30`) and every module that mentions
-`async` or `await` is compiled through that package's `transformSync` (only the async and async-iteration transforms, on a
-chrome 130 baseline, helpers inlined); the output is kept only when it really lowered something, so `async` functions,
+Opt-in async lowering: set `BFWC_ASYNC_CONTEXT_LOWERING` (the older name `BFWC_ASYNC_CONTEXT_SWC` still works; the new one wins when both are set) in a service's `env` to the name of an installed compiler package and every module that mentions
+`async` or `await` is compiled through it (only the async and async-iteration transforms, helpers inlined). The compiler is chosen by the package's shape: `@babel/standalone` (`transform` + `availablePlugins`, **recommended**) or an SWC package exporting `transformSync` (`@next/swc-wasm-nodejs`, or the standard `@swc/wasm`; SWC runs on a chrome 130 baseline). Prefer Babel until SWC releases the fix for swc-project/swc#12883: SWC 1.16.30 drops the return value of an async arrow that references `super`, which makes Next 15's dev server answer every page with 404. The output is kept only when it really lowered something, so `async` functions,
 async generators and `for await` are selectively lowered and their `await` goes through the process's context `Promise`, so
 `AsyncLocalStorage` survives it. Without the variable no module is scanned. Lowering changes the compiled code, so function
 reflection (`fn.toString()`, `constructor.name`, `AsyncFunction` checks) and source locations in stack traces may differ
 from the original. The package is resolved from the service's cwd, as its own `require` would, never from the host. The `eval("…//# sourceURL=webpack-internal:///…")` module bodies of webpack's `devtool: 'eval'` are lowered inside the
-literal and stay direct evals; any other `eval` is untouched. A package that cannot be loaded fails the module that needed it.
+literal and stay direct evals; any other `eval` is untouched. A package that cannot be loaded fails the module that needed it. Babel 8 rejects the legacy `assert { type: 'json' }` import syntax (Node 22 removed it too); use `with { type: 'json' }`.
 
 Not supported (see the [ROADMAP](ROADMAP.md)): native addons (unless the
 package has a WebAssembly fallback), and Nuxt, whose every release needs threaded
@@ -543,6 +541,18 @@ too: the relay starts each process worker from `process-worker.js` on the previe
 origin, so npm packages and the user's own server never share your app's
 storage or session. `frame-ancestors` is what stops other sites from driving
 your relay, so always set it. A relay on your page's own origin is refused.
+
+Apps often refuse to be framed (`X-Frame-Options`, `frame-ancestors 'self'`: the
+defaults of Next, Rails, Django and helmet), which would leave the preview blank.
+The host therefore names the pages that may frame its previews: the relay and
+`sw.js` URLs carry `ancestors` (your page's origin by default; set
+`previewFrameAncestors` when your page is itself framed, for example by a VS Code
+webview). When an app's response carries framing controls, the service worker
+replaces them with an enforced `frame-ancestors 'self' <ancestors>`. Responses
+without framing controls are left as they are. Your `sw.js` route must check
+`ancestors` the way it checks `egress`: serve it only when every entry is a page
+you allow to frame previews, because preview code can register `sw.js` again with
+any query. Without `ancestors`, the app's own framing headers are left as they are.
 
 #### One origin per application (`previewOrigin`)
 
@@ -793,6 +803,19 @@ delete that file. `attribution: false` always wins over the marker. Don't build
 on the command.
 
 ## Upgrade notes
+
+### Upgrading to 2026.11.51
+
+- **Your `sw.js` gate must accept `ancestors`.** The relay and `sw.js` URLs now
+  carry `ancestors`, the pages allowed to frame previews. A gate that refuses
+  unknown query keys answers 403 to every `sw.js`, and no preview starts.
+  Upgrade the gate first: accept `ancestors` only when every entry is a page you
+  allow to frame previews (packages/browser/README.md › `sw.js`). Then upgrade
+  the runtime that serves `relay.html` and `sw.js`. Upgrade the host page last.
+- **If your host page is itself framed** (a VS Code webview, a docs-site
+  iframe), set `previewFrameAncestors` to every page in that chain. An app
+  that forbids framing is shown only to the pages you list. The local launcher
+  passes its own `frameAncestors` for you.
 
 ### Upgrading to 2026.11.25
 

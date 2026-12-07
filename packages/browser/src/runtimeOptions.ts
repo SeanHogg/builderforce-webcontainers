@@ -215,6 +215,16 @@ export interface CommonRuntimeOptions {
    * the launcher's and the Builderforce API's gates refuse it. Default `'enforce'`.
    */
   previewCspMode?: PreviewCspMode;
+  /**
+   * The pages allowed to frame this runtime's previews: exact origins (`https://host[:port]`, `http://localhost[:port]`,
+   * `vscode-webview://<id>`), at most 8. Default: this page's own origin, the page that frames the relay and the previews.
+   * Set it for a NESTED host, such as a VS Code webview whose own framer differs; it REPLACES the default, so list this page's
+   * origin too when it frames a preview itself. An empty list is the default, not "none". Only a response that carries
+   * its own framing controls is affected. The preview service worker replaces an application's own `X-Frame-Options` /
+   * `frame-ancestors` with `frame-ancestors 'self' <these>`, and travels in each origin's `sw.js` URL (`ancestors`), so the
+   * embedder's gate must vouch for every entry (the launcher's and the Builderforce API's gates do, against their own framers).
+   */
+  previewFrameAncestors?: string[];
 }
 
 export interface RuntimeBuildOptions {

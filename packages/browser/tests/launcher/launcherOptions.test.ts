@@ -21,6 +21,11 @@ describe('resolveFrameAncestors', () => {
     expect(resolveFrameAncestors(PAGE)).toEqual([PAGE]);
   });
 
+  it('uses the shared frame-ancestor validator: loopback http is accepted, other http is not', () => {
+    expect(validateFrameAncestors(['http://localhost:3000', 'http://127.0.0.1:3000'])).toEqual(['http://localhost:3000', 'http://127.0.0.1:3000']);
+    expect(() => validateFrameAncestors(['http://192.168.0.2:3000'])).toThrow(/frameAncestors/);
+  });
+
   it('refuses a wildcard, http, a path, a bare host and other schemes', () => {
     for (const bad of ['*', 'https://*.example', 'http://a.example', 'https://a.example/path', 'a.example', 'file://x', 'https://a.example/']) {
       expect(() => validateFrameAncestors([bad]), bad).toThrow(/frameAncestors/);

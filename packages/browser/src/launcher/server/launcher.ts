@@ -93,7 +93,8 @@ export interface LocalLauncherOptions {
   forwardAi?: LauncherForwardAi;
   /**
    * Extra origins that may frame a preview, beside the launcher page's own (a VS Code webview, an embedding
-   * site): exact `https://host[:port]` or `vscode-webview://<id>` origins; a wildcard or http origin throws.
+   * site): exact `https://host[:port]`, `http://localhost|127.0.0.1[:port]` or `vscode-webview://<id>` origins; a wildcard,
+   * a path, or any other http origin throws. They are also the `ancestors` the `sw.js` gate vouches for.
    */
   frameAncestors?: readonly string[];
   /** Directory names to leave out of the file API and live sync, beside the built-in ones (`node_modules`, `.git`, …): single names, no path separators. */
@@ -199,7 +200,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
   const buildInfo = () =>
     buildLaunchInfo({
-      root, projectId, hosts: hosts!, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels,
+      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels,
       host: {
         overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
         onSettings: (read) => void (settings = read),

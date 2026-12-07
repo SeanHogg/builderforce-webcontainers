@@ -198,7 +198,17 @@ export interface WireCancel {
   reqId: number;
 }
 
-export type WireReply = WireResponse | WireChunk | WireEnd;
+/**
+ * page → worker: the page took up request `reqId` and handed it to its server; the response head follows.
+ * It proves the page is alive, so the worker waits for the head by the (long) response timeout instead of
+ * presuming the page gone (a dev server may compile a route for minutes before it answers).
+ */
+export interface WireAccepted {
+  type: 'accepted';
+  reqId: number;
+}
+
+export type WireReply = WireResponse | WireChunk | WireEnd | WireAccepted;
 
 /**
  * The URL prefix previews live under, for a worker scope. Serving the worker from
@@ -226,7 +236,7 @@ export function isWireResponse(value: unknown): value is WireResponse {
 
 export function isWireReply(value: unknown): value is WireReply {
   const v = value as WireReply | null;
-  return !!v && (v.type === 'response' || v.type === 'chunk' || v.type === 'end') && typeof v.reqId === 'number';
+  return !!v && (v.type === 'response' || v.type === 'chunk' || v.type === 'end' || v.type === 'accepted') && typeof v.reqId === 'number';
 }
 
 export function isWireCancel(value: unknown): value is WireCancel {

@@ -49,7 +49,7 @@ export const workerScriptHeaders = (ownPaths: readonly string[] = []): HeaderSet
 export const previewDocumentHeaders = (host: string, frameAncestors: readonly string[]): HeaderSet => LAUNCHER.document(host, frameAncestors);
 
 /** The only query keys a local `sw.js` URL may carry: no `policy` (none is signed locally), no `report`, never `csp`. */
-const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress', 'cdn']);
+const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress', 'cdn', 'ancestors']);
 
 /**
  * Whether `sw.js` may be served for this URL: `mode=relay` (any other mode takes
@@ -62,15 +62,25 @@ const SERVICE_WORKER_KEYS: ReadonlySet<string> = new Set(['mode', 'egress', 'cdn
  *
  * `extraEgress`: the origins the launcher ITSELF validated (the manifest's or the
  * option's `egress`, `manifestEgress.ts`) — the only widening, and never from the URL.
+ *
+ * `ancestors` (the pages the worker lets frame the preview, replacing the app's own framing
+ * controls) must each be one of `frameAncestors`, the launcher's own list (`resolveFrameAncestors`):
+ * a preview re-registering `sw.js` must not be able to name a framer the launcher does not vouch for.
  */
-export function serviceWorkerAllowed(url: URL, extraEgress: readonly string[] = []): boolean {
+export function serviceWorkerAllowed(url: URL, extraEgress: readonly string[] = [], frameAncestors: readonly string[] = []): boolean {
   const params = url.searchParams;
   if (repeatsAKey(params)) return false;
   for (const key of params.keys()) if (!SERVICE_WORKER_KEYS.has(key)) return false;
   if (params.get('mode') !== 'relay') return false;
   // `cdn` (the part of the egress the worker fetches and caches) is held to the same list as `egress` itself.
-  const { egress, cdn, clean } = serviceWorkerConfigOf(url.href);
-  return clean && [...egress, ...cdn].every((source) => PREVIEW_DEFAULT_EGRESS.includes(source) || extraEgress.includes(source));
+  const { egress, cdn, ancestors = [], clean } = serviceWorkerConfigOf(url.href);
+  // The runtime lowercases what it writes; the launcher's list is compared the same way.
+  const vouched = new Set(frameAncestors.map((origin) => origin.toLowerCase()));
+  return (
+    clean &&
+    [...egress, ...cdn].every((source) => PREVIEW_DEFAULT_EGRESS.includes(source) || extraEgress.includes(source)) &&
+    ancestors.every((origin) => vouched.has(origin))
+  );
 }
 
 /**

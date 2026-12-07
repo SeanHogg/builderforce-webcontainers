@@ -32,7 +32,7 @@
  * credentials to app processes; closing it fully needs read-only proxies, not a CSP.
  */
 
-import { egressSources, isEgressSource, repeatsAKey } from './previewCsp.js';
+import { egressSources, frameAncestorSources, isEgressSource, isFrameAncestorSource, MAX_FRAME_ANCESTORS, repeatsAKey } from './previewCsp.js';
 
 export type HeaderSet = Record<string, string>;
 
@@ -112,7 +112,7 @@ export function serviceWorkerCsp(cdn: readonly string[] = []): string {
   return directive('default-src', "'none'") + '; ' + directive('connect-src', "'self'", ...egressSources(cdn));
 }
 
-export { isEgressSource, repeatsAKey };
+export { isEgressSource, isFrameAncestorSource, MAX_FRAME_ANCESTORS, repeatsAKey };
 
 /** What a `sw.js` URL carries, checked. */
 export interface ServiceWorkerConfig {
@@ -120,6 +120,8 @@ export interface ServiceWorkerConfig {
   egress: string[];
   /** The package CDN's origins: within `egress`, always. */
   cdn: string[];
+  /** The pages the host vouches may frame the preview (`ancestors`): exact origins ({@link isFrameAncestorSource}), at most {@link MAX_FRAME_ANCESTORS}. Present only when non-empty. */
+  ancestors?: string[];
   /** False when the URL could not be read as written: unparseable, a key named twice, a source that is not well-formed, or a `cdn` origin outside `egress`. A gate refuses such a URL; the worker uses what survived. */
   clean: boolean;
 }
@@ -134,10 +136,16 @@ export function serviceWorkerConfigOf(href: string): ServiceWorkerConfig {
   const params = new URL(href).searchParams;
   if (repeatsAKey(params)) return { egress: [], cdn: [], clean: false };
   const named = (key: string) => (params.get(key) ?? '').split(' ').filter(Boolean);
-  const [rawEgress, rawCdn] = [named('egress'), named('cdn')];
+  const [rawEgress, rawCdn, rawAncestors] = [named('egress'), named('cdn'), named('ancestors')];
   const egress = egressSources(rawEgress);
   const cdn = egressSources(rawCdn).filter((origin) => egress.includes(origin));
-  return { egress, cdn, clean: new Set(rawEgress.map((s) => s.toLowerCase())).size === egress.length && new Set(rawCdn.map((s) => s.toLowerCase())).size === cdn.length };
+  const ancestors = frameAncestorSources(rawAncestors);
+  // Clean: nothing was dropped (malformed, duplicate, or past the cap).
+  const clean =
+    new Set(rawEgress.map((s) => s.toLowerCase())).size === egress.length &&
+    new Set(rawCdn.map((s) => s.toLowerCase())).size === cdn.length &&
+    rawAncestors.length === ancestors.length;
+  return { egress, cdn, ...(ancestors.length > 0 ? { ancestors } : {}), clean };
 }
 
 /** The relay page's CSP: framed only by `frameAncestors`, starts Workers only from its own origin, connects nowhere. */

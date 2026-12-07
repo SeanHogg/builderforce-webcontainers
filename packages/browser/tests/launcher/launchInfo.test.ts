@@ -32,6 +32,15 @@ describe('buildLaunchInfo runtime version', () => {
   });
 });
 
+describe('buildLaunchInfo frame ancestors', () => {
+  it('carries the launcher\'s resolved list (page origin first) to the page, and nothing when none is given', async () => {
+    const base = { projectId: 'p1', hosts, dotnet: { dir: null, reason: 'none' } as const, aiRelay: false };
+    const list = [hosts.pageOrigin, 'vscode-webview://abc-1'];
+    expect((await buildLaunchInfo({ ...base, root: root(), frameAncestors: list })).frameAncestors).toEqual(list);
+    expect((await buildLaunchInfo({ ...base, root: root() })).frameAncestors).toBeUndefined();
+  });
+});
+
 describe('buildLaunchInfo manifest source', () => {
   it('reads a root manifest as legacy and still names the canonical write path when missing', async () => {
     const dir = root();

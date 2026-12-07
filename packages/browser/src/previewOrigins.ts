@@ -65,6 +65,8 @@ export interface PreviewOriginsOptions {
   cspReportUrl?: string;
   /** `report-only` stamps each application's preview CSP report-only (baked into its relay URL, like the report endpoint). */
   cspMode?: PreviewCspMode;
+  /** The pages allowed to frame each application's preview (baked into its relay URL as `ancestors`, like the report endpoint). */
+  frameAncestors?: readonly string[];
   /**
    * The egress policy id each application's process Workers start under (an
    * opaque signed id the embedder minted; see `relayWorkerUrl`). Workspace
@@ -174,7 +176,7 @@ export function createPreviewOrigins(options: PreviewOriginsOptions) {
     const origin = originOf(applicationId);
     const app = apps.get(applicationId)!;
     if (!app.relay) {
-      const url = relayConfigUrl(new URL(relayPath, origin), { egress: egressOf(applicationId), cdn: options.cdnOrigins, policy: policyOf(applicationId), report: options.cspReportUrl, cspMode: options.cspMode });
+      const url = relayConfigUrl(new URL(relayPath, origin), { egress: egressOf(applicationId), cdn: options.cdnOrigins, policy: policyOf(applicationId), report: options.cspReportUrl, cspMode: options.cspMode, ancestors: options.frameAncestors });
       const transport = options.open(url);
       app.relay = { transport, detach: options.onOpened?.(transport, applicationId) ?? (() => undefined) };
     }

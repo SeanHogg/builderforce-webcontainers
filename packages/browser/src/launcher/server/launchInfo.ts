@@ -30,6 +30,8 @@ export interface LaunchInfoInput {
   root: string;
   projectId: string;
   hosts: LauncherHosts;
+  /** The launcher's resolved frame ancestors (`resolveFrameAncestors`), carried to the page as `previewFrameAncestors`. */
+  frameAncestors?: readonly string[];
   environment?: string;
   manifestText?: string;
   /** The validated page (`validateLaunchPage`), when one was asked for. */
@@ -76,6 +78,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     relayUrl: `${hosts.relayOrigin}${PREVIEW_SCRIPT_PREFIX}relay.html`,
     previewOriginTemplate: hosts.appOriginTemplate,
     hostWorkerUrl: `${hosts.pageOrigin}${PREVIEW_SCRIPT_PREFIX}process-worker.js`,
+    ...(input.frameAncestors && input.frameAncestors.length > 0 ? { frameAncestors: [...input.frameAncestors] } : {}),
     dotnet: input.dotnet.dir !== null ? { bundleUrl: `${hosts.relayOrigin}${DOTNET_BUNDLE_PREFIX}` } : { bundleUrl: null, reason: input.dotnet.reason },
     aiRelay: input.aiRelay,
     ...(input.labels ? { labels: input.labels } : {}),

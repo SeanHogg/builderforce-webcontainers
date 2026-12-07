@@ -77,6 +77,8 @@ const stamp: PreviewStamp = {
   reportUrl: config.report,
   host: scope.hostname,
   ...(config.cspMode === 'report-only' ? { reportOnly: true } : {}),
+  // Vouched for by the embedder's sw.js gate: with it the app's framing controls are replaced by ours, without it they are kept.
+  ...(config.ancestors ? { frameAncestors: config.ancestors } : {}),
 };
 
 const router = createSwRouter({

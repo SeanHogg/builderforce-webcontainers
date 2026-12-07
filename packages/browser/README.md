@@ -91,7 +91,7 @@ this egress.
   `frame-ancestors` must be your app's origin only. The relay refuses to run
   unframed, and the service worker takes attaches only from it as a nested frame.
 
-- **`sw.js`** — its query carries the origin's configuration (`?mode=relay&policy=<id>&egress=<sources>&report=<url>&csp=report-only`),
+- **`sw.js`** — its query carries the origin's configuration (`?mode=relay&policy=<id>&egress=<sources>&report=<url>&ancestors=<origins>&csp=report-only`),
   which the worker stamps into every response it serves. Never take it on trust:
   preview code is same-origin with `sw.js` and can register it again with any
   query it likes, so your gate on this URL is the only enforcement. Serve
@@ -99,7 +99,7 @@ this egress.
   and the application) and `egress`/`report` are within what that policy grants;
   without a `policy`, only with egress within the package CDN's origins
   (`PREVIEW_DEFAULT_EGRESS` for the default `cdn`). Check the query against an
-  allowlist of the keys you verify (`mode`, `policy`, `egress`, `report`) and
+  allowlist of the keys you verify (`mode`, `policy`, `egress`, `report`, `ancestors`) and
   refuse any other key, and refuse any key named twice (`?egress=a&egress=b`):
   a gate that reads one value while the worker reads another checks nothing (the
   worker reads a URL with a repeated key as carrying no configuration at all, and
@@ -108,12 +108,22 @@ this egress.
   (egress, `frame-src`, `worker-src`, `form-action`) report-only, so a gate
   that lets it through lets a preview turn its own CSP off. Otherwise answer 403.
 
+  `ancestors` (space-separated exact origins: `https://host[:port]`, `http://localhost|127.0.0.1[:port]`, `vscode-webview://<id>`;
+  at most 8) names the pages the host lets frame the preview. The runtime writes it (default: its own page's origin; the
+  `previewFrameAncestors` option for a nested host). When a response carries its own `X-Frame-Options` or `frame-ancestors`
+  (Next, Rails and Django forbid cross-origin framing), the worker REPLACES them with an enforced `frame-ancestors 'self' <ancestors>`;
+  a response with none is stamped as before. Service-worker partitions are keyed by top-level SITE, so any same-site page
+  can frame a preview URL and be served by the worker: **your gate must refuse any `ancestors` entry it does not itself
+  vouch for** (compare each, lowercased, to the exact list of pages your own preview documents allow in `frame-ancestors`),
+  or a forged entry lets an arbitrary same-site page frame the preview. A worker URL without `ancestors` leaves the app's framing
+  controls untouched.
+
   The runtime adds a custom `cdn`'s `origins` to this egress automatically, so
   your gate (and the signed policy, when you use one) must grant them as well,
   or `sw.js` is refused and the runtime fails to start with an error naming the
   egress the gate may have refused. The worker's own `connect-src` carries the package CDN's origins, `cdn` (`serviceWorkerCsp(cdn)`,
   `previewHeaders(...).serviceWorker(cdn)`), and nothing else of the egress: its module cache `fetch()`es the package CDN, which a bare `'self'` would
-  forbid, and it fetches no other origin. Read the URL with `serviceWorkerConfigOf(url.href)` (exported from `/preview-headers`, the same checked parser the worker reads its URL with: `{ egress, cdn, clean }`) and pass its `cdn` for the URL you admitted, never anything wider. **Your gate must accept the `cdn=` query key** and hold it to the same granted list as `egress=` (refuse the URL when `clean` is false or a source is not granted); the recommended grant is the default CDN plus your package proxy. Only the `cdn` origins' modules are fetched by the worker and kept in its offline cache.
+  forbid, and it fetches no other origin. Read the URL with `serviceWorkerConfigOf(url.href)` (exported from `/preview-headers`, the same checked parser the worker reads its URL with: `{ egress, cdn, ancestors?, clean }`; `ancestors` is present only when non-empty, and `clean` is false for a malformed, duplicate or over-cap entry) and pass its `cdn` for the URL you admitted, never anything wider. **Your gate must accept the `cdn=` query key** and hold it to the same granted list as `egress=` (refuse the URL when `clean` is false or a source is not granted); the recommended grant is the default CDN plus your package proxy. Only the `cdn` origins' modules are fetched by the worker and kept in its offline cache.
 
   ```
   Content-Type: text/javascript

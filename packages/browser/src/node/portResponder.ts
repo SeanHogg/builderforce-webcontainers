@@ -145,14 +145,26 @@ export interface PortResponder {
 /** One per service-worker channel (request ids are unique within a channel). */
 export function createPortResponder(host: ProcessHost, options?: PortResponderOptions): PortResponder {
   const streaming = new Map<number, { stop: () => void; post: (reply: WireReply, transfer: Transferable[]) => void }>();
+  /** Requests whose head the server has not produced yet (so there is nothing streaming to stop). Bounded by what is in flight. */
+  const opening = new Set<number>();
+  /** Requests cancelled (or disposed) while still opening: their head arrives to a hang-up, not a stream. */
+  const cancelledEarly = new Set<number>();
   return {
     async serve(request, post, caller) {
       const { reqId } = request;
       let opened: OpenedPortResponse;
+      opening.add(reqId);
       try {
         opened = await openPortResponse(host, request, options, caller);
       } catch (error) {
+        opening.delete(reqId);
+        if (cancelledEarly.delete(reqId)) return; // nobody is waiting for the answer
         return post({ type: 'response', reqId, status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', ...NO_STORE }, body: String(error instanceof Error ? error.message : error) }, []);
+      }
+      opening.delete(reqId);
+      if (cancelledEarly.delete(reqId)) {
+        void opened.body.cancel().catch(() => undefined); // hang up on the server's response, as a streaming cancel does
+        return;
       }
       post({ type: 'response', reqId, status: opened.status, headers: opened.headers, body: null, streaming: true }, []);
       streaming.set(reqId, {
@@ -170,10 +182,12 @@ export function createPortResponder(host: ProcessHost, options?: PortResponderOp
       });
     },
     cancel(reqId) {
+      if (opening.has(reqId)) cancelledEarly.add(reqId); // no head yet: remember it, the head will be dropped
       streaming.get(reqId)?.stop();
       streaming.delete(reqId);
     },
     dispose() {
+      for (const reqId of opening) cancelledEarly.add(reqId);
       // Tell the worker's side the stream is over, or its preview (an EventSource) waits on a body that never ends.
       for (const [reqId, { stop, post }] of streaming) {
         stop();

@@ -150,6 +150,11 @@ export interface LaunchInfo {
   previewOriginTemplate: string;
   /** The process worker on the host page's own origin: what database Workers start from (they never run on a preview origin). */
   hostWorkerUrl: string;
+  /**
+   * The pages the launcher lets frame a preview (`resolveFrameAncestors`: the host page's origin first): exactly what its
+   * `sw.js` gate vouches for, so the page passes it as the runtime's `previewFrameAncestors`. Absent: the runtime's default.
+   */
+  frameAncestors?: string[];
   dotnet: LaunchDotnet;
   /** The host supplies a model relay at {@link LAUNCH_PATHS.ai}: the page then runs `ai` resources through it. */
   aiRelay: boolean;

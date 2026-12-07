@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { PortCookieJars } from '@seanhogg/builderforce-webcontainers-core';
+import { describe, expect, it, vi } from 'vitest';
+import { PortCookieJars, type DevServer } from '@seanhogg/builderforce-webcontainers-core';
 import { attachPreview } from '../src/previewAttach.js';
 import { ATTACH_NONCE } from '../src/protocol.js';
 import { host } from './helpers.js';
@@ -77,6 +77,49 @@ describe('attaching a preview', () => {
     expect((await ask('/index.html')).status).toBe(403); // no dev server here
     expect((await ask('/__port/3000/')).status).toBe(502); // allowed: nothing listens
     expect(refused).toEqual([4000, undefined]);
+    worker.close();
+    stop();
+    processes.dispose();
+  });
+
+  it('regression: every request is acknowledged with accepted before it is answered', async () => {
+    const { processes } = host();
+    const { transport, attaches } = recordingTransport();
+    const stop = attachPreview({ transport, id: 'p1', processes, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort: (port) => port === 3000 });
+    const worker = attaches[0]!.port;
+    const seen: Array<{ type: string; reqId?: number }> = [];
+    worker.onmessage = (event) => seen.push(event.data as { type: string; reqId?: number });
+    worker.postMessage({ type: 'request', reqId: 1, path: '/__port/4000/', search: '', method: 'GET', headers: {}, body: null }); // refused
+    worker.postMessage({ type: 'request', reqId: 2, path: '/__port/3000/', search: '', method: 'GET', headers: {}, body: null }); // served (502: nothing listens)
+    await vi.waitFor(() => {
+      for (const reqId of [1, 2]) expect(seen.some((m) => m.reqId === reqId && m.type === 'response')).toBe(true);
+    });
+    for (const reqId of [1, 2]) {
+      const mine = seen.filter((m) => m.reqId === reqId);
+      expect(mine[0]).toEqual({ type: 'accepted', reqId });
+    }
+    worker.close();
+    stop();
+    processes.dispose();
+  });
+
+  it('regression: a dev-server request that throws is answered 500, not left hanging', async () => {
+    const { processes } = host();
+    const { transport, attaches } = recordingTransport();
+    const server = { handle: async () => { throw new URIError('URI malformed'); } } as unknown as DevServer;
+    const stop = attachPreview({ transport, id: 'p1', processes, server, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort: () => true });
+    const worker = attaches[0]!.port;
+    const seen: Array<{ type: string; reqId?: number; status?: number; body?: unknown; headers?: Record<string, string> }> = [];
+    worker.onmessage = (event) => seen.push(event.data as (typeof seen)[number]);
+    worker.postMessage({ type: 'request', reqId: 7, path: '/%E0%A4%A', search: '', method: 'GET', headers: {}, body: null });
+    await vi.waitFor(() => expect(seen.some((m) => m.type === 'response')).toBe(true));
+    expect(seen[0]).toEqual({ type: 'accepted', reqId: 7 });
+    expect(seen.find((m) => m.type === 'response')).toMatchObject({
+      reqId: 7,
+      status: 500,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      body: 'The preview server failed: URI malformed',
+    });
     worker.close();
     stop();
     processes.dispose();

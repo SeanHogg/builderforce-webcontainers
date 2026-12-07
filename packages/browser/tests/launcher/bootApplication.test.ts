@@ -67,6 +67,14 @@ describe('runtimeOptionsFor', () => {
     expect(options).not.toHaveProperty('page');
   });
 
+  it("sets previewFrameAncestors from the launch info: exactly the launcher's own list, a nested host included", () => {
+    const { all } = deps();
+    const frameAncestors = ['https://localhost:4000', 'vscode-webview://abc-1'];
+    expect(runtimeOptionsFor({ ...INFO, frameAncestors }, all)).toMatchObject({ previewFrameAncestors: frameAncestors });
+    expect(runtimeOptionsFor(INFO, all)).not.toHaveProperty('previewFrameAncestors');
+    expect(runtimeOptionsFor({ ...INFO, frameAncestors: [] }, all)).not.toHaveProperty('previewFrameAncestors');
+  });
+
   it('carries the page a launch asked for to the runtime', () => {
     const { all } = deps();
     expect(runtimeOptionsFor({ ...INFO, page: '/mockup.html' }, all)).toMatchObject({ page: '/mockup.html' });

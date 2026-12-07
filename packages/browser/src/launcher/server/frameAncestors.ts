@@ -1,25 +1,16 @@
 /**
  * `frame-ancestors` for the preview origins: the host page's own origin, plus
  * the integrator's embedding origins (a VS Code webview, a hosting site).
- * Only exact https or `vscode-webview` origins: no wildcard, no http, no path.
+ * Only exact origins (`isFrameAncestorSource`, the ONE validator the runtime's
+ * relay config shares): https, loopback http or `vscode-webview`; no wildcard,
+ * no path.
  */
-const VSCODE_WEBVIEW_ORIGIN = /^vscode-webview:\/\/[a-z0-9-]+$/i;
+import { isFrameAncestorSource } from '../../previewCsp.js';
 
-function isAllowedOrigin(value: string): boolean {
-  if (value.includes('*')) return false; // the URL parser tolerates a wildcard host; a frame ancestor may not
-  if (VSCODE_WEBVIEW_ORIGIN.test(value)) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value;
-  } catch {
-    return false;
-  }
-}
-
-/** `extra` de-duplicated; throws on an entry that is not an https or vscode-webview origin (checked before the launcher listens). */
+/** `extra` de-duplicated; throws on an entry that is not an https, loopback http or vscode-webview origin (checked before the launcher listens). */
 export function validateFrameAncestors(extra: readonly string[] = []): string[] {
   for (const value of extra) {
-    if (!isAllowedOrigin(value)) throw new Error(`frameAncestors: "${value}" is not an https or vscode-webview origin.`);
+    if (!isFrameAncestorSource(value)) throw new Error(`frameAncestors: "${value}" is not an https, loopback http or vscode-webview origin.`);
   }
   return [...new Set(extra)];
 }

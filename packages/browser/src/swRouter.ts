@@ -57,8 +57,15 @@ export interface SwRouterOptions {
   scopePath: string;
   /** Ask open pages to re-attach `id` (the worker restarted and lost its ports). */
   requestReattach(id: string): Promise<void> | void;
-  /** How long a page has to answer one request. */
+  /** How long a page has to take up (accept or answer) one request; past it the page is presumed gone and its port is released. */
   timeoutMs?: number;
+  /**
+   * How long a request may wait for its response head in all, counted from when it was routed (a dev server compiling
+   * a route; the acknowledgement only swaps the clock that applies, it never extends it). Default 290 s,
+   * just under the ~5-minute ceiling browsers put on a service worker's fetch event, so the preview gets a readable
+   * 504 rather than a network error. Past it the request is cancelled; the port stays.
+   */
+  responseTimeoutMs?: number;
   /** How long to wait for a page to re-attach before giving up. */
   reattachWaitMs?: number;
   /** The largest request body a virtual server is handed (default 32 MiB); larger is 413. */
@@ -84,6 +91,14 @@ const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no
  * answering (its tab closed) is dropped on timeout, so the NEXT request goes
  * through the re-attach path instead of timing out forever.
  *
+ * Two timers keep liveness apart from server latency. The page acknowledges every
+ * request (`accepted`) as it hands it to its server; until then `timeoutMs` runs,
+ * and on expiry the page is presumed gone (504, port released). Once accepted, a
+ * slow server (a dev server compiling a route) gets `responseTimeoutMs` instead;
+ * on expiry only that request fails (504, cancelled on the page) and the port and
+ * its other requests are untouched. A page that never acknowledges (an older one)
+ * is held to `timeoutMs` alone.
+ *
  * A virtual server's response streams: the page sends the head (`streaming`),
  * then `chunk` messages and an `end`, and the router answers the fetch with a
  * ReadableStream fed by them. The timeout covers only the wait for the head (an
@@ -96,10 +111,13 @@ const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no
 export function createSwRouter(options: SwRouterOptions) {
   const prefix = previewPrefix(options.scopePath);
   const timeoutMs = options.timeoutMs ?? 30_000;
+  const responseTimeoutMs = options.responseTimeoutMs ?? 290_000;
   const reattachWaitMs = options.reattachWaitMs ?? 3_000;
   const ports = new Map<string, PortLike>();
   const waiters = new Map<string, Array<(port: PortLike) => void>>();
   const pending = new Map<number, (response: WireResponse) => void>();
+  /** Per request the page has not yet answered: what to do when it accepts (swaps the take-up clock for the response clock). */
+  const acceptances = new Map<number, () => void>();
   const streams = new Map<number, ReadableStreamDefaultController<Uint8Array>>();
   /** Attaches the guard is still judging, per preview id. */
   const attaching = new Map<string, number>();
@@ -121,6 +139,7 @@ export function createSwRouter(options: SwRouterOptions) {
     for (const reqId of drain.inflightOf(port)) {
       const answer = pending.get(reqId);
       pending.delete(reqId);
+      acceptances.delete(reqId);
       answer?.({ type: 'response', reqId, status: 502, headers: TEXT, body: 'The preview detached before it answered.' });
       streams.get(reqId)?.error(new Error('The preview detached.')); // a no-op on a stream that already closed
       streams.delete(reqId);
@@ -162,6 +181,7 @@ export function createSwRouter(options: SwRouterOptions) {
       if (routes) return ports.get(id) === port ? ingress.set(id, routes) : undefined;
       if (!isWireReply(reply)) return;
       if (!drain.owns(port, reply.reqId)) return; // a port answers only the requests sent on it
+      if (reply.type === 'accepted') return acceptances.get(reply.reqId)?.(); // the page is alive: the response clock starts
       if (reply.type === 'response') {
         pending.get(reply.reqId)?.(reply);
         pending.delete(reply.reqId);
@@ -306,18 +326,40 @@ export function createSwRouter(options: SwRouterOptions) {
   }
 
   async function respond(target: PreviewTarget, details?: RequestDetails): Promise<RoutedResponse> {
+    // ONE deadline for the whole request (browsers cut a fetch event off at ~5 minutes): the response clock
+    // counts down from here, not from the acknowledgement, so a late `accepted` never extends it.
+    const now = options.now ?? Date.now;
+    const deadline = now() + responseTimeoutMs;
     await portFor(target.id);
     const port = ports.get(target.id); // read again: the port it woke may have been replaced since
     if (!port) return { status: 503, headers: TEXT, body: 'This preview is not running in any open tab.' };
     const reqId = ++nextId;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
+      /** Fail this request with a 504 after `cleanup` (what the expiry does to the port). */
+      const expire = (body: string, cleanup: () => void) => {
         pending.delete(reqId);
-        releasePort(target.id, port);
-        resolve({ status: 504, headers: TEXT, body: 'The preview did not answer in time.' });
-      }, timeoutMs);
+        acceptances.delete(reqId);
+        cleanup();
+        resolve({ status: 504, headers: TEXT, body });
+      };
+      // Two clocks: the page has `timeoutMs` to take the request up (past it the page is presumed gone and its port
+      // released); once it has accepted, the server has what is left of the deadline to answer (a slow server is not a dead page).
+      let timer = setTimeout(() => expire('The preview did not answer in time.', () => releasePort(target.id, port)), timeoutMs);
+      acceptances.set(reqId, () => {
+        acceptances.delete(reqId);
+        clearTimeout(timer);
+        timer = setTimeout(
+          () =>
+            expire('The preview server did not answer in time.', () => {
+              port.postMessage({ type: 'cancel', reqId } satisfies WireCancel); // the page hangs up on the server
+              drain.settle(port, reqId);
+            }),
+          Math.max(0, deadline - now()),
+        );
+      });
       pending.set(reqId, (response) => {
         clearTimeout(timer);
+        acceptances.delete(reqId);
         if (!response.streaming) return resolve({ status: response.status, headers: response.headers, body: response.body });
         const body = new ReadableStream<Uint8Array>({
           start: (controller) => void streams.set(reqId, controller),
