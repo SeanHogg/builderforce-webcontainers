@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CONSOLE_MESSAGE_TYPE } from '../src/html.js';
 import {
+  LOAD_FAILURE_LIMIT,
   CSP_VIOLATION_LIMIT,
   CSP_VIOLATION_MESSAGE_TYPE,
   PREVIEW_TIMING_FEATURES,
@@ -52,6 +54,7 @@ function runScript(nonce = 'n0nce', observer: null | { supportedEntryTypes?: str
     entries: (type: string, entries: unknown[]) => observers[type]!({ getEntries: () => entries }),
     flushTimers: () => timers.splice(0).forEach((timer) => timer()),
     pagehide: () => listeners.pagehide!({}),
+    loadError: (target: unknown) => listeners.error!({ target }),
   };
 }
 
@@ -91,6 +94,37 @@ describe('previewDiagnosticsScript', () => {
     expect(ofType(posted, CSP_VIOLATION_MESSAGE_TYPE)).toHaveLength(2);
     for (let i = 0; i < CSP_VIOLATION_LIMIT * 2; i++) violate({ effectiveDirective: 'img-src', blockedURI: `https://h${i}.example/x`, disposition: 'enforce' });
     expect(ofType(posted, CSP_VIOLATION_MESSAGE_TYPE)).toHaveLength(CSP_VIOLATION_LIMIT);
+  });
+
+  it('regression: a failed stylesheet, script or image load is posted as a console error naming its URL, with the nonce', () => {
+    const { posted, loadError } = runScript();
+    loadError({ tagName: 'LINK', rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Inter' });
+    loadError({ tagName: 'SCRIPT', src: 'https://cdn.tailwindcss.com/' });
+    loadError({ tagName: 'IMG', currentSrc: '', src: 'https://img.example/a.png' });
+    expect(ofType(posted, CONSOLE_MESSAGE_TYPE).map((m) => [m.level, m.text, m.nonce])).toEqual([
+      ['error', 'Failed to load stylesheet https://fonts.googleapis.com/css2?family=Inter', 'n0nce'],
+      ['error', 'Failed to load script https://cdn.tailwindcss.com/', 'n0nce'],
+      ['error', 'Failed to load image https://img.example/a.png', 'n0nce'],
+    ]);
+  });
+
+  it('regression: a load failure is reported once per URL and at most the limit per page', () => {
+    const { posted, loadError } = runScript();
+    for (let i = 0; i < 5; i++) loadError({ tagName: 'SCRIPT', src: 'https://a.example/x.js' });
+    expect(ofType(posted, CONSOLE_MESSAGE_TYPE)).toHaveLength(1);
+    for (let i = 0; i < LOAD_FAILURE_LIMIT * 2; i++) loadError({ tagName: 'SCRIPT', src: `https://a.example/${i}.js` });
+    expect(ofType(posted, CONSOLE_MESSAGE_TYPE)).toHaveLength(LOAD_FAILURE_LIMIT);
+  });
+
+  it('ignores error events that are not element load failures (window errors, data: URLs, other tags)', () => {
+    const { posted, loadError } = runScript();
+    loadError(undefined);
+    loadError({ message: 'x' });
+    loadError({ tagName: 'SCRIPT', src: 'data:text/javascript,1' });
+    loadError({ tagName: 'DIV', src: 'https://a.example/x' });
+    loadError({ tagName: 'LINK', rel: 'icon', href: 'https://a.example/f.ico' });
+    expect(ofType(posted, CONSOLE_MESSAGE_TYPE)).toHaveLength(1); // only the icon LINK, named as a link
+    expect(ofType(posted, CONSOLE_MESSAGE_TYPE)[0]!.text).toBe('Failed to load link https://a.example/f.ico');
   });
 
   it('drops a violation it cannot reduce (malformed directive or blocked URI)', () => {

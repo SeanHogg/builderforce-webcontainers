@@ -176,11 +176,11 @@ export function previewDocumentCsp({ host, frameAncestors, egress = PREVIEW_DEFA
   const out = unique(egress);
   return [
     directive('default-src', "'self'", ...out),
-    directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', ...out),
-    directive('style-src', "'self'", "'unsafe-inline'", 'blob:', 'data:', ...out),
-    directive('img-src', "'self'", 'data:', 'blob:', ...out),
-    directive('font-src', "'self'", 'data:', ...out),
-    directive('media-src', "'self'", 'data:', 'blob:', ...out),
+    directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', 'https:', ...out),
+    directive('style-src', "'self'", "'unsafe-inline'", 'blob:', 'data:', 'https:', ...out),
+    directive('img-src', "'self'", 'data:', 'blob:', 'https:', ...out),
+    directive('font-src', "'self'", 'data:', 'https:', ...out),
+    directive('media-src', "'self'", 'data:', 'blob:', 'https:', ...out),
     directive('connect-src', "'self'", `ws://${host}`, `wss://${host}`, 'blob:', 'data:', ...out),
     directive('frame-src', "'self'", 'blob:'),
     directive('form-action', "'self'", ...out),

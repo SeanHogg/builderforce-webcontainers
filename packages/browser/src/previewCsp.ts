@@ -147,6 +147,15 @@ export interface PreviewPolicyOptions {
  * The policy preview responses get, for the host-configured `egress`. `style-src`,
  * `font-src` and `media-src` are spelled out so `default-src` does not refuse the
  * inline styles every framework injects.
+ *
+ * SUBRESOURCE LOADS from the public web: `script-src`, `style-src`, `img-src`,
+ * `font-src` and `media-src` also allow `https:`. The boundary that protects the
+ * host is the per-app ORIGIN (control 1: a preview shares nothing with the host or
+ * its siblings), not a ban on loading a public CDN file; like other in-browser IDEs,
+ * a page may pull Tailwind, Google Fonts, jsDelivr/unpkg/cdnjs files or a remote
+ * image. DATA EGRESS stays gated: `default-src`, `connect-src`, `form-action`,
+ * `frame-src` and `worker-src` list only the declared egress, so fetch, XHR,
+ * WebSocket and form posts to other origins are still refused.
  */
 export function previewDocumentPolicy(egress: unknown, options: PreviewPolicyOptions = {}): string {
   const out = egressSources(egress);
@@ -154,11 +163,11 @@ export function previewDocumentPolicy(egress: unknown, options: PreviewPolicyOpt
   const directive = (name: string, ...sources: string[]) => [name, ...sources].join(' ');
   return [
     directive('default-src', "'self'", ...out),
-    directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', ...out),
-    directive('style-src', "'self'", "'unsafe-inline'", 'blob:', 'data:', ...out),
-    directive('img-src', "'self'", 'data:', 'blob:', ...out),
-    directive('font-src', "'self'", 'data:', ...out),
-    directive('media-src', "'self'", 'data:', 'blob:', ...out),
+    directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', 'https:', ...out),
+    directive('style-src', "'self'", "'unsafe-inline'", 'blob:', 'data:', 'https:', ...out),
+    directive('img-src', "'self'", 'data:', 'blob:', 'https:', ...out),
+    directive('font-src', "'self'", 'data:', 'https:', ...out),
+    directive('media-src', "'self'", 'data:', 'blob:', 'https:', ...out),
     directive('connect-src', "'self'", ...sockets, 'blob:', 'data:', ...out),
     directive('frame-src', "'self'", 'blob:'),
     directive('form-action', "'self'", ...out),

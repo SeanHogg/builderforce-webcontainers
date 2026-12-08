@@ -39,7 +39,7 @@ describe('the preview header strings', () => {
     );
     expect(workerScriptCsp()).toBe(`default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: ${DEFAULT_EGRESS}; worker-src 'self' blob:; connect-src ${DEFAULT_EGRESS}`);
     expect(previewDocumentCsp({ host: 'preview.builderforce.ai', frameAncestors: APP })).toBe(
-      "default-src 'self' https://esm.sh; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://esm.sh; style-src 'self' 'unsafe-inline' blob: data: https://esm.sh; img-src 'self' data: blob: https://esm.sh; font-src 'self' data: https://esm.sh; media-src 'self' data: blob: https://esm.sh; connect-src 'self' ws://preview.builderforce.ai wss://preview.builderforce.ai blob: data: https://esm.sh; frame-src 'self' blob:; form-action 'self' https://esm.sh; worker-src 'self' blob:; frame-ancestors https://builderforce.ai https://www.builderforce.ai",
+      "default-src 'self' https://esm.sh; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https: https://esm.sh; style-src 'self' 'unsafe-inline' blob: data: https: https://esm.sh; img-src 'self' data: blob: https: https://esm.sh; font-src 'self' data: https: https://esm.sh; media-src 'self' data: blob: https: https://esm.sh; connect-src 'self' ws://preview.builderforce.ai wss://preview.builderforce.ai blob: data: https://esm.sh; frame-src 'self' blob:; form-action 'self' https://esm.sh; worker-src 'self' blob:; frame-ancestors https://builderforce.ai https://www.builderforce.ai",
     );
   });
 });

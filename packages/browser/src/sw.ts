@@ -87,7 +87,13 @@ const router = createSwRouter({
   async requestReattach(id) {
     // Only pages that may attach are asked: a preview document must never get the chance to answer first.
     const pages = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const page of pages) if (router.mayAttach(page)) page.postMessage({ type: REATTACH, id });
+    let asked = 0;
+    for (const page of pages) {
+      if (!router.mayAttach(page)) continue;
+      page.postMessage({ type: REATTACH, id });
+      asked++;
+    }
+    return asked; // a navigation that finds no port tells the user whether any Builderforce tab was there to ask
   },
   getClient: (clientId) => worker.clients.get(clientId),
   onReject: (rejection) => console.warn(`[bfwc] ${rejection.reason}: ${rejection.message ?? rejection.id}`),
@@ -120,6 +126,9 @@ worker.addEventListener('message', (event) => {
 /** Statuses whose responses must not carry a body. */
 const NULL_BODY = new Set([101, 204, 205, 304]);
 
+/** A top-level navigation (the user opened the preview): it waits longer for the preview tab to reconnect and gets a readable page when none does. */
+const isNavigation = (request: Request) => request.mode === 'navigate';
+
 /** Forward a request a virtual server answers: method, headers and a size-limited body. */
 async function toVirtualServer(target: PreviewTarget, request: Request, clientId: string | undefined): Promise<RoutedResponse> {
   const headers: Record<string, string> = {};
@@ -130,7 +139,7 @@ async function toVirtualServer(target: PreviewTarget, request: Request, clientId
     if ('refused' in read) return read.refused;
     body = read.body;
   }
-  return router.respond(target, { method: request.method, headers, body });
+  return router.respond(target, { method: request.method, headers, body }, isNavigation(request));
 }
 
 /** Only virtual Node servers take non-GET requests; the dev server serves files. */
@@ -142,7 +151,7 @@ async function serve(event: FetchEventLike, target: PreviewTarget): Promise<Resp
   const toServer = isPortPath(target.path);
   const refused = await router.admit(target, event.clientId, event.resultingClientId);
   if (!refused && toServer) router.rememberClient(event.resultingClientId, target);
-  const r = refused ?? (toServer ? await toVirtualServer(target, request, event.clientId) : await router.respond(target));
+  const r = refused ?? (toServer ? await toVirtualServer(target, request, event.clientId) : await router.respond(target, undefined, isNavigation(request)));
   // A virtual server's body is a stream fed as the server writes (SSE, chunked progress).
   if (NULL_BODY.has(r.status) && r.body instanceof ReadableStream) void r.body.cancel();
   // EVERY response — any type or none, any status, refusals included — carries the preview CSP (beside any the app set), nosniff and Origin-Agent-Cluster.

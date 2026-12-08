@@ -26,12 +26,12 @@
 import { createHash, createHmac } from 'node:crypto';
 import type { LauncherLabels } from '../labels.js';
 import { PREVIEW_ID } from '../../protocol.js';
+import { escapeHtml } from '../../shared/escapeHtml.js';
 import { isPreviewPath, PREVIEW_PAGE_PARAM, PREVIEW_PAGE_TICKET, PREVIEW_SCRIPT_PREFIX } from '../protocol.js';
 import type { LauncherHosts } from './hosts.js';
 import { tokenMatches } from './httpResponses.js';
 import type { HeaderSet } from './previewHeaders.js';
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
  * The preview URL `/preview?src=` names, when it is one of this launcher's previews
