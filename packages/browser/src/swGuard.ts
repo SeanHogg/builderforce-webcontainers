@@ -75,7 +75,7 @@ export interface IngressGuardOptions {
   getClient?(clientId: string): Promise<AttachClient | undefined>;
   onReject?(rejection: IngressRejection): void;
   /** Ask the attacher pages for a fresh attach of `id` (after a stale nonce from its bound client). */
-  requestReattach?(id: string): Promise<void> | void;
+  requestReattach?(id: string): Promise<number | void> | number | void;
   /** The preview id a URL is served for (the router's `match`), or null. */
   previewIdOf(url: URL): string | null;
   /** Told when a client is bound from its own URL (after a lookup), so routing state can be rebuilt. */

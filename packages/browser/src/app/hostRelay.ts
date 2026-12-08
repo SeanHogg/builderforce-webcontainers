@@ -28,6 +28,20 @@ export interface AiForwardRequest {
   stream: boolean;
 }
 
+/** A read-only GET of one allowlisted https URL, made by the host on the page's behalf (`HostRelay.fetchSource`). */
+export interface SourceFetchRequest {
+  url: string;
+  /** Extra request headers. Cookie / Authorization-style headers are refused host-side; the host sends no credentials. */
+  headers?: Record<string, string>;
+}
+
+export interface SourceFetchResponse {
+  status: number;
+  /** The response body as text, never larger than the host's cap. */
+  body: string;
+  contentType?: string;
+}
+
 export interface HostRelay {
   /**
    * OpenAI-compatible forward to `POST /v1/chat/completions` on the API host.
@@ -43,6 +57,12 @@ export interface HostRelay {
    * pass — adapters reject rather than invent vault field names.
    */
   connectionSecrets(connectionId: string): Promise<Record<string, string>>;
+  /**
+   * A live-source read through the host: the page's own CSP blocks third-party APIs, so a plugin asks the host to
+   * GET one URL. The host enforces https only, its own host allowlist, a size cap and a timeout, and forwards no
+   * cookies or credentials. Absent when the host supplied no source handler: callers treat the source as unavailable.
+   */
+  fetchSource?(request: SourceFetchRequest): Promise<SourceFetchResponse>;
 }
 
 /** #6999 owns the vault fill. Adapters use this so a call fails closed. */

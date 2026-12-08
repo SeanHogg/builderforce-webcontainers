@@ -27,6 +27,7 @@ export const LAUNCH_PATHS = {
   files: '/__bf/files',
   changes: '/__bf/changes',
   ai: '/__bf/ai',
+  source: '/__bf/source',
   report: '/__bf/report',
 } as const;
 
@@ -51,6 +52,12 @@ export interface LauncherReport {
 
 /** The largest `/__bf/ai` request body the launcher reads (matches the file API's total cap's order, never more). */
 export const MAX_AI_REQUEST_BYTES = 32 * 1024 * 1024;
+
+/** The largest `/__bf/source` request body the launcher reads (a URL and a few headers). */
+export const MAX_SOURCE_REQUEST_BYTES = 64 * 1024;
+
+/** The default cap on one `/__bf/source` answer's body, and its timeout; a host may set tighter ones. */
+export const SOURCE_FETCH_DEFAULTS = { maxBytes: 2 * 1024 * 1024, timeoutMs: 10_000 } as const;
 
 /** `POST /__bf/ai`: the page gateway's request, the process body base64 so the envelope is JSON. Headers never cross. */
 export interface AiRelayEnvelope {

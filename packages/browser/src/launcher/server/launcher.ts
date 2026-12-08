@@ -53,6 +53,7 @@ import { createProjectWatch } from './projectWatch.js';
 import { createReadScope, type ReadScope } from './readScope.js';
 import { resolveFrameAncestors, validateFrameAncestors } from './frameAncestors.js';
 import type { LauncherForwardAi } from './aiRelay.js';
+import type { LauncherFetchSource } from './sourceRelay.js';
 import { createLeafCache } from './tls/issueCert.js';
 import { loadOrCreateLocalCa, type LocalCa } from './tls/localCa.js';
 import { createSniCallback } from './tls/sni.js';
@@ -92,6 +93,12 @@ export interface LocalLauncherOptions {
    * streams the completion back; never returns a token. Absent, `ai` resources get no `AI_BASE_URL`.
    */
   forwardAi?: LauncherForwardAi;
+  /**
+   * The host's live-source read (`POST /__bf/source`, `HostRelay.fetchSource` on the page): the page's CSP blocks
+   * third-party APIs, so a plugin asks the host. Build it with `createGuardedSourceFetch` (https only, a host
+   * allowlist, a size cap, a timeout, no credentials). Absent, the route is a 404.
+   */
+  fetchSource?: LauncherFetchSource;
   /**
    * The host's page plugins (`../plugin.ts`): each module is served from the page's origin and activated by the
    * page once the application is booted. A bad or duplicate id throws.
@@ -240,6 +247,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         labels,
         previewSecret,
         forwardAi: options.forwardAi,
+        fetchSource: options.fetchSource,
         report: sink,
         plugins: pluginFiles,
         launchInfo: buildInfo,

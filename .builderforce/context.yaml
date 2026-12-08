@@ -1,6 +1,6 @@
 project: builderforce-webcontainers
-files: 1108
-languages: ".ts:1031, .mjs:13, .json:10, .cs:10, .md:8, .toml:6, .whl:6, (none):5"
+files: 1130
+languages: ".ts:1053, .mjs:13, .json:10, .cs:10, .md:8, .toml:6, .whl:6, (none):5"
 subProjects:
   - (root)
   - packages/browser
