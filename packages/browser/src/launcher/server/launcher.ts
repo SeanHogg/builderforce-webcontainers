@@ -222,7 +222,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
   const buildInfo = () =>
     buildLaunchInfo({
-      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, labels: options.labels, plugins: pluginInfo,
+      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, labels: options.labels, plugins: pluginInfo,
       host: {
         overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
         onSettings: (read) => void (settings = read),

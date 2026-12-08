@@ -129,6 +129,15 @@ describe('parseSourceRequest', () => {
   });
 });
 
+describe('parseSourceRequest headers', () => {
+  it('regression: only Accept is forwarded; any other header, even a harmless custom one, is refused', () => {
+    expect(parseSourceRequest({ url: 'https://a.example/x', headers: { accept: 'application/json' } })).toEqual({ url: 'https://a.example/x', headers: { accept: 'application/json' } });
+    for (const name of ['User-Agent', 'X-Api-Key', 'Referer', 'Range', 'If-None-Match']) {
+      expect(typeof parseSourceRequest({ url: 'https://a.example/x', headers: { [name]: 'v' } }), name).toBe('string');
+    }
+  });
+});
+
 describe('POST /__bf/source', () => {
   it('refuses a wrong token with 403, a GET with 405, and answers 404 when the host supplied no handler', async () => {
     const withHandler = await launch(async () => ({ status: 200, body: '[]' }));
@@ -173,6 +182,17 @@ describe('launcherHostRelay.fetchSource (page side)', () => {
     expect(calls[0]!.url).toBe(LAUNCH_PATHS.source);
     expect((calls[0]!.init.headers as Record<string, string>)[LAUNCH_TOKEN_HEADER]).toBe('tok');
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual(hn());
+  });
+
+  it('regression: a launch with no source handler gives a relay with no fetchSource, so a live source is unavailable, not failed', async () => {
+    const fetchImpl = (async () => new Response('Not found.', { status: 404 })) as unknown as typeof fetch;
+    expect(launcherHostRelay('tok', fetchImpl, { sourceRelay: false }).fetchSource).toBeUndefined();
+    expect(launcherHostRelay('tok', fetchImpl, { sourceRelay: true }).fetchSource).toBeTypeOf('function');
+    expect(launcherHostRelay('tok', fetchImpl).fetchSource).toBeTypeOf('function');
+    const withHandler = await launch(async () => ({ status: 200, body: '[]' }));
+    expect((JSON.parse((await get(withHandler.port, withHandler.host, LAUNCH_PATHS.launch, withHandler.auth)).body) as { sourceRelay?: boolean }).sourceRelay).toBe(true);
+    const without = await launch();
+    expect((JSON.parse((await get(without.port, without.host, LAUNCH_PATHS.launch, without.auth)).body) as { sourceRelay?: boolean }).sourceRelay).toBeUndefined();
   });
 
   it('throws the host’s reason on a non-ok answer', async () => {

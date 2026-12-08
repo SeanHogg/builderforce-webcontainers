@@ -57,7 +57,7 @@ export const MAX_AI_REQUEST_BYTES = 32 * 1024 * 1024;
 export const MAX_SOURCE_REQUEST_BYTES = 64 * 1024;
 
 /** The default cap on one `/__bf/source` answer's body, and its timeout; a host may set tighter ones. */
-export const SOURCE_FETCH_DEFAULTS = { maxBytes: 2 * 1024 * 1024, timeoutMs: 10_000 } as const;
+export { SOURCE_FETCH_DEFAULTS } from '../sourceGuard.js';
 
 /** `POST /__bf/ai`: the page gateway's request, the process body base64 so the envelope is JSON. Headers never cross. */
 export interface AiRelayEnvelope {
@@ -166,6 +166,8 @@ export interface LaunchInfo {
   dotnet: LaunchDotnet;
   /** The host supplies a model relay at {@link LAUNCH_PATHS.ai}: the page then runs `ai` resources through it. */
   aiRelay: boolean;
+  /** The host supplies a live-source read at {@link LAUNCH_PATHS.source}; absent or false: the page's relay has no `fetchSource`, so a live source is unavailable (not failed). */
+  sourceRelay?: boolean;
   /** Label overrides (English by default). */
   labels?: Partial<LauncherLabels>;
   /** The host's page plugins (`plugin.ts`), in the order the host gave them: the page activates each once the application is booted. */

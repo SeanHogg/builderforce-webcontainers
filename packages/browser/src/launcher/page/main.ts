@@ -116,7 +116,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.bootingRuntime);
-  const { runtime, application } = await releasingOnFailure(sync, bootApplication(plan, info, snapshot,{ ...runtimeDeps, hostRelay: client.hostRelay() }));
+  const { runtime, application } = await releasingOnFailure(sync, bootApplication(plan, info, snapshot,{ ...runtimeDeps, hostRelay: client.hostRelay(info) }));
   sync.attach(runtime.fs);
   hold.application = application;
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
@@ -151,7 +151,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
         runtime,
         application,
         environmentPort: (agent) => createEnvironmentToolPort({ fs: runtime.fs, runtime, app: application, shield: runtime.security() }, agent),
-        hostRelay: client.hostRelay(),
+        hostRelay: client.hostRelay(info),
         shield: runtime.security(),
         report,
         signal: pagehide.signal,

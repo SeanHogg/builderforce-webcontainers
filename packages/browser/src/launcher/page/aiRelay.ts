@@ -8,7 +8,11 @@ import { bodyChunks, connectionSecretsUnfilled, type AiForwardRequest, type Host
 import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, type AiRelayEnvelope } from '../protocol.js';
 import { encodeBase64 } from './bootApplication.js';
 
-export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init)): HostRelay {
+/**
+ * `sourceRelay: false` (the launch says the host has no live-source handler) leaves `fetchSource` off the relay, so a live
+ * source reads as unavailable instead of failing on a 404. Default: present.
+ */
+export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init), options: { sourceRelay?: boolean } = {}): HostRelay {
   async function* forwardAi(request: AiForwardRequest): AsyncGenerator<Uint8Array> {
     const envelope: AiRelayEnvelope = {
       resourceId: request.resourceId,
@@ -35,5 +39,5 @@ export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (inpu
     if (!response.ok) throw new Error(`Source relay answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
     return (await response.json()) as SourceFetchResponse;
   }
-  return { forwardAi, connectionSecrets: connectionSecretsUnfilled, fetchSource };
+  return { forwardAi, connectionSecrets: connectionSecretsUnfilled, ...(options.sourceRelay === false ? {} : { fetchSource }) };
 }

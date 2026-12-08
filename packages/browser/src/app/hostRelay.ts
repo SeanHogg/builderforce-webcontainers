@@ -31,7 +31,7 @@ export interface AiForwardRequest {
 /** A read-only GET of one allowlisted https URL, made by the host on the page's behalf (`HostRelay.fetchSource`). */
 export interface SourceFetchRequest {
   url: string;
-  /** Extra request headers. Cookie / Authorization-style headers are refused host-side; the host sends no credentials. */
+  /** Extra request headers: only `Accept` is forwarded (any other is refused host-side); the host sends no credentials. */
   headers?: Record<string, string>;
 }
 
