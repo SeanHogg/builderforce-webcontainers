@@ -5,6 +5,37 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.55
+
+- **One source guard, browser-safe.** The policy behind `createGuardedSourceFetch` (https only, no credentials, no port, an exact allowlisted host, a 2 MB cap, a 10 s timeout, no redirects, no cookies) moved into `createSourceGuard`, exported from the new `@seanhogg/builderforce-webcontainers/source-guard` entry. It has no `node:*` or `Buffer` (byte counting plus `TextDecoder`), so a page that may call `fetch` itself uses the very same guard the launcher's Node handler does. `createGuardedSourceFetch` is now a thin wrapper over it; `SOURCE_FETCH_DEFAULTS` is re-exported unchanged.
+- **A launch without a source handler reads as unavailable.** `launch.json` carries `sourceRelay: true` when the host passed `fetchSource`; without it the page's `HostRelay` has no `fetchSource`, so live sources report unavailable instead of failing on a 404.
+- **The source guard honours a signal that is already aborted.** `createSourceGuard` carried a caller's later `abort` into its request but ignored a signal aborted before the call, so the read ran to its timeout; it now aborts at once.
+- **`/__bf/source` forwards only `Accept`.** Any other request header is refused with a 400 (it used to forward everything outside a deny-list); the guard forwards `Accept` and nothing else.
+
+## What's new in 2026.11.54
+
+- **Live-source reads through the host.** The launcher page's CSP blocks third-party APIs, so `HostRelay` gains an
+  optional `fetchSource(request: { url: string; headers?: Record<string, string> }): Promise<{ status: number;
+  body: string; contentType?: string }>`. It travels the launcher's existing token-gated `/__bf` API like
+  `forwardAi` (new route `POST /__bf/source`; `createLocalLauncher({ fetchSource })`; a 404 when the host has none).
+  `createGuardedSourceFetch({ allowedHosts })` (from `/launcher/server`) is the handler a host should pass: https
+  only, exact hosts from the host's allowlist, a 2 MB body cap, a 10 s timeout, no redirects, no cookies or
+  credentials. The launcher is never an open proxy.
+- **Public CDN files load in previews.** The preview document CSP now allows `https:` in `script-src`, `style-src`,
+  `img-src`, `font-src` and `media-src`, so pages using the Tailwind CDN, Google Fonts, jsDelivr, unpkg or remote
+  images render as written. `connect-src`, `form-action`, `default-src`, `frame-src` and `worker-src` stay
+  egress-gated. ONE builder, `previewDocumentDirectives`, now lists the sources for both `previewDocumentPolicy` and
+  `previewDocumentCsp`. Accepted residual: GET exfiltration through subresource URLs (each app's origin holds no
+  session or secret). The dev server now answers 404 for any dot-segment path (`.env`, `.git/…`; `.well-known` excepted).
+- **Failed loads reach the embedder.** The injected preview diagnostics report element load failures (stylesheet,
+  script, image, media, frame) as console errors, once per URL, query and fragment stripped, capped per page.
+  Preview message types moved to a leaf module (`previewMessageTypes`); exports are unchanged.
+- **"Open in new tab" survives a sleeping worker.** A top-level navigation to a preview now waits up to 15 s
+  (`navigationReattachWaitMs`) for its host tab to re-attach, re-asking every `reattachWaitMs`; framed previews and
+  subresources keep the 3 s wait. On failure the tab gets an HTML page that names why (no host tab open / it did not
+  reconnect) with a Retry link, instead of plain text. A page ignores re-attach requests while its last attach is
+  unacknowledged, so a backgrounded host no longer churns its port.
+
 ## What's new in 2026.11.53
 
 - **Launcher page plugins.** A host can hand `createLocalLauncher({ plugins })` its own ES modules (and

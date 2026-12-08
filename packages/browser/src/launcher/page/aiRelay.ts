@@ -4,11 +4,15 @@
  * answer as it arrives. The host callback behind that route attaches the
  * signed-in session; nothing here ever holds or returns a model credential.
  */
-import { bodyChunks, connectionSecretsUnfilled, type AiForwardRequest, type HostRelay } from '../../app/hostRelay.js';
+import { bodyChunks, connectionSecretsUnfilled, type AiForwardRequest, type HostRelay, type SourceFetchRequest, type SourceFetchResponse } from '../../app/hostRelay.js';
 import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, type AiRelayEnvelope } from '../protocol.js';
 import { encodeBase64 } from './bootApplication.js';
 
-export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init)): HostRelay {
+/**
+ * `sourceRelay: false` (the launch says the host has no live-source handler) leaves `fetchSource` off the relay, so a live
+ * source reads as unavailable instead of failing on a 404. Default: present.
+ */
+export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init), options: { sourceRelay?: boolean } = {}): HostRelay {
   async function* forwardAi(request: AiForwardRequest): AsyncGenerator<Uint8Array> {
     const envelope: AiRelayEnvelope = {
       resourceId: request.resourceId,
@@ -25,5 +29,15 @@ export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (inpu
     if (!response.body) return;
     yield* bodyChunks(response.body);
   }
-  return { forwardAi, connectionSecrets: connectionSecretsUnfilled };
+  /** Same channel as `forwardAi`: the token-gated `/__bf` API; the host's handler (404 when it has none) does the network read. */
+  async function fetchSource(request: SourceFetchRequest): Promise<SourceFetchResponse> {
+    const response = await fetchImpl(LAUNCH_PATHS.source, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: token, 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    if (!response.ok) throw new Error(`Source relay answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    return (await response.json()) as SourceFetchResponse;
+  }
+  return { forwardAi, connectionSecrets: connectionSecretsUnfilled, ...(options.sourceRelay === false ? {} : { fetchSource }) };
 }

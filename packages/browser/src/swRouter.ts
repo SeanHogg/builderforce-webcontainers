@@ -14,6 +14,7 @@ import {
 import type { AttachClient, AttachMode, IngressRejection } from './swBindings.js';
 import { createIngressGuard } from './swGuard.js';
 import { createSwIngressTable } from './swIngressTable.js';
+import { createReattachWaiter, notRunningResponse, type ReattachProbe } from './swReattach.js';
 import { createPortDrain } from './swPortDrain.js';
 
 export type { LookupRequest } from './swGuard.js';
@@ -55,8 +56,11 @@ export interface RoutedResponse {
 export interface SwRouterOptions {
   /** The worker registration's scope path (`/__bfwc/` or `/`). */
   scopePath: string;
-  /** Ask open pages to re-attach `id` (the worker restarted and lost its ports). */
-  requestReattach(id: string): Promise<void> | void;
+  /**
+   * Ask open pages to re-attach `id` (the worker restarted and lost its ports). May return how many pages it asked: a navigation that
+   * finds no port then says whether any page was there to answer (0 = no Builderforce tab open).
+   */
+  requestReattach(id: string): Promise<number | void> | number | void;
   /** How long a page has to take up (accept or answer) one request; past it the page is presumed gone and its port is released. */
   timeoutMs?: number;
   /**
@@ -66,8 +70,10 @@ export interface SwRouterOptions {
    * 504 rather than a network error. Past it the request is cancelled; the port stays.
    */
   responseTimeoutMs?: number;
-  /** How long to wait for a page to re-attach before giving up. */
+  /** How long to wait for a page to re-attach before giving up; a navigation also asks again at this interval while no attach has started. */
   reattachWaitMs?: number;
+  /** How long a top-level NAVIGATION waits for a page to re-attach (default 15 s): the tab that runs the preview was just backgrounded by opening this one, so it reconnects slowly. */
+  navigationReattachWaitMs?: number;
   /** The largest request body a virtual server is handed (default 32 MiB); larger is 413. */
   maxBodyBytes?: number;
   /** Who registered the worker (`attachModeOf(scriptUrl)`); default `same-origin`. */
@@ -113,8 +119,17 @@ export function createSwRouter(options: SwRouterOptions) {
   const timeoutMs = options.timeoutMs ?? 30_000;
   const responseTimeoutMs = options.responseTimeoutMs ?? 290_000;
   const reattachWaitMs = options.reattachWaitMs ?? 3_000;
+  const navigationReattachWaitMs = options.navigationReattachWaitMs ?? 15_000;
   const ports = new Map<string, PortLike>();
-  const waiters = new Map<string, Array<(port: PortLike) => void>>();
+  /** Waits for a page to re-attach an id the worker has no port for (`swReattach`). */
+  const reattach = createReattachWaiter<PortLike>({
+    requestReattach: (id) => options.requestReattach(id),
+    waitMs: reattachWaitMs,
+    navigationWaitMs: navigationReattachWaitMs,
+    now: () => (options.now ?? Date.now)(),
+    attachInFlight: (id) => attaching.has(id),
+    onError: (id, error) => guard.report({ reason: 'ingress.attach_rejected', id, message: `re-attach request failed: ${String(error)}` }),
+  });
   const pending = new Map<number, (response: WireResponse) => void>();
   /** Per request the page has not yet answered: what to do when it accepts (swaps the take-up clock for the response clock). */
   const acceptances = new Map<number, () => void>();
@@ -203,8 +218,7 @@ export function createSwRouter(options: SwRouterOptions) {
     };
     // The page advances its nonce chain only on this, so a dropped attach never desyncs it.
     port.postMessage({ type: 'attached', nonce } satisfies WireAttached);
-    for (const wake of waiters.get(id) ?? []) wake(port);
-    waiters.delete(id);
+    reattach.wake(id, port);
   }
 
   /**
@@ -214,6 +228,7 @@ export function createSwRouter(options: SwRouterOptions) {
    * attach). An attach carries no egress: that is the worker's own configuration.
    */
   async function acceptAttach(id: string, port: PortLike, client: AttachClient | null | undefined, proof: AttachProof | null | undefined): Promise<boolean> {
+    reattach.noteAttach();
     // Only the preview's own page (or the first claimant) counts as "an attach on its way": another window that
     // may attach could otherwise hold the counter up and keep the real page from being asked again.
     const owner = guard.ownerOf(id);
@@ -233,7 +248,7 @@ export function createSwRouter(options: SwRouterOptions) {
     if (accepted) return true;
     port.close?.();
     // A request waited on this attach (and so did not ask for another): ask now that it is refused.
-    if (counted && !attaching.has(id) && waiters.has(id) && !ports.has(id)) {
+    if (counted && !attaching.has(id) && reattach.waiting(id) && !ports.has(id)) {
       try {
         await options.requestReattach(id);
       } catch (error) {
@@ -268,19 +283,9 @@ export function createSwRouter(options: SwRouterOptions) {
     return { id, path: slash < 0 ? '/' : rest.slice(slash), search: url.search };
   }
 
-  async function portFor(id: string): Promise<PortLike | undefined> {
-    const known = ports.get(id);
-    if (known) return known;
-    const arrived = new Promise<PortLike | undefined>((resolve) => {
-      const list = waiters.get(id) ?? [];
-      list.push(resolve);
-      waiters.set(id, list);
-      setTimeout(() => resolve(undefined), reattachWaitMs);
-    });
-    // An attach already on its way (being judged by the guard) answers this wait: asking for another would
-    // only replace its port a moment after the first request went out on it.
-    if (!attaching.has(id)) await options.requestReattach(id);
-    return arrived;
+  /** The port for `id`; without one, ask the pages to re-attach and wait (`swReattach`). `probe` collects how many pages were asked. */
+  async function portFor(id: string, navigation = false, probe?: ReattachProbe): Promise<PortLike | undefined> {
+    return ports.get(id) ?? reattach.wait(id, navigation, probe);
   }
 
   /**
@@ -325,14 +330,15 @@ export function createSwRouter(options: SwRouterOptions) {
     return guard.previewOf(clientId) === target.id ? { ...target, from: {} } : target;
   }
 
-  async function respond(target: PreviewTarget, details?: RequestDetails): Promise<RoutedResponse> {
+  async function respond(target: PreviewTarget, details?: RequestDetails, navigation = false): Promise<RoutedResponse> {
     // ONE deadline for the whole request (browsers cut a fetch event off at ~5 minutes): the response clock
     // counts down from here, not from the acknowledgement, so a late `accepted` never extends it.
     const now = options.now ?? Date.now;
     const deadline = now() + responseTimeoutMs;
-    await portFor(target.id);
+    const probe: ReattachProbe = {};
+    await portFor(target.id, navigation, probe);
     const port = ports.get(target.id); // read again: the port it woke may have been replaced since
-    if (!port) return { status: 503, headers: TEXT, body: 'This preview is not running in any open tab.' };
+    if (!port) return navigation ? notRunningResponse(prefix, target, probe) : { status: 503, headers: TEXT, body: 'This preview is not running in any open tab.' };
     const reqId = ++nextId;
     return new Promise((resolve) => {
       /** Fail this request with a 504 after `cleanup` (what the expiry does to the port). */

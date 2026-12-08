@@ -875,6 +875,14 @@ on the command.
 
 ## Upgrade notes
 
+### Upgrading to 2026.11.54 (live-source reads; additive)
+
+- A launcher host can pass `createLocalLauncher({ fetchSource: createGuardedSourceFetch({ allowedHosts: [...] }) })`
+  (both from `@seanhogg/builderforce-webcontainers/launcher/server`). Page plugins then call
+  `hostRelay.fetchSource({ url, headers? })`, which returns `{ status, body, contentType? }`. The guarded handler
+  allows https only, exact allowlisted hosts, a 2 MB body and a 10 s timeout, follows no redirect and sends no
+  cookies or credentials. Without `fetchSource` the route answers 404 and nothing changes.
+
 ### Upgrading to 2026.11.52 (state management on by default)
 
 - **Postgres and Redis resources now keep their data by default.** An unset

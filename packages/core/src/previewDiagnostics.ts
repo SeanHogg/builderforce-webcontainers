@@ -7,6 +7,10 @@
  *     its origin, a non-URL to its keyword (`inline`, `eval`, `data`, `blob`), so
  *     no path or query ever leaves the page. Each (directive, origin) is posted
  *     once per page load, at most {@link CSP_VIOLATION_LIMIT} per page;
+ *   • which subresources failed to load (a stylesheet, script, image or media
+ *     element's `error`, caught in the capture phase): posted as a console
+ *     error `Failed to load stylesheet https://…`, once per URL, at most
+ *     {@link LOAD_FAILURE_LIMIT} per page, so the host's console shows it;
  *   • how the page's own requests went (`PerformanceResourceTiming`): origin,
  *     initiator type, duration, status and whether a cache answered — never the
  *     URL — batched, at most {@link TIMING_ENTRY_LIMIT} per page load;
@@ -18,12 +22,17 @@
  * Everything posted comes from the preview, which runs the app's code: the host
  * treats it as diagnostics only, never as a security signal.
  */
+import { CONSOLE_MESSAGE_TYPE } from './previewMessageTypes.js';
 import { scriptLiteral } from './previewBridge.js';
 
 /** page → host: one CSP violation `{ directive, blockedOrigin, disposition }`. */
 export const CSP_VIOLATION_MESSAGE_TYPE = 'bfwc:csp-violation';
 /** page → host: a batch of timings `{ entries: PreviewTimingEntry[] }`. */
 export const TIMING_MESSAGE_TYPE = 'bfwc:timing';
+/** Distinct failed subresource loads reported per page load (as console errors); past this the page goes quiet. */
+export const LOAD_FAILURE_LIMIT = 50;
+/** Longest URL named in a load-failure line. */
+export const LOAD_FAILURE_URL_MAX = 500;
 /** Distinct CSP violations forwarded per page load; past this the page goes quiet. */
 export const CSP_VIOLATION_LIMIT = 50;
 /** Resource timings forwarded per page load. */
@@ -96,6 +105,22 @@ export function previewDiagnosticsScript(nonce = ''): string {
     violations++;
     post({ type: ${JSON.stringify(CSP_VIOLATION_MESSAGE_TYPE)}, directive: directive, blockedOrigin: origin, disposition: e.disposition === 'report' ? 'report' : 'enforce' });
   });
+  // A subresource that failed to load (a stylesheet 404/503, a blocked or missing script, a broken image) fires a
+  // non-bubbling 'error' on its element: only the capture phase on window sees it. Posted as a console error, once per URL.
+  var failed = {}, failures = 0;
+  addEventListener('error', function (e) {
+    var t = e && e.target;
+    if (!t || t === window || typeof t.tagName !== 'string' || failures >= ${LOAD_FAILURE_LIMIT}) return;
+    var tag = t.tagName.toUpperCase();
+    var url = tag === 'LINK' ? t.href : (tag === 'OBJECT' ? t.data : t.currentSrc || t.src);
+    var what = tag === 'LINK' ? (/(^|\\s)stylesheet(\\s|$)/i.test(t.rel || '') ? 'stylesheet' : 'link') : tag === 'SCRIPT' ? 'script' : tag === 'IMG' ? 'image' : (tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SOURCE' || tag === 'TRACK') ? 'media' : (tag === 'IFRAME' || tag === 'EMBED' || tag === 'OBJECT') ? 'frame' : '';
+    if (!what || typeof url !== 'string' || !/^https?:/i.test(url)) return;
+    url = url.split(/[?#]/)[0]; // never the query or fragment: tokens and ids ride there
+    if (failed[url]) return;
+    failed[url] = true;
+    failures++;
+    post({ type: ${JSON.stringify(CONSOLE_MESSAGE_TYPE)}, level: 'error', text: 'Failed to load ' + what + ' ' + url.slice(0, ${LOAD_FAILURE_URL_MAX}) });
+  }, true);
   var queue = [], total = 0, timer = 0;
   function flush() {
     if (timer) clearTimer(timer);

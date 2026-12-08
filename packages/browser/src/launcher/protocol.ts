@@ -27,6 +27,7 @@ export const LAUNCH_PATHS = {
   files: '/__bf/files',
   changes: '/__bf/changes',
   ai: '/__bf/ai',
+  source: '/__bf/source',
   report: '/__bf/report',
 } as const;
 
@@ -51,6 +52,12 @@ export interface LauncherReport {
 
 /** The largest `/__bf/ai` request body the launcher reads (matches the file API's total cap's order, never more). */
 export const MAX_AI_REQUEST_BYTES = 32 * 1024 * 1024;
+
+/** The largest `/__bf/source` request body the launcher reads (a URL and a few headers). */
+export const MAX_SOURCE_REQUEST_BYTES = 64 * 1024;
+
+/** The default cap on one `/__bf/source` answer's body, and its timeout; a host may set tighter ones. */
+export { SOURCE_FETCH_DEFAULTS } from '../sourceGuard.js';
 
 /** `POST /__bf/ai`: the page gateway's request, the process body base64 so the envelope is JSON. Headers never cross. */
 export interface AiRelayEnvelope {
@@ -159,6 +166,8 @@ export interface LaunchInfo {
   dotnet: LaunchDotnet;
   /** The host supplies a model relay at {@link LAUNCH_PATHS.ai}: the page then runs `ai` resources through it. */
   aiRelay: boolean;
+  /** The host supplies a live-source read at {@link LAUNCH_PATHS.source}; absent or false: the page's relay has no `fetchSource`, so a live source is unavailable (not failed). */
+  sourceRelay?: boolean;
   /** Label overrides (English by default). */
   labels?: Partial<LauncherLabels>;
   /** The host's page plugins (`plugin.ts`), in the order the host gave them: the page activates each once the application is booted. */

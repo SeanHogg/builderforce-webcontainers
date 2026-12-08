@@ -1,13 +1,35 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortCookieJars, type DevServer } from '@seanhogg/builderforce-webcontainers-core';
 import { attachPreview } from '../src/previewAttach.js';
 import { ATTACH_NONCE } from '../src/protocol.js';
 import { host } from './helpers.js';
-import { recordingTransport as recordingAt, workerEnd } from './previewHarness.js';
+import { fakeDateClock, recordingTransport as recordingAt, workerEnd } from './previewHarness.js';
 
 const recordingTransport = () => recordingAt('https://k.preview.test');
 
+afterEach(() => vi.useRealTimers());
+
 describe('attaching a preview', () => {
+  it('regression: a re-attach request while an attach awaits its acknowledgement is ignored, and honoured once acknowledged or after 3 s', async () => {
+    const { processes } = host();
+    const { transport, attaches, reattach, reattachLater } = recordingTransport();
+    fakeDateClock();
+    const stop = attachPreview({ transport, id: 'p1', processes, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort: () => true });
+    reattach('p1'); // the first attach is still unacknowledged: asking again would replace its port
+    reattach('p1');
+    expect(attaches).toHaveLength(1);
+    attaches[0]!.port.postMessage({ type: 'attached', nonce: attaches[0]!.proof.nonce });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    reattach('p1'); // acknowledged: the worker really lost it
+    expect(attaches).toHaveLength(2);
+    reattach('p1'); // the second is unacknowledged: ignored
+    expect(attaches).toHaveLength(2);
+    reattachLater('p1'); // 3 s with no acknowledgement: presumed lost
+    expect(attaches).toHaveLength(3);
+    stop();
+    processes.dispose();
+  });
+
   it("mints a fresh nonce per attach, chained to the last one the worker acknowledged, and hands the worker no egress", async () => {
     const { processes } = host();
     const { transport, attaches, reattach } = recordingTransport();
@@ -35,23 +57,24 @@ describe('attaching a preview', () => {
 
   it('keeps chaining from the last acknowledged nonce when an attach is dropped, and ignores a superseded acknowledgement', async () => {
     const { processes } = host();
-    const { transport, attaches, reattach } = recordingTransport();
+    const { transport, attaches, reattach, reattachLater } = recordingTransport();
+    fakeDateClock(); // the attaches below go unacknowledged: move past the acknowledgement window instead of waiting it out
     const stop = attachPreview({ transport, id: 'p1', processes, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort: () => true });
     const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
     attaches[0]!.port.postMessage({ type: 'attached', nonce: attaches[0]!.proof.nonce });
     await tick();
     reattach('p1'); // this attach never reaches the worker: no acknowledgement
-    reattach('p1');
+    reattachLater('p1');
     expect(attaches[2]!.proof.previous).toBe(attaches[0]!.proof.nonce);
     // A late acknowledgement on a channel already replaced does not move the chain.
     attaches[1]!.port.postMessage({ type: 'attached', nonce: attaches[1]!.proof.nonce });
     await tick();
-    reattach('p1');
+    reattachLater('p1');
     expect(attaches[3]!.proof.previous).toBe(attaches[0]!.proof.nonce);
     // A forged acknowledgement (wrong nonce) on the current channel does not either.
     attaches[3]!.port.postMessage({ type: 'attached', nonce: '0'.repeat(32) });
     await tick();
-    reattach('p1');
+    reattachLater('p1');
     expect(attaches[4]!.proof.previous).toBe(attaches[0]!.proof.nonce);
     stop();
     processes.dispose();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSP_REPORT_GROUP, cspReportUrlOf, egressSources, narrowCookieDomain, previewDocumentPolicy, stampPreviewResponse, withoutFrameAncestors, frameAncestorSources, isFrameAncestorSource, MAX_FRAME_ANCESTORS } from '../src/previewCsp.js';
+import { CSP_REPORT_GROUP, cspReportUrlOf, egressSources, narrowCookieDomain, previewDocumentDirectives, previewDocumentPolicy, stampPreviewResponse, withoutFrameAncestors, frameAncestorSources, isFrameAncestorSource, MAX_FRAME_ANCESTORS } from '../src/previewCsp.js';
 import { headerKey, headerKeys, withoutHeader } from '../src/shared/headers.js';
 import { relayWorkerUrl } from '../src/relayWorker.js';
 
@@ -12,11 +12,11 @@ describe('the preview CSP', () => {
     expect(previewDocumentPolicy(EGRESS, { host: HOST, report: true })).toBe(
       [
         `default-src 'self' ${e}`,
-        `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${e}`,
-        `style-src 'self' 'unsafe-inline' blob: data: ${e}`,
-        `img-src 'self' data: blob: ${e}`,
-        `font-src 'self' data: ${e}`,
-        `media-src 'self' data: blob: ${e}`,
+        `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https: ${e}`,
+        `style-src 'self' 'unsafe-inline' blob: data: https: ${e}`,
+        `img-src 'self' data: blob: https: ${e}`,
+        `font-src 'self' data: https: ${e}`,
+        `media-src 'self' data: blob: https: ${e}`,
         `connect-src 'self' ws://${HOST} wss://${HOST} blob: data: ${e}`,
         "frame-src 'self' blob:",
         `form-action 'self' ${e}`,
@@ -25,6 +25,22 @@ describe('the preview CSP', () => {
       ].join('; '),
     );
     expect(previewDocumentPolicy(EGRESS)).not.toContain('/__bfwc/');
+  });
+
+  it('regression: public https subresource loads (CDN scripts, fonts, styles, images, media) are allowed, data egress is not', () => {
+    const directives = new Map(
+      previewDocumentPolicy(EGRESS, { host: HOST }).split('; ').map((d) => [d.split(' ')[0]!, d.split(' ').slice(1)] as const),
+    );
+    for (const name of ['script-src', 'style-src', 'img-src', 'font-src', 'media-src']) expect(directives.get(name)).toContain('https:');
+    for (const name of ['default-src', 'connect-src', 'form-action', 'frame-src', 'worker-src']) expect(directives.get(name)).not.toContain('https:');
+    expect(previewDocumentPolicy([])).not.toMatch(/(?:connect|form-action|default)[^;]*https:/);
+  });
+
+  it('regression: ONE builder lists the sources: the worker policy and the document CSP both start from previewDocumentDirectives', () => {
+    const directives = previewDocumentDirectives(['https://a.example'], ['ws://h', 'wss://h']);
+    expect(directives.map((d) => d.split(' ')[0])).toEqual(['default-src', 'script-src', 'style-src', 'img-src', 'font-src', 'media-src', 'connect-src', 'frame-src', 'form-action', 'worker-src']);
+    expect(directives.filter((d) => d.split(' ').includes('https:')).map((d) => d.split(' ')[0])).toEqual(['script-src', 'style-src', 'img-src', 'font-src', 'media-src']);
+    expect(previewDocumentPolicy(['https://a.example'], { host: 'h' })).toBe(directives.join('; '));
   });
 
   it("allows the dev server's WebSockets (Vite HMR) to its own host explicitly, not by how a browser reads 'self'", () => {

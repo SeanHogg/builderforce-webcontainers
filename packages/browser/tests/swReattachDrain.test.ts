@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSwRouter, type AttachClient, type PortLike } from '../src/swRouter.js';
 import { createPortDrain } from '../src/swPortDrain.js';
 import { isWireRequest, randomNonce } from '../src/protocol.js';
 import { PortCookieJars } from '@seanhogg/builderforce-webcontainers-core';
 import { attachPreview } from '../src/previewAttach.js';
 import { host } from './helpers.js';
-import { recordingTransport } from './previewHarness.js';
+import { fakeDateClock, recordingTransport } from './previewHarness.js';
+
+afterEach(() => vi.useRealTimers());
 
 /** Let the router's pending microtasks run. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -300,19 +302,20 @@ describe('a stream across two re-attaches, page side', () => {
     const ready = new Promise<void>((resolve) => processes.servers.onListening(() => resolve()));
     const proc = processes.run('node', ['server.js']);
     await ready;
-    const { transport, attaches, reattach } = recordingTransport();
+    const { transport, attaches, reattachLater } = recordingTransport();
+    fakeDateClock(); // the attaches are never acknowledged here: each re-attach moves past the acknowledgement window
     const stop = attachPreview({ transport, id: 'p1', processes, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort: () => true });
     const messages: Array<{ type: string; reqId?: number; error?: string }> = [];
     attaches[0]!.port.onmessage = (event) => void messages.push(event.data as (typeof messages)[number]);
     attaches[0]!.port.postMessage({ type: 'request', reqId: 1, path: '/__port/3000/events', search: '', method: 'GET', headers: {}, body: null });
     await until(() => messages.some((m) => m.type === 'chunk'));
 
-    reattach('p1'); // the worker asked again: its old port keeps answering, so the stream must keep flowing
+    reattachLater('p1'); // the worker asked again: its old port keeps answering, so the stream must keep flowing
     const before = messages.filter((m) => m.type === 'chunk').length;
     await until(() => messages.filter((m) => m.type === 'chunk').length > before);
     expect(messages.some((m) => m.type === 'end')).toBe(false);
 
-    reattach('p1'); // the channel two attaches back is retired for good: its stream ends, telling the worker
+    reattachLater('p1'); // the channel two attaches back is retired for good: its stream ends, telling the worker
     await until(() => messages.some((m) => m.type === 'end'));
     expect(messages.find((m) => m.type === 'end')).toMatchObject({ reqId: 1, error: 'detached' });
     stop();

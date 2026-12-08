@@ -148,11 +148,16 @@ this egress.
   forgotten client's pass-through), the same policy the worker stamps:
 
   ```
-  Content-Security-Policy: default-src 'self' <egress>; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: <egress>; style-src 'self' 'unsafe-inline' blob: data: <egress>; img-src 'self' data: blob: <egress>; font-src 'self' data: <egress>; media-src 'self' data: blob: <egress>; connect-src 'self' ws://<self> wss://<self> blob: data: <egress>; frame-src 'self' blob:; form-action 'self' <egress>; worker-src 'self' blob:; frame-ancestors <host>; report-to bfwc-csp
+  Content-Security-Policy: default-src 'self' <egress>; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https: <egress>; style-src 'self' 'unsafe-inline' blob: data: https: <egress>; img-src 'self' data: blob: https: <egress>; font-src 'self' data: https: <egress>; media-src 'self' data: blob: https: <egress>; connect-src 'self' ws://<self> wss://<self> blob: data: <egress>; frame-src 'self' blob:; form-action 'self' <egress>; worker-src 'self' blob:; frame-ancestors <host>; report-to bfwc-csp
   Reporting-Endpoints: bfwc-csp="<cspReportUrl>"
   X-Content-Type-Options: nosniff
   Origin-Agent-Cluster: ?1
   ```
+
+  Scripts, styles, images, fonts and media may load from any public `https:` origin (Tailwind,
+  Google Fonts, CDN files). fetch/XHR/WebSocket/form posts stay gated by `<egress>`. GET-based
+  exfiltration through a subresource URL (an `img`/`script`/`link` query string) is an accepted
+  residual: each app's origin holds no session or secret.
 
 The service worker stamps every response it serves — any type or none, any
 status — with that policy (beside any the app set, never replacing it),

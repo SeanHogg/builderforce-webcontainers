@@ -40,6 +40,8 @@ export interface LaunchInfoInput {
   dotnet: DotnetBundleSource;
   /** Whether the host supplied a model relay (`LocalLauncherOptions.forwardAi`). */
   aiRelay: boolean;
+  /** Whether the host supplied a live-source read (`LocalLauncherOptions.fetchSource`). */
+  sourceRelay?: boolean;
   labels?: Partial<LauncherLabels>;
   /** The host's page plugins as `launch.json` lists them; absent or empty: none. */
   plugins?: readonly LaunchPluginInfo[];
@@ -84,6 +86,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     ...(input.frameAncestors && input.frameAncestors.length > 0 ? { frameAncestors: [...input.frameAncestors] } : {}),
     dotnet: input.dotnet.dir !== null ? { bundleUrl: `${hosts.relayOrigin}${DOTNET_BUNDLE_PREFIX}` } : { bundleUrl: null, reason: input.dotnet.reason },
     aiRelay: input.aiRelay,
+    ...(input.sourceRelay ? { sourceRelay: true } : {}),
     ...(input.labels ? { labels: input.labels } : {}),
     ...(input.plugins && input.plugins.length > 0 ? { plugins: input.plugins.map((plugin) => ({ ...plugin })) } : {}),
   };

@@ -3,6 +3,8 @@
  * one replaceable through `createLocalLauncher({ labels })` (served in
  * `launch.json`). `{name}` placeholders are filled by {@link formatLabel}.
  */
+import { PREVIEW_NOT_RUNNING } from '../shared/notRunningText.js';
+
 export interface LauncherLabels {
   title: string;
   loading: string;
@@ -282,7 +284,7 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   previewWaitingStopped: '{service} stopped: see its Logs',
   noPreview: 'No service serves a page yet.',
   previewStarting: 'Starting the preview…',
-  previewNotRunning: 'This preview is not running. Keep the launcher tab open, or start the project again with bfwc-launch.',
+  previewNotRunning: `${PREVIEW_NOT_RUNNING}. Keep the launcher tab open, or start the project again with bfwc-launch.`,
   previewInvalid: 'That address is not a preview of this launcher.',
   problems: 'Issues and declines',
   noProblems: 'No issues.',

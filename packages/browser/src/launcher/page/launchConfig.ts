@@ -84,8 +84,11 @@ export interface LaunchClient {
   files(first?: readonly string[], options?: { only?: boolean }, onProgress?: (progress: FilesProgress) => void, onPlan?: (plan: FilesPlan) => void, onScan?: (scan: FilesScan) => void): Promise<ProjectSnapshot>;
   /** Follow the change stream until `signal` aborts; resolves when it ends. */
   followChanges(handlers: ChangeHandlers, signal: AbortSignal): Promise<void>;
-  /** The model relay through this launch's `/__bf/ai` (the token stays inside the client). */
-  hostRelay(): HostRelay;
+  /**
+   * The model relay through this launch's `/__bf/ai` (the token stays inside the client). Given the launch info, `fetchSource`
+   * exists only when the host supplied a live-source handler (`info.sourceRelay`).
+   */
+  hostRelay(info?: { sourceRelay?: boolean }): HostRelay;
   /** Tell the launcher (`POST /__bf/report`): it writes the diagnostics folder and calls the host's callbacks. */
   report(report: LauncherReport): Promise<void>;
 }
@@ -106,7 +109,7 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
       if (!response.ok) throw new Error(`${path} answered ${response.status}: ${await response.text()}`);
       return readFilesStream(response, { onProgress, onPlan, onScan });
     },
-    hostRelay: () => launcherHostRelay(token),
+    hostRelay: (info) => launcherHostRelay(token, undefined, { sourceRelay: info === undefined || info.sourceRelay === true }),
     async report(report) {
       const response = await fetchImpl(LAUNCH_PATHS.report, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
       if (!response.ok) throw new Error(`${LAUNCH_PATHS.report} answered ${response.status}`);

@@ -12,6 +12,8 @@
 export { createLocalLauncher, defaultCaStoreDir } from './launcher.js';
 export type { LocalLauncher, LocalLauncherOptions } from './launcher.js';
 export type { LauncherForwardAi } from './aiRelay.js';
+export { createGuardedSourceFetch, type GuardedSourceFetchOptions, type LauncherFetchSource } from './sourceRelay.js';
+export type { SourceFetchRequest, SourceFetchResponse } from '../../app/hostRelay.js';
 export { isLaunchPageError, LaunchPageError } from './launchPage.js';
 export type { LaunchPageErrorCode } from './launchPage.js';
 export { CA_COMMON_NAME, loadOrCreateLocalCa } from './tls/localCa.js';
