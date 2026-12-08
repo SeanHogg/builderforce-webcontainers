@@ -143,24 +143,25 @@ export interface PreviewPolicyOptions {
   report?: boolean;
 }
 
+/** One CSP directive: its name and sources, space-joined. */
+const directive = (name: string, ...sources: string[]) => [name, ...sources].join(' ');
+
 /**
- * The policy preview responses get, for the host-configured `egress`. `style-src`,
- * `font-src` and `media-src` are spelled out so `default-src` does not refuse the
- * inline styles every framework injects.
+ * The document policy's directives `default-src` to `worker-src`: the ONLY place that lists their sources. `out` is the
+ * egress (already sanitized by the caller), `sockets` the preview's own `ws:`/`wss:` origins (already checked). Callers add
+ * what is theirs (`frame-ancestors`, `report-to`). `style-src`, `font-src` and `media-src` are spelled out so
+ * `default-src` does not refuse the inline styles every framework injects.
  *
- * SUBRESOURCE LOADS from the public web: `script-src`, `style-src`, `img-src`,
- * `font-src` and `media-src` also allow `https:`. The boundary that protects the
- * host is the per-app ORIGIN (control 1: a preview shares nothing with the host or
- * its siblings), not a ban on loading a public CDN file; like other in-browser IDEs,
- * a page may pull Tailwind, Google Fonts, jsDelivr/unpkg/cdnjs files or a remote
- * image. DATA EGRESS stays gated: `default-src`, `connect-src`, `form-action`,
- * `frame-src` and `worker-src` list only the declared egress, so fetch, XHR,
- * WebSocket and form posts to other origins are still refused.
+ * SUBRESOURCE LOADS from the public web: `script-src`, `style-src`, `img-src`, `font-src` and `media-src` also allow
+ * `https:`. The boundary that protects the host is the per-app ORIGIN (control 1: a preview shares nothing with the host or
+ * its siblings), not a ban on loading a public CDN file; like other in-browser IDEs, a page may pull Tailwind, Google Fonts,
+ * jsDelivr/unpkg/cdnjs files or a remote image. Fetch, XHR, WebSocket and form posts stay GATED: `default-src`,
+ * `connect-src`, `form-action`, `frame-src` and `worker-src` list only the declared egress.
+ *
+ * Accepted residual: GET-based exfiltration through subresource URLs (an `img`/`script`/`link` query string) is not
+ * prevented. It is accepted because each app's origin holds no session or secret to leak.
  */
-export function previewDocumentPolicy(egress: unknown, options: PreviewPolicyOptions = {}): string {
-  const out = egressSources(egress);
-  const sockets = options.host && HOST.test(options.host) ? [`ws://${options.host.toLowerCase()}`, `wss://${options.host.toLowerCase()}`] : [];
-  const directive = (name: string, ...sources: string[]) => [name, ...sources].join(' ');
+export function previewDocumentDirectives(out: readonly string[], sockets: readonly string[]): string[] {
   return [
     directive('default-src', "'self'", ...out),
     directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', 'https:', ...out),
@@ -172,8 +173,13 @@ export function previewDocumentPolicy(egress: unknown, options: PreviewPolicyOpt
     directive('frame-src', "'self'", 'blob:'),
     directive('form-action', "'self'", ...out),
     directive('worker-src', "'self'", 'blob:'),
-    ...(options.report ? [directive('report-to', CSP_REPORT_GROUP)] : []),
-  ].join('; ');
+  ];
+}
+
+/** The policy preview responses get, for the host-configured `egress` (see {@link previewDocumentDirectives} for what it allows and why). */
+export function previewDocumentPolicy(egress: unknown, options: PreviewPolicyOptions = {}): string {
+  const sockets = options.host && HOST.test(options.host) ? [`ws://${options.host.toLowerCase()}`, `wss://${options.host.toLowerCase()}`] : [];
+  return [...previewDocumentDirectives(egressSources(egress), sockets), ...(options.report ? [directive('report-to', CSP_REPORT_GROUP)] : [])].join('; ');
 }
 
 /** What the worker stamps: the policy, where its violations are reported, and the preview's exact host. */

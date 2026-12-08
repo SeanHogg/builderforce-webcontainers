@@ -154,6 +154,11 @@ this egress.
   Origin-Agent-Cluster: ?1
   ```
 
+  Scripts, styles, images, fonts and media may load from any public `https:` origin (Tailwind,
+  Google Fonts, CDN files). fetch/XHR/WebSocket/form posts stay gated by `<egress>`. GET-based
+  exfiltration through a subresource URL (an `img`/`script`/`link` query string) is an accepted
+  residual: each app's origin holds no session or secret.
+
 The service worker stamps every response it serves — any type or none, any
 status — with that policy (beside any the app set, never replacing it),
 `X-Content-Type-Options: nosniff` and `Origin-Agent-Cluster: ?1`, and removes a

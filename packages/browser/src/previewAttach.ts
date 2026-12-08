@@ -32,6 +32,9 @@ export function toWire(reqId: number, served: Awaited<ReturnType<DevServer['hand
   return { message: { type: 'response', reqId, status: served.status, headers: served.headers, body }, transfer: [body] };
 }
 
+/** How long an attach may wait for the worker's acknowledgement before a re-attach request is honoured again. */
+export const ATTACH_ACK_WAIT_MS = 3_000;
+
 /** The headers of every plain-text error this module answers with (a refusal, a failed server). */
 const TEXT_NO_STORE = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -63,6 +66,8 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
   let previous: string | undefined;
   /** The channel of the latest attach: only its acknowledgement advances the chain. */
   let current: MessageChannel | undefined;
+  /** When the latest attach was made, until the worker acknowledges it: a re-attach request meanwhile would only replace its port. */
+  let unacknowledgedSince: number | undefined;
 
   const refuse = (reqId: number, reply: (message: WireReply, transfer: Transferable[]) => void, port?: number) => {
     options.onRefused?.(port);
@@ -73,6 +78,7 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
     const channel = new MessageChannel();
     const nonce = randomNonce();
     current = channel;
+    unacknowledgedSince = Date.now();
     const reply = (message: WireReply, transfer: Transferable[]) => channel.port1.postMessage(message, transfer);
     // Virtual servers' responses stream (one responder per channel: request ids are per worker). The responder of the
     // channel this one replaces may still be serving a request the worker keeps answering on the old port (the worker
@@ -82,7 +88,10 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
     const ports = (responder = createPortResponder(processes, { cookies: options.cookies, scripts: options.scripts, nonce: options.bridgeNonce }));
     channel.port1.onmessage = async (event) => {
       if (isWireAttached(event.data)) {
-        if (channel === current && event.data.nonce === nonce) previous = nonce;
+        if (channel === current && event.data.nonce === nonce) {
+          previous = nonce;
+          unacknowledgedSince = undefined;
+        }
         return;
       }
       if (isWireCancel(event.data)) return ports.cancel(event.data.reqId);
@@ -122,7 +131,10 @@ export function attachPreview(options: PreviewAttachOptions): () => void {
 
   attach();
   const stopReattach = transport.onReattach((wanted) => {
-    if (wanted === id) attach();
+    if (wanted !== id) return;
+    // The worker asks again while the page is still attaching (its acknowledgement is on its way): another attach would replace the port it is about to use.
+    if (unacknowledgedSince !== undefined && Date.now() - unacknowledgedSince < ATTACH_ACK_WAIT_MS) return;
+    attach();
   });
   const stopIngress = options.ingress?.onChange(sendIngress);
   return () => {

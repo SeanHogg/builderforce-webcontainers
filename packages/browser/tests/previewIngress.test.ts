@@ -1,11 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PortCookieJars, textResponse, type SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
 import type { ApplicationSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import { attachPreview } from '../src/previewAttach.js';
 import { createPreviewIngress } from '../src/previewIngress.js';
 import type { RequestOrigin } from '../src/protocol.js';
 import { host } from './helpers.js';
-import { recordingTransport, streamed, workerEnd } from './previewHarness.js';
+import { fakeDateClock, recordingTransport, streamed, workerEnd } from './previewHarness.js';
+
+afterEach(() => vi.useRealTimers());
 import { startApplicationRuntime, type ApplicationHost } from '../src/app.js';
 import { fakeProvider, stubRuntime } from './app-fakeProvider.js';
 
@@ -174,7 +176,8 @@ function ingressHost(webDependsOnApi = true, origin: 'shared' | 'own' = 'shared'
   processes.ports.listen(5173, async (request) => textResponse(200, `web ${request.url}`), undefined, undefined, as('web'));
   processes.ports.listen(9000, async (request) => textResponse(200, `other ${request.url}`), undefined, undefined, as('api', OTHER));
   processes.ports.listen(3000, async () => textResponse(200, 'workspace'), undefined, undefined, as('workspace', 'workspace'));
-  const { transport, ports, reattach } = recordingTransport();
+  const { transport, ports, reattachLater } = recordingTransport();
+  fakeDateClock(); // the attach is never acknowledged here: the re-attach below moves past the acknowledgement window
   const mayServePort = vi.fn((port: number) => (origin === 'shared' ? port === 3000 : port === 8000 || port === 5173));
   const stop = attachPreview({ transport, id: 'p1', processes, cookies: new PortCookieJars(), scripts: () => [], bridgeNonce: 'b', mayServePort, ingress: ingress.view(origin === 'shared' ? undefined : APP) });
   const dispose = () => {
@@ -183,7 +186,7 @@ function ingressHost(webDependsOnApi = true, origin: 'shared' | 'own' = 'shared'
     unregisterOther();
     processes.dispose();
   };
-  return { ingress, ports, reattach, mayServePort, state, dispose };
+  return { ingress, ports, reattach: reattachLater, mayServePort, state, dispose };
 }
 
 describe('attaching a preview with ingress', () => {

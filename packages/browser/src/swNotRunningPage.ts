@@ -10,13 +10,14 @@
  */
 
 import { escapeHtml } from './shared/escapeHtml.js';
+import { PREVIEW_NOT_RUNNING } from './shared/notRunningText.js';
 
 /** Why no port could be found: no page was there to ask, or one was asked and did not answer in time. */
 export type NotRunningReason = 'no-tab' | 'timeout';
 
 /** The page's text, one object. */
 export const NOT_RUNNING_LABELS = {
-  title: 'This preview is not running',
+  title: PREVIEW_NOT_RUNNING,
   explain: 'This preview is served by the Builderforce tab that started it. That tab must stay open while you use the preview.',
   noTab: 'No Builderforce tab answered. Open the project in Builderforce again, then retry.',
   timeout: 'The Builderforce tab did not reconnect in time. Switch to it for a moment, then retry.',

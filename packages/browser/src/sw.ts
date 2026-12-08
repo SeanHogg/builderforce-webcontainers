@@ -12,9 +12,10 @@
  * Worker globals are typed locally rather than through `lib.webworker`, which
  * cannot share a compilation with the DOM lib the rest of the package needs.
  */
-import { attachModeOf, createSwRouter, type AttachClient, type BodySource, type PortLike, type PreviewTarget, type RoutedResponse } from './swRouter.js';
-import { ATTACH, REATTACH, attachProofOf, isPortPath, type AttachMessage } from './protocol.js';
-import { previewDocumentPolicy, stampPreviewResponse, type PreviewStamp } from './previewCsp.js';
+import { attachModeOf, createSwRouter, type AttachClient, type PortLike, type PreviewTarget } from './swRouter.js';
+import { askAttachers, createSwServe } from './swServe.js';
+import { ATTACH, attachProofOf, isPortPath, type AttachMessage } from './protocol.js';
+import { previewDocumentPolicy, type PreviewStamp } from './previewCsp.js';
 import { relayConfigOf } from './relayConfig.js';
 import { createCdnModuleCache } from './cdnModuleCache.js';
 
@@ -87,13 +88,7 @@ const router = createSwRouter({
   async requestReattach(id) {
     // Only pages that may attach are asked: a preview document must never get the chance to answer first.
     const pages = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    let asked = 0;
-    for (const page of pages) {
-      if (!router.mayAttach(page)) continue;
-      page.postMessage({ type: REATTACH, id });
-      asked++;
-    }
-    return asked; // a navigation that finds no port tells the user whether any Builderforce tab was there to ask
+    return askAttachers(pages, (page) => router.mayAttach(page), id); // a navigation that finds no port tells the user whether any Builderforce tab was there to ask
   },
   getClient: (clientId) => worker.clients.get(clientId),
   onReject: (rejection) => console.warn(`[bfwc] ${rejection.reason}: ${rejection.message ?? rejection.id}`),
@@ -123,40 +118,10 @@ worker.addEventListener('message', (event) => {
   void router.acceptAttach(message.id, port, asClient(event.source), attachProofOf(message));
 });
 
-/** Statuses whose responses must not carry a body. */
-const NULL_BODY = new Set([101, 204, 205, 304]);
-
-/** A top-level navigation (the user opened the preview): it waits longer for the preview tab to reconnect and gets a readable page when none does. */
-const isNavigation = (request: Request) => request.mode === 'navigate';
-
-/** Forward a request a virtual server answers: method, headers and a size-limited body. */
-async function toVirtualServer(target: PreviewTarget, request: Request, clientId: string | undefined): Promise<RoutedResponse> {
-  const headers: Record<string, string> = {};
-  request.headers.forEach((value, key) => (headers[key] = value));
-  let body: ArrayBuffer | null = null;
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    const read = await router.readBody(target, request as unknown as BodySource, clientId);
-    if ('refused' in read) return read.refused;
-    body = read.body;
-  }
-  return router.respond(target, { method: request.method, headers, body }, isNavigation(request));
-}
-
 /** Only virtual Node servers take non-GET requests; the dev server serves files. */
 const routable = (target: PreviewTarget, request: Request) => request.method === 'GET' || isPortPath(target.path);
 
-/** Answer a routed request: the client binding, then the dev server or a virtual server. */
-async function serve(event: FetchEventLike, target: PreviewTarget): Promise<Response> {
-  const { request } = event;
-  const toServer = isPortPath(target.path);
-  const refused = await router.admit(target, event.clientId, event.resultingClientId);
-  if (!refused && toServer) router.rememberClient(event.resultingClientId, target);
-  const r = refused ?? (toServer ? await toVirtualServer(target, request, event.clientId) : await router.respond(target, undefined, isNavigation(request)));
-  // A virtual server's body is a stream fed as the server writes (SSE, chunked progress).
-  if (NULL_BODY.has(r.status) && r.body instanceof ReadableStream) void r.body.cancel();
-  // EVERY response — any type or none, any status, refusals included — carries the preview CSP (beside any the app set), nosniff and Origin-Agent-Cluster.
-  return new Response(NULL_BODY.has(r.status) ? null : r.body, { status: r.status, headers: stampPreviewResponse(r.headers, stamp) });
-}
+const { serve } = createSwServe(router, stamp);
 
 /**
  * Immutable package-CDN modules (exact-version URLs on the package CDN's own origins, `config.cdn`) are served from Cache Storage on a

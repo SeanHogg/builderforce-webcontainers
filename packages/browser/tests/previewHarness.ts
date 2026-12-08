@@ -5,6 +5,7 @@
  * streamed answer's body.
  */
 import { vi } from 'vitest';
+import { ATTACH_ACK_WAIT_MS } from '../src/previewAttach.js';
 import type { AttachProof, RequestOrigin, WireIngress, WireResponse } from '../src/protocol.js';
 import type { PreviewTransport } from '../src/transport.js';
 
@@ -37,7 +38,17 @@ export function recordingTransport(origin = 'https://app.preview.test') {
     send: vi.fn(),
     dispose: vi.fn(),
   };
-  return { transport, attaches, ports, reattach: (id: string) => reattach?.(id) };
+  /** A re-attach request after the acknowledgement window has passed (needs `fakeDateClock()`): honoured even if the last attach was never acknowledged. */
+  const reattachLater = (id: string) => {
+    vi.setSystemTime(Date.now() + ATTACH_ACK_WAIT_MS + 1);
+    reattach?.(id);
+  };
+  return { transport, attaches, ports, reattach: (id: string) => reattach?.(id), reattachLater };
+}
+
+/** Fake only `Date` (real timers keep running), so a test can move past the attach acknowledgement window. Undo with `vi.useRealTimers()`. */
+export function fakeDateClock(): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
 }
 
 /** The worker end: every message the host posts, and a request/answer helper. */

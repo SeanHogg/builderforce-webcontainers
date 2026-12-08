@@ -30,9 +30,14 @@
  * token-authenticated `PUT` (publish), and `api.github.com` writes with a token, so code
  * that brings its own token could write there. The runtime never hands GitHub or npm
  * credentials to app processes; closing it fully needs read-only proxies, not a CSP.
+ *
+ * Residual (subresource GET): the document policy lets a page LOAD public https scripts, styles, images, fonts and media
+ * (Tailwind, Google Fonts, CDN files). fetch/XHR/WebSocket/form posts stay gated by the declared egress, but GET-based
+ * exfiltration through a subresource URL (an `img`/`script`/`link` query string) is an accepted residual: each app's
+ * origin holds no session or secret to leak.
  */
 
-import { egressSources, frameAncestorSources, isEgressSource, isFrameAncestorSource, MAX_FRAME_ANCESTORS, repeatsAKey } from './previewCsp.js';
+import { egressSources, frameAncestorSources, isEgressSource, isFrameAncestorSource, MAX_FRAME_ANCESTORS, previewDocumentDirectives, repeatsAKey } from './previewCsp.js';
 
 export type HeaderSet = Record<string, string>;
 
@@ -175,16 +180,7 @@ export interface PreviewDocumentCspInput {
 export function previewDocumentCsp({ host, frameAncestors, egress = PREVIEW_DEFAULT_EGRESS, reporting }: PreviewDocumentCspInput): string {
   const out = unique(egress);
   return [
-    directive('default-src', "'self'", ...out),
-    directive('script-src', "'self'", "'unsafe-inline'", "'unsafe-eval'", 'blob:', 'https:', ...out),
-    directive('style-src', "'self'", "'unsafe-inline'", 'blob:', 'data:', 'https:', ...out),
-    directive('img-src', "'self'", 'data:', 'blob:', 'https:', ...out),
-    directive('font-src', "'self'", 'data:', 'https:', ...out),
-    directive('media-src', "'self'", 'data:', 'blob:', 'https:', ...out),
-    directive('connect-src', "'self'", `ws://${host}`, `wss://${host}`, 'blob:', 'data:', ...out),
-    directive('frame-src', "'self'", 'blob:'),
-    directive('form-action', "'self'", ...out),
-    directive('worker-src', "'self'", 'blob:'),
+    ...previewDocumentDirectives(out, [`ws://${host}`, `wss://${host}`]),
     directive('frame-ancestors', ...frameAncestors),
     ...(reporting ? [directive('report-to', reporting.group)] : []),
   ].join('; ');

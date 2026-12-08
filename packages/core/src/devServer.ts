@@ -75,6 +75,11 @@ const DOCUMENT_HEADERS = {
   'cross-origin-resource-policy': 'cross-origin',
 };
 
+/** Whether any segment of `path` starts with a dot (`.well-known` excepted): a dotfile or dot-directory the preview never serves. */
+export function hasDotSegment(path: string): boolean {
+  return path.split('/').some((segment) => segment.startsWith('.') && segment !== '.well-known');
+}
+
 function reply(status: number, contentType: string, body: string | Uint8Array): ServedFile {
   const document = contentType.startsWith('text/html') ? DOCUMENT_HEADERS : undefined;
   return { status, headers: { 'content-type': contentType, ...NO_STORE, ...document }, body };
@@ -180,6 +185,8 @@ export class DevServer {
   async handle(requestPath: string, search = ''): Promise<ServedFile> {
     const { fs } = this;
     const path = normalizePath(decodeURIComponent(requestPath));
+    // Dotfiles (`.env`, `.npmrc`, `.git/*`) hold secrets and config, never page content: 404 for any path segment starting with a dot.
+    if (hasDotSegment(path)) return reply(404, 'text/plain; charset=utf-8', 'Not found');
     const query = parseQuery(search);
     const profile = this.profile();
 

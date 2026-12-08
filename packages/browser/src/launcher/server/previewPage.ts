@@ -32,7 +32,6 @@ import type { LauncherHosts } from './hosts.js';
 import { tokenMatches } from './httpResponses.js';
 import type { HeaderSet } from './previewHeaders.js';
 
-
 /**
  * The preview URL `/preview?src=` names, when it is one of this launcher's previews
  * (the relay's or an application's origin, a preview path, no credentials); else null.

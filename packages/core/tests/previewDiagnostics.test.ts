@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONSOLE_MESSAGE_TYPE } from '../src/html.js';
+import { CONSOLE_MESSAGE_TYPE } from '../src/previewMessageTypes.js';
 import {
   LOAD_FAILURE_LIMIT,
   CSP_VIOLATION_LIMIT,
@@ -102,10 +102,19 @@ describe('previewDiagnosticsScript', () => {
     loadError({ tagName: 'SCRIPT', src: 'https://cdn.tailwindcss.com/' });
     loadError({ tagName: 'IMG', currentSrc: '', src: 'https://img.example/a.png' });
     expect(ofType(posted, CONSOLE_MESSAGE_TYPE).map((m) => [m.level, m.text, m.nonce])).toEqual([
-      ['error', 'Failed to load stylesheet https://fonts.googleapis.com/css2?family=Inter', 'n0nce'],
+      ['error', 'Failed to load stylesheet https://fonts.googleapis.com/css2', 'n0nce'],
       ['error', 'Failed to load script https://cdn.tailwindcss.com/', 'n0nce'],
       ['error', 'Failed to load image https://img.example/a.png', 'n0nce'],
     ]);
+  });
+
+  it('regression: a load failure names the URL without its query or fragment, and the same file with different queries is one report', () => {
+    const { posted, loadError } = runScript();
+    loadError({ tagName: 'SCRIPT', src: 'https://cdn.example/lib.js?token=secret#frag' });
+    loadError({ tagName: 'SCRIPT', src: 'https://cdn.example/lib.js?token=other' });
+    const texts = ofType(posted, CONSOLE_MESSAGE_TYPE).map((m) => m.text);
+    expect(texts).toEqual(['Failed to load script https://cdn.example/lib.js']);
+    expect(texts.join('')).not.toContain('secret');
   });
 
   it('regression: a load failure is reported once per URL and at most the limit per page', () => {

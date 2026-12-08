@@ -22,7 +22,7 @@
  * Everything posted comes from the preview, which runs the app's code: the host
  * treats it as diagnostics only, never as a security signal.
  */
-import { CONSOLE_MESSAGE_TYPE } from './html.js';
+import { CONSOLE_MESSAGE_TYPE } from './previewMessageTypes.js';
 import { scriptLiteral } from './previewBridge.js';
 
 /** page → host: one CSP violation `{ directive, blockedOrigin, disposition }`. */
@@ -114,7 +114,9 @@ export function previewDiagnosticsScript(nonce = ''): string {
     var tag = t.tagName.toUpperCase();
     var url = tag === 'LINK' ? t.href : (tag === 'OBJECT' ? t.data : t.currentSrc || t.src);
     var what = tag === 'LINK' ? (/(^|\\s)stylesheet(\\s|$)/i.test(t.rel || '') ? 'stylesheet' : 'link') : tag === 'SCRIPT' ? 'script' : tag === 'IMG' ? 'image' : (tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SOURCE' || tag === 'TRACK') ? 'media' : (tag === 'IFRAME' || tag === 'EMBED' || tag === 'OBJECT') ? 'frame' : '';
-    if (!what || typeof url !== 'string' || !/^https?:/i.test(url) || failed[url]) return;
+    if (!what || typeof url !== 'string' || !/^https?:/i.test(url)) return;
+    url = url.split(/[?#]/)[0]; // never the query or fragment: tokens and ids ride there
+    if (failed[url]) return;
     failed[url] = true;
     failures++;
     post({ type: ${JSON.stringify(CONSOLE_MESSAGE_TYPE)}, level: 'error', text: 'Failed to load ' + what + ' ' + url.slice(0, ${LOAD_FAILURE_URL_MAX}) });

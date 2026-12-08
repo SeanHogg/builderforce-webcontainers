@@ -105,6 +105,16 @@ describe('DevServer on a Vite + React app', () => {
     expect(text((await s.handle('/robots.txt')).body)).toBe('User-agent: *');
   });
 
+  it('regression: dotfiles and dot-directories are never served (404), even when they exist', async () => {
+    const s = server();
+    expect((await s.handle('/.env')).status).toBe(404);
+    expect((await s.handle('/.env.local')).status).toBe(404);
+    expect((await s.handle('/.npmrc')).status).toBe(404);
+    expect((await s.handle('/.git/config')).status).toBe(404);
+    expect((await s.handle('/src/.hidden/x.txt')).status).toBe(404);
+    expect((await s.handle('/robots.txt')).status).toBe(200);
+  });
+
   it('falls back to the document for client-side routes and 404s missing files', async () => {
     const s = server();
     expect((await s.handle('/dashboard/settings')).status).toBe(200);

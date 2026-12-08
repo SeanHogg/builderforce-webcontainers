@@ -18,12 +18,9 @@ import { previewDiagnosticsScript } from './previewDiagnostics.js';
 import { hotUpdateScript } from './hot/client.js';
 import { refreshPreambleScript } from './hot/reactRefresh.js';
 
-export const ERROR_MESSAGE_TYPE = 'bfwc:error';
-export const CONSOLE_MESSAGE_TYPE = 'bfwc:console';
-/** Console messages forwarded per page load; past this the bridge goes quiet (a log loop must not flood the host). */
-export const CONSOLE_MESSAGE_LIMIT = 1000;
-/** Error messages forwarded per page load, counted apart from console output; an error loop must not flood the host either. */
-export const ERROR_MESSAGE_LIMIT = 100;
+import { CONSOLE_MESSAGE_LIMIT, CONSOLE_MESSAGE_TYPE, ERROR_MESSAGE_LIMIT, ERROR_MESSAGE_TYPE } from './previewMessageTypes.js';
+
+export { CONSOLE_MESSAGE_LIMIT, CONSOLE_MESSAGE_TYPE, ERROR_MESSAGE_LIMIT, ERROR_MESSAGE_TYPE };
 /** What raised a forwarded error: an uncaught throw, an unhandled rejection, or (Angular pages) an Error / NG-coded string passed to `console.error`. */
 export type PreviewErrorSource = 'error' | 'rejection' | 'console';
 
