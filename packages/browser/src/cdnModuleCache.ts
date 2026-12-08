@@ -37,7 +37,7 @@ export interface CdnModuleCacheOptions {
 export interface CdnModuleCache {
   /** Whether `request` is a cacheable CDN module load (GET, a CDN origin, an exact-version URL). */
   handles(request: Request): boolean;
-  /** The cached response, else the network's (stored when it is a 200). A failed cache never fails the load. */
+  /** The cached response or the network's. A fetch TypeError is rethrown and disables later interception. */
   respond(request: Request): Promise<Response>;
 }
 
@@ -51,14 +51,21 @@ export function createCdnModuleCache(options: CdnModuleCacheOptions): CdnModuleC
   const origins = new Set(options.origins.map((origin) => origin.toLowerCase()));
   const open = options.open ?? cacheStorageOpener(CDN_MODULE_CACHE_NAME);
   const network = options.fetch ?? ((request: Request) => fetch(request));
+  let bypass = false;
   return {
-    handles: (request) => request.method === 'GET' && !request.headers.has('range') && origins.has(safeOrigin(request.url)) && isImmutableModuleUrl(request.url),
+    handles: (request) => !bypass && request.method === 'GET' && !request.headers.has('range') && origins.has(safeOrigin(request.url)) && isImmutableModuleUrl(request.url),
     async respond(request) {
       const cache = await open();
       // esm.sh varies on User-Agent; the URL already names the build, so a hit is a hit.
       const hit = await cache?.match(request.url, { ignoreVary: true }).catch(() => undefined);
       if (hit) return hit;
-      const response = await network(request);
+      let response: Response;
+      try {
+        response = await network(request);
+      } catch (error) {
+        if (error instanceof TypeError) bypass = true;
+        throw error;
+      }
       // `no-store` (the package proxy's answer for a degraded build) is never kept, whatever the URL looks like.
       if (cache && response.status === 200 && !/no-store/i.test(response.headers.get('cache-control') ?? '')) await cache.put(request.url, response.clone()).catch(() => undefined); // quota errors just skip caching
       return response;

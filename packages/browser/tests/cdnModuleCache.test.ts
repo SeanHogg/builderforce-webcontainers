@@ -78,18 +78,32 @@ describe('createCdnModuleCache', () => {
     expect(fetched).toHaveLength(3);
   });
 
-  it('does not store a failed response', async () => {
+  it('keeps intercepting after an HTTP error and does not store the failed response', async () => {
     const storage = fakeCacheStorage();
     let calls = 0;
     const cache = createCdnModuleCache({
       origins: [ESM],
       open: cacheStorageOpener(CDN_MODULE_CACHE_NAME, storage),
-      fetch: async () => (++calls === 1 ? new Response('gone', { status: 404 }) : new Response('ok')),
+      fetch: async () => (++calls === 1 ? new Response('unavailable', { status: 500 }) : new Response('ok')),
     });
     const url = `${ESM}/react@18.3.1`;
-    expect((await cache.respond(get(url))).status).toBe(404);
+    expect((await cache.respond(get(url))).status).toBe(500);
+    expect(cache.handles(get(url))).toBe(true);
     expect(await (await cache.respond(get(url))).text()).toBe('ok');
     expect(calls).toBe(2);
+  });
+
+  it('rethrows a fetch TypeError and stops intercepting later CDN requests', async () => {
+    const failure = new TypeError('Failed to fetch');
+    const cache = createCdnModuleCache({
+      origins: [ESM],
+      open: cacheStorageOpener(CDN_MODULE_CACHE_NAME, fakeCacheStorage()),
+      fetch: async () => { throw failure; },
+    });
+    const request = get(`${ESM}/react@18.3.1`);
+    expect(cache.handles(request)).toBe(true);
+    await expect(cache.respond(request)).rejects.toBe(failure);
+    expect(cache.handles(request)).toBe(false);
   });
 
   it('regression: a range or latest URL is not handled, so it is never written to the cache', async () => {

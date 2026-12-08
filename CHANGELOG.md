@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.56
+
+- A package CDN fetch that throws a `TypeError` still fails that request. Subsequent requests bypass the service worker's module cache for the lifetime of that worker instance. HTTP error responses leave interception enabled.
+
 ## What's new in 2026.11.55
 
 - **One source guard, browser-safe.** The policy behind `createGuardedSourceFetch` (https only, no credentials, no port, an exact allowlisted host, a 2 MB cap, a 10 s timeout, no redirects, no cookies) moved into `createSourceGuard`, exported from the new `@seanhogg/builderforce-webcontainers/source-guard` entry. It has no `node:*` or `Buffer` (byte counting plus `TextDecoder`), so a page that may call `fetch` itself uses the very same guard the launcher's Node handler does. `createGuardedSourceFetch` is now a thin wrapper over it; `SOURCE_FETCH_DEFAULTS` is re-exported unchanged.
