@@ -10,6 +10,7 @@
 import {
   acceptApplication,
   createProviderRegistry,
+  readinessOf,
   serviceEnv,
   serviceGraph,
   type ApplicationSpec,
@@ -17,7 +18,9 @@ import {
   type ServiceSpec,
   type StateChange,
 } from '@seanhogg/builderforce-webcontainers-core/app';
+import { isFinishedTask } from '@seanhogg/builderforce-webcontainers-core/app/view';
 import { hashAlgorithm } from '@seanhogg/builderforce-webcontainers-core';
+import { createOperationChain } from './operationChain.js';
 import { applicationDiagnostics } from './appDiagnostics.js';
 import { startAiGateway } from './aiGateway.js';
 import { bindObjectStorage } from './objectStorage.js';
@@ -25,6 +28,7 @@ import { messageOf } from './asyncHelpers.js';
 import { ServiceFailure } from './awaitReadiness.js';
 import { createListeners } from './listeners.js';
 import { createServiceLogs } from './serviceLogs.js';
+import { startClosure, stopClosure } from './serviceClosure.js';
 import { superviseService, type SupervisedService } from './superviseService.js';
 import { ApplicationStartError, type ApplicationRuntime, type ApplicationRuntimeOptions, type ServiceError } from './types.js';
 
@@ -32,14 +36,17 @@ const DEFAULTS = { readinessTimeoutMs: 120_000, dependencyTimeoutMs: 600_000, st
 
 const isRegistry = (providers: ApplicationRuntimeOptions['providers']): providers is ProviderRegistry => 'resolve' in providers;
 
-/** Wait for each start; throw one `ApplicationStartError` for the services that failed (a service stopped meanwhile did not fail). */
-async function settle(starts: Array<[string, Promise<void>]>): Promise<void> {
+/**
+ * Wait for each start; throw one `ApplicationStartError` for the services that failed. A service stopped meanwhile
+ * did not fail (`start()`), unless `stoppedFails`: a single-service start that was stopped is not ready, so it fails.
+ */
+async function settle(starts: Array<[string, Promise<void>]>, stoppedFails = false): Promise<void> {
   const results = await Promise.allSettled(starts.map(([, start]) => start));
   const failures = results.flatMap((result, index): ServiceError[] => {
     if (result.status === 'fulfilled') return [];
     const error: ServiceError =
       result.reason instanceof ServiceFailure ? result.reason.error : { serviceId: starts[index]![0], phase: 'start', message: messageOf(result.reason), willRestart: false };
-    return error.phase === 'stopped' ? [] : [error];
+    return error.phase === 'stopped' && !stoppedFails ? [] : [error];
   });
   if (failures.length > 0) throw new ApplicationStartError(failures);
 }
@@ -162,7 +169,13 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     unregisterGraph ??= portPolicy.register(applicationId, spec);
     if (spec.ingress?.routes.length) unregisterIngress ??= options.runtime.registerIngress?.(applicationId, spec);
   };
+  /** Bumped by every `stop()`: a launch queued before it is cancelled (it would otherwise undo the stop). */
+  let stopEpoch = 0;
+  const cancelled = (serviceId: string) =>
+    new ServiceFailure({ serviceId, phase: 'stopped', message: 'Stopped before it started.', willRestart: false });
+  const isStopped = (error: unknown) => error instanceof ServiceFailure && error.error.phase === 'stopped';
   const stopAll = async () => {
+    stopEpoch += 1;
     const registeredGraph = unregisterGraph;
     unregisterIngress?.();
     unregisterIngress = undefined;
@@ -177,31 +190,104 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     unregisterGraph = undefined;
   };
 
+  /** All or nothing: a declined service means another target, never a half-started app. */
+  const assertAccepted = (candidates: readonly ServiceSpec[]) => {
+    const acceptance = acceptApplication(candidates, registry);
+    if (acceptance.ok) return;
+    const failures = acceptance.declined.map(({ serviceId, reason }): ServiceError => ({ serviceId, phase: 'declined', message: reason, willRestart: false }));
+    failures.forEach((failure) => errors.emit(failure));
+    throw new ApplicationStartError(failures);
+  };
+  /** Single-service stop, start and restart never interleave: a start cannot land on dependencies that are going down. */
+  const operations = createOperationChain();
+  /** A one-off the application ran to completion: a plain start would skip it as already satisfied. */
+  const isFinishedOneOff = (id: string) => {
+    const target = spec.services.find((candidate) => candidate.id === id)!;
+    return isFinishedTask(service(id).snapshot(), new Set(readinessOf(target).kind === 'exit-zero' ? [id] : []));
+  };
+
   return {
     projectId: spec.projectId,
     applicationId,
     async start() {
       assertLive();
-      // All or nothing: a declined service means another target, never a half-started app.
-      const acceptance = acceptApplication(spec.services, registry);
-      if (!acceptance.ok) {
-        const failures = acceptance.declined.map(({ serviceId, reason }): ServiceError => ({ serviceId, phase: 'declined', message: reason, willRestart: false }));
-        failures.forEach((failure) => errors.emit(failure));
-        throw new ApplicationStartError(failures);
+      // The launching is on the chain (a single-service stop cannot interleave); waiting for readiness is outside it.
+      const epoch = stopEpoch;
+      let starts: Array<[string, Promise<void>]>;
+      try {
+        starts = await operations.run(async () => {
+          if (epoch !== stopEpoch) throw cancelled(spec.services[0]?.id ?? ''); // before assertLive: dispose() bumps the epoch, so a queued launch ends quietly
+          assertLive();
+          assertAccepted(spec.services);
+          // Before any service runs: its dials are decided against this graph.
+          register();
+          declareRoots();
+          // In start order, so each service exists and is on its way before its dependents look at it.
+          return graph.startOrder.map((id): [string, Promise<void>] => [id, service(id).start()]);
+        });
+      } catch (error) {
+        if (isStopped(error)) return; // stopped meanwhile: not a failure of start()
+        throw error;
       }
-      // Before any service runs: its dials are decided against this graph.
-      register();
-      declareRoots();
-      // In start order, so each service exists and is on its way before its dependents look at it.
-      await settle(graph.startOrder.map((id) => [id, service(id).start()]));
+      await settle(starts);
     },
     stop: stopAll,
     async restart(serviceId) {
       assertLive();
       const target = service(serviceId);
-      declareRoots();
-      if (named) register();
-      await settle([[serviceId, target.restart()]]);
+      // Only the launch is on the chain: readiness is awaited outside it, so a Stop is never queued behind a slow restart.
+      const epoch = stopEpoch;
+      let restarting: Array<[string, Promise<void>]>;
+      try {
+        restarting = await operations.run(async (): Promise<Array<[string, Promise<void>]>> => {
+          if (epoch !== stopEpoch) throw cancelled(serviceId);
+          assertLive();
+          declareRoots();
+          if (named) register();
+          return [[serviceId, target.restart()]];
+        });
+      } catch (error) {
+        if (isStopped(error)) return;
+        throw error;
+      }
+      await settle(restarting);
+    },
+    async stopService(serviceId) {
+      assertLive();
+      service(serviceId);
+      return operations.run(async () => {
+        assertLive();
+        // Dependents first, in stop order: nothing is left running on a service that is going down.
+        const failures: unknown[] = [];
+        for (const id of stopClosure(graph, serviceId)) {
+          try {
+            await service(id).stop();
+          } catch (error) {
+            failures.push(error); // the rest still stop: a failed stop must not leave dependents up
+          }
+        }
+        if (failures.length > 0) throw new AggregateError(failures, `${failures.length} service(s) failed to stop.`);
+      });
+    },
+    async startService(serviceId) {
+      assertLive();
+      service(serviceId);
+      // Only the launching is serialised with stops: waiting for readiness happens outside the chain, so a stop is
+      // never held up behind a start that is still waiting (and stops it, which fails that start as `stopped`).
+      const epoch = stopEpoch;
+      const starts = await operations.run(async () => {
+        assertLive();
+        if (epoch !== stopEpoch) throw new ApplicationStartError([cancelled(serviceId).error]);
+        const closure = startClosure(graph, serviceId);
+        assertAccepted(spec.services.filter((candidate) => closure.includes(candidate.id)));
+        // The graph and the declared roots are in force before any process spawns (idempotent, so a running application is untouched).
+        register();
+        declareRoots();
+        // Dependencies first, in start order; one already up or on its way is left as it is, and a finished one-off
+        // dependency is not run again. The target itself is: asking for it by name is asking for it to run.
+        return closure.map((id): [string, Promise<void>] => [id, id === serviceId && isFinishedOneOff(id) ? service(id).restart() : service(id).start()]);
+      });
+      await settle(starts, true);
     },
     async dispose() {
       if (disposed) return;

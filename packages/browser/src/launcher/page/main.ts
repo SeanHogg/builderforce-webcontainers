@@ -6,7 +6,7 @@
  * service's state and logs, the primary frontend (or the service chosen on its card) in a frame, and every issue and
  * decline (`view/`).
  */
-import type { ApplicationRuntime, ServiceLogEntry } from '../../app/types.js';
+import { isStoppedByUser, type ApplicationRuntime, type ServiceLogEntry } from '../../app/types.js';
 import { DEFAULT_LAUNCHER_LABELS, formatLabel, resolveLabels, type LauncherLabels } from '../labels.js';
 import { PROJECT_LIMITS, type LauncherReport, type LaunchInfo } from '../protocol.js';
 import { launcherRuntimeDiagnostics } from './diagnosticsReport.js';
@@ -216,10 +216,20 @@ async function main(): Promise<void> {
   }
   const labels = resolveLabels(info.labels);
   const hold: LaunchHold = { reloaded };
+  /** A failed restart, stop or start is an issue on the page, never swallowed. */
+  const reportActionFailure = (serviceId: string) => (error: unknown) => view.problems.add({ severity: 'error', kind: 'issue', subject: serviceId, text: messageOf(error) });
+  /** A Start the user's own Stop cut short is not a fault; everything else is reported. */
+  const reportStartFailure = (serviceId: string) => (error: unknown) => {
+    if (!isStoppedByUser(error)) reportActionFailure(serviceId)(error);
+  };
   const view = createLauncherView(container, labels, {
     restart: (serviceId) =>
-      void hold.application?.restart(serviceId).catch((error: unknown) => view.problems.add({ severity: 'error', kind: 'issue', subject: serviceId, text: messageOf(error) })),
+      void hold.application?.restart(serviceId).catch(reportActionFailure(serviceId)),
     showLogs: () => undefined,
+    stop: (serviceId) =>
+      void hold.application?.stopService(serviceId).catch(reportActionFailure(serviceId)),
+    start: (serviceId) =>
+      void hold.application?.startService(serviceId).catch(reportStartFailure(serviceId)),
   });
   await run(client, info, view, labels, hold).catch((error: unknown) => {
     if (isConnectionLost(error)) return showConnectionLost(view, labels, hold.loading);

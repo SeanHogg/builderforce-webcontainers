@@ -38,6 +38,18 @@ Part of BuilderForce's **Idea → Make → Run → Measure → Reach** method ([
 - **Ship-ready output in the page.** `runtime.build()` produces a production build and `createChecker()` type-checks, with no server round-trip.
 - **Secure by default.** The Security Shield refuses unsafe preview setups before they boot, and relay mode isolates untrusted code on its own origin.
 
+## What's new (unreleased): the environment view
+
+`@seanhogg/builderforce-webcontainers-core/app/view` projects a running application into one plain
+`EnvironmentView` (`projectEnvironment`: services with state, what each waits for, edges, issues,
+freshness), lays its services out in layers for a diagram (`topologyLayout`) and writes its diagnostics
+as sections (`environmentReport`, `renderDiagnosticsText`). The launcher page now draws and reports from
+it, and `ApplicationRuntime` gains `stopService(id)` and `startService(id)` beside `restart(id)`, with
+Stop and Start buttons on the launcher's service cards. A finished one-off dependency is not run again
+by `startService`, unless `stopService` stopped it with its own dependency; Start on a finished one-off
+runs it again. See the
+[package README](packages/browser/README.md#the-environment-view-appview).
+
 ## New in 2026.11.25 — stable application identity
 
 Set a unique `name` for each application in a project's manifest or

@@ -606,6 +606,47 @@ declined, nothing starts and `start()` rejects with the reasons (phase
 `declined`) — never a half-started app. `validateSpec`, `serviceGraph`,
 `serviceEnv` and the lifecycle state machine are exported too, as pure functions.
 
+### The environment view (`./app/view`)
+
+One picture of a running application for every surface: the launcher page, a web frontend, a
+container target. `@seanhogg/builderforce-webcontainers-core/app/view` holds three pure functions
+over plain data (no DOM, no runtime); `@seanhogg/builderforce-webcontainers/app` re-exports them, with
+`serviceStateOf(snapshot)` to turn a runtime's `ServiceSnapshot` into the projection's input.
+
+- **`projectEnvironment(snapshot, { ordering? })`** returns an `EnvironmentView`: `services` (each a
+  `ServiceView` with `role`, `state`, `port`, `url`, `restarts`, `lastError`, `dependsOn` and
+  `waitingOn`, the dependencies that are not ready yet), `edges` (`from` a dependency `to` the service
+  waiting for it), `issues` and `freshness: { updatedAt }`. Services come tasks first, then
+  databases, then long-running services (`ordering: 'given'` keeps the order you list them in). A
+  service nothing has reported yet is `discovered`.
+- **`topologyLayout(spec)`** returns `{ layers, nodes, edges }` for a diagram: a service sits one layer
+  after the deepest service it depends on, in `serviceGraph`'s start order. An invalid spec (a cycle,
+  an unknown dependency) throws `ApplicationSpecError`, as `serviceGraph` does.
+- **`environmentReport(view, { logs, errors, extra, … }, labels)`** returns `DiagnosticsSection[]`
+  (`{ id, title, lines }`: the application, services, issues, errors, logs, then your `extra` sections);
+  `renderDiagnosticsText(sections, { redact })` joins them into the plain text a person pastes into an
+  issue. Core holds no words: you pass `labels` (`EnvironmentReportLabels`), and `redact` is where you
+  scrub credentials.
+
+```ts
+import { environmentReport, projectEnvironment, renderDiagnosticsText, serviceStateOf, topologyLayout } from '@seanhogg/builderforce-webcontainers/app';
+
+const view = projectEnvironment({
+  id: 'shop-local', name: 'shop', environment: 'local', tier: 'non-production',
+  spec, services: app.listServices().map(serviceStateOf), updatedAt: Date.now(),
+});
+view.services.filter((service) => service.waitingOn.length > 0);   // what is queued, and behind what
+const { layers } = topologyLayout(spec);                           // [['db'], ['api'], ['web']]
+const text = renderDiagnosticsText(environmentReport(view, { logs }, MY_REPORT_LABELS), { redact: scrub });
+```
+
+`app.stopService(id)` and `app.startService(id)` sit beside `restart(id)`. `stopService` stops the
+service's dependents first, in reverse start order, and leaves what it depends on running; a stopped
+service stays stopped. `startService` starts the service's dependencies that are not up first, in start
+order (a one-off dependency that already finished is not run again, unless `stopService` stopped it
+along with its own dependency; Start on a finished one-off runs that one again), then the service; it
+does not start its dependents. It rejects if the service is stopped before it is ready. The launcher page shows Stop and Start on each service card.
+
 ### Databases (PGlite)
 
 A `database` service with `runtime: 'pglite'` runs Postgres (PGlite) in its own

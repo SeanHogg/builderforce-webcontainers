@@ -1,15 +1,19 @@
 /**
  * The services list: one card per service (`serviceCard.ts`), ordered tasks, databases, then long-running
- * services (`serviceOrder.ts`), filtered to the running ones or all (`serviceFilter.ts`; the choice lasts for
+ * services, filtered to the running ones or all (`serviceFilter.ts`; the choice lasts for
  * the page session), with a note counting what the filter hides, and a "Hide finished" toggle for completed
  * tasks (never stored). A previewable card switches the preview.
+ *
+ * What it draws is core's environment projection (`environmentProjection.ts` → `projectEnvironment`): the order,
+ * the finished tasks and each service's state, last error and dependencies all come from it.
  */
+import type { ServiceView } from '@seanhogg/builderforce-webcontainers-core/app/view';
 import type { ServiceSnapshot } from '../../../app/types.js';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
+import { projectLauncherEnvironment } from '../environmentProjection.js';
 import { isPreviewable } from '../previewTarget.js';
 import { filterServices, readServiceFilter, writeServiceFilter, type ServiceFilter } from '../serviceFilter.js';
 import type { PlannedService } from '../launchProgress.js';
-import { isFinishedTask, orderServices } from '../serviceOrder.js';
 import { el, replaceChildren } from './dom.js';
 import { createPlannedServiceItem } from './plannedServiceItem.js';
 import { createServiceCard } from './serviceCard.js';
@@ -17,6 +21,10 @@ import { createServiceCard } from './serviceCard.js';
 export interface ServicesPanelActions {
   restart(serviceId: string): void;
   showLogs(serviceId: string): void;
+  /** Stop one service and what depends on it; a card shows Stop only when this is given. */
+  stop?(serviceId: string): void;
+  /** Start one service after what it depends on; a card shows Start only when this is given. */
+  start?(serviceId: string): void;
 }
 
 export interface ServicesPanelOptions extends ServicesPanelActions {
@@ -86,32 +94,34 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   function draw(): void {
     const key = focusedKey();
     runningButton.textContent = labels.servicesFilterRunning;
-    const pending = planned.filter((entry) => !shown.some((service) => service.id === entry.id));
+    // The runtime's services and the ones still planned, in ONE order (tasks, databases, then long-running services).
+    const environment = projectLauncherEnvironment({ planned, services: shown });
+    const reportedIds = new Set(shown.map((service) => service.id));
+    const reported = environment.services.filter((view) => reportedIds.has(view.id));
+    const pending = environment.services.filter((view) => !reportedIds.has(view.id));
     allButton.textContent = formatLabel(labels.servicesFilterAll, { count: shown.length + pending.length });
     runningButton.setAttribute('aria-pressed', String(filter === 'running'));
     allButton.setAttribute('aria-pressed', String(filter === 'all'));
 
-    const oneShotIds = new Set(planned.filter((entry) => entry.oneShot).map((entry) => entry.id));
-    const finished = shown.filter((service) => isFinishedTask(service, oneShotIds));
+    const finished = reported.filter((view) => view.finished);
     hideButton.textContent = formatLabel(labels.hideFinished, { count: finished.length });
     hideButton.setAttribute('aria-pressed', String(hideFinished));
     hideButton.hidden = finished.length === 0 && !hideFinished;
-    const { shown: visible, hidden } = filterServices(hideFinished ? shown.filter((service) => !finished.includes(service)) : shown, filter);
-    const card = (service: ServiceSnapshot) =>
-      createServiceCard(service, {
+    const { shown: visible, hidden } = filterServices(hideFinished ? reported.filter((view) => !finished.includes(view)) : reported, filter);
+    const visibleIds = new Set(visible.map((view) => view.id));
+    const { stop, start } = actions; // narrowed once: the closures below need no assertion
+    const card = (view: ServiceView) =>
+      createServiceCard(view, {
         labels,
-        previewing: service.id === previewId,
-        ...(isPreviewable(service) ? { select: () => actions.select(service.id) } : {}),
-        restart: () => actions.restart(service.id),
-        showLogs: () => actions.showLogs(service.id),
+        previewing: view.id === previewId,
+        ...(isPreviewable(view) ? { select: () => actions.select(view.id) } : {}),
+        restart: () => actions.restart(view.id),
+        showLogs: () => actions.showLogs(view.id),
+        ...(stop ? { stop: () => stop(view.id) } : {}),
+        ...(start ? { start: () => start(view.id) } : {}),
       });
     const empty = !started ? labels.notStarted : shown.length === 0 ? labels.noServices : labels.noRunningServices;
-    // The runtime's services and the ones still planned, in ONE order: tasks, databases, then long-running services.
-    const entries = [
-      ...visible.map((service) => ({ id: service.id, type: service.type, node: () => card(service) })),
-      ...pending.map((entry) => ({ id: entry.id, type: entry.type, node: () => createPlannedServiceItem(entry, labels, filesLoading) })),
-    ];
-    const items = orderServices(entries, oneShotIds, planned.map((entry) => entry.id)).map((entry) => entry.node());
+    const items = environment.services.flatMap((view) => (visibleIds.has(view.id) ? [card(view)] : reportedIds.has(view.id) ? [] : [createPlannedServiceItem(view, labels, filesLoading, planned.find((entry) => entry.id === view.id)?.dependsOn)]));
     replaceChildren(list, items.length > 0 ? items : [el('li', { className: 'bf-empty', text: empty })]);
     hiddenText.textContent = formatLabel(labels.servicesHidden, { count: hidden.length });
     hiddenNote.hidden = hidden.length === 0;

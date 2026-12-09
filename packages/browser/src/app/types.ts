@@ -166,17 +166,41 @@ export interface ApplicationRuntime {
    * `declined`) — never a half-started application. Otherwise resolves when all
    * are ready (or were stopped meanwhile); rejects with `ApplicationStartError`
    * naming the services that failed for good — the others keep running.
+   * Its launch goes through the same queue as `stopService`, `startService` and `restart(id)`.
    */
   start(): Promise<void>;
-  /** Stop every service, dependents first: `SIGTERM`, then `SIGKILL` after the stop timeout. `logs()` streams stay open (a later `start()` continues them). */
+  /**
+   * Stop every service, dependents first: `SIGTERM`, then `SIGKILL` after the stop timeout. `logs()` streams stay open
+   * (a later `start()` continues them). It is not queued, and it cancels every `start()`, `startService` and
+   * `restart(id)` launch queued before it (they end as stopped), so a queued launch never undoes it.
+   */
   stop(): Promise<void>;
   /**
    * Stop and start one service. Other services, dependents included, keep
    * running; a dependent still waiting for it keeps waiting. Resolves when it is
    * ready again. Its dependencies must be up: restarting a service whose
-   * dependency is not running fails it (phase `dependency`) at once.
+   * dependency is not running fails it (phase `dependency`) at once. Only the call that begins the restart is queued
+   * (with `stopService`, `startService` and `start()`, one at a time, in call order); its stop and relaunch proceed in
+   * the service's supervisor, so a `stopService` or `stop()` pre-empts it, and waiting for readiness is outside the queue.
    */
   restart(serviceId: string): Promise<void>;
+  /**
+   * Stop one service and every service that depends on it, dependents first (`SIGTERM`, then `SIGKILL` after the
+   * stop timeout). What it depends on keeps running. Resolves once they have all stopped; a stopped service stays
+   * stopped (no restart policy brings it back) until `startService`, `restart` or `start`. Throws for an unknown id.
+   * If stopping one of them throws, the others are still stopped and an `AggregateError` of the failures is thrown
+   * afterwards. `stopService`, `startService`, `start()` and `restart(id)` run one at a time, in the order they were called.
+   */
+  stopService(serviceId: string): Promise<void>;
+  /**
+   * Start one service, after the services it depends on: each of those that is not up (or on its way) starts
+   * first, in start order, and the service starts once they are ready. A one-off dependency that already finished
+   * is not run again (unless `stopService` stopped it together with its own dependency, which makes it run again); the service itself, when it is a finished one-off, runs again. Resolves only when the service
+   * is ready. Rejects with `ApplicationStartError` when it or a dependency it started failed for good, was declined
+   * by every provider, or was stopped (by `stop()` or `stopService`) before it was ready. Services that depend on it are not started
+   * (use `start()` for the whole application). Unlike `start()`, a stop in the middle is a rejection, not a quiet end.
+   */
+  startService(serviceId: string): Promise<void>;
   /** `stop()`, then close every `logs()` stream (so `for await` loops end). The runtime cannot start again. */
   dispose(): Promise<void>;
   getService(serviceId: string): ServiceSnapshot | undefined;
@@ -231,4 +255,9 @@ export class ApplicationStartError extends Error {
     super(`Services failed to start: ${failures.map((failure) => `${failure.serviceId} (${failure.message})`).join('; ')}`);
     this.name = 'ApplicationStartError';
   }
+}
+
+/** True when `error` is an `ApplicationStartError` whose every failure is a `stopped` one: the user's own Stop, not a fault. */
+export function isStoppedByUser(error: unknown): boolean {
+  return error instanceof ApplicationStartError && error.failures.length > 0 && error.failures.every((failure) => failure.phase === 'stopped');
 }

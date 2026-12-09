@@ -56,6 +56,7 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
   const logs = createLogPanel(labels, [copy]);
   const selection = createPreviewSelection();
   const services = createServicesPanel(labels, {
+    ...actions, // stop and start pass through as given (a card shows them only when present)
     // Restarting the previewed service stops it first: the hold keeps the preview's choice through that stop.
     restart: (serviceId) => {
       selection.holdThroughRestart(serviceId);

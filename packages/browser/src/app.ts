@@ -44,6 +44,9 @@ export { trackWrappedFsWrites } from './runtimes/emscripten/wrappedFsWrites.js';
 export type { EmscriptenFsStream, WrappableEmscriptenFs } from './runtimes/emscripten/wrappedFsWrites.js';
 export type { ProcessKindPolicy, PythonExtensionRef, WorkerKind } from './node/index.js';
 export * from '@seanhogg/builderforce-webcontainers-core/app';
+// The environment view (`projectEnvironment`, `topologyLayout`, `environmentReport`): pure, shared by every surface; `serviceStateOf` maps a runtime's snapshot into it.
+export * from '@seanhogg/builderforce-webcontainers-core/app/view';
+export { serviceStateOf } from './app/environmentInput.js';
 // The app manifest v1 (`builderforce.json`): parse, validate, environments, and `toApplicationSpec` for `startApplicationRuntime`.
 export * from '@seanhogg/builderforce-webcontainers-core/manifest';
 // The job scheduler: fires the manifest's `jobs` and agent cron triggers while this runtime holds the lease.

@@ -1,14 +1,25 @@
 /**
- * One service's card: its state, port, restarts and last error, with Restart and Logs.
+ * One service's card: its state, port, restarts and last error, with Restart, Stop or Start, and Logs.
  * A previewable card (see `previewTarget.ts`) is also the preview's switch: its head is
  * a toggle button (`aria-pressed`, Enter/Space), and a click anywhere on the card
- * outside its buttons does the same. Restart and Logs never switch the preview.
+ * outside its buttons does the same. The action buttons never switch the preview.
  * Every button carries `data-focus` so the panel can put focus back after a re-render.
+ * Stop shows while the service is up or on its way, Start while it is stopped or failed; each only when the host
+ * passes the action (`stop` / `start`). A never-started (`discovered`) service also offers Start.
  */
-import type { ServiceSnapshot } from '../../../app/types.js';
+import { ACTIVE_STATES } from '@seanhogg/builderforce-webcontainers-core/app';
+import type { ServiceErrorView, ServiceView } from '@seanhogg/builderforce-webcontainers-core/app/view';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { el } from './dom.js';
 import { stateText } from './serviceText.js';
+
+/**
+ * What a card draws: a `ServiceView` from the environment projection (its `lastError`), or a runtime `ServiceSnapshot`
+ * (the same last error, called `error`).
+ * The `error` alias exists only for the launcherDom DOM tests, which are unchanged and still hand a card a snapshot;
+ * it is removable (with `service.error` below) once those tests may change.
+ */
+export type CardService = Pick<ServiceView, 'id' | 'runtime' | 'state' | 'restarts' | 'port'> & { lastError?: ServiceErrorView; error?: ServiceErrorView };
 
 export interface ServiceCardOptions {
   labels: LauncherLabels;
@@ -18,12 +29,24 @@ export interface ServiceCardOptions {
   select?: () => void;
   restart(): void;
   showLogs(): void;
+  /** Present when the host can stop one service (and what depends on it). */
+  stop?: () => void;
+  /** Present when the host can start one service (after what it depends on). */
+  start?: () => void;
 }
 
-export function createServiceCard(service: ServiceSnapshot, options: ServiceCardOptions): HTMLLIElement {
+export function createServiceCard(service: CardService, options: ServiceCardOptions): HTMLLIElement {
   const { labels, previewing, select } = options;
+  const lastError = service.lastError ?? service.error;
   const restart = el('button', { className: 'bf-button', attrs: { type: 'button', 'data-focus': `${service.id}:restart` }, text: labels.restart });
   restart.addEventListener('click', () => options.restart());
+  const toggle = (action: 'stop' | 'start', run: () => void, text: string) => {
+    const button = el('button', { className: 'bf-button', attrs: { type: 'button', 'data-focus': `${service.id}:${action}` }, text });
+    button.addEventListener('click', () => run());
+    return button;
+  };
+  const stopButton = options.stop && ACTIVE_STATES.has(service.state) ? toggle('stop', options.stop, labels.stop) : undefined;
+  const startButton = options.start && (service.state === 'stopped' || service.state === 'failed' || service.state === 'discovered') ? toggle('start', options.start, labels.start) : undefined;
   const logs = el('button', { className: 'bf-button bf-button-quiet', attrs: { type: 'button', 'data-focus': `${service.id}:logs` }, text: labels.showLogs });
   logs.addEventListener('click', () => options.showLogs());
 
@@ -60,8 +83,8 @@ export function createServiceCard(service: ServiceSnapshot, options: ServiceCard
       el('span', { text: formatLabel(labels.restarts, { count: service.restarts }) }),
       previewing && el('span', { className: 'bf-shown', text: labels.shownInPreview }),
     ]),
-    service.error && el('p', { className: 'bf-service-error', text: `${service.error.phase}: ${service.error.message}` }),
-    el('div', { className: 'bf-actions' }, [restart, logs]),
+    lastError && el('p', { className: 'bf-service-error', text: `${lastError.phase}: ${lastError.message}` }),
+    el('div', { className: 'bf-actions' }, [restart, stopButton, startButton, logs]),
   ]);
   // A pointer click on the card's body (not on one of its buttons or links, and not the end of a text selection — copying an
   // error) selects too; keyboard users have the head button.
