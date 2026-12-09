@@ -13,12 +13,12 @@
  */
 import type { ApplicationSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import {
-  describeManifestIssue, environmentsOf, type AppManifest, type EnvironmentTier, type ManifestIssue,
+  describeManifestIssue, environmentsOf, type AppManifest, type DeclinedResource, type EnvironmentTier, type ManifestIssue,
 } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { formatLabel, type LauncherLabels } from '../labels.js';
 import type { LaunchInfo } from '../protocol.js';
 import { promotionNotice, splitOtherEnvironmentIssues } from './environmentIssues.js';
-import { usableManifest } from './usableManifest.js';
+import { usableManifest, type ResolvedManifest } from './usableManifest.js';
 
 export type PlanSeverity = 'error' | 'warning' | 'info';
 
@@ -95,7 +95,9 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
   const parsed = usableManifest(info.manifestText, { environment: info.environment, projectId: info.projectId, dotnet: info.dotnet });
   if (parsed.kind === 'legacy') return { kind: 'blocked', reason: 'legacy', header: blank, summary: labels.legacyManifest, messages: parsed.issues.map(issueMessage) };
   if (parsed.kind === 'unparsed') return { kind: 'blocked', reason: 'invalid', header: blank, summary: labels.invalidManifest, messages: parsed.issues.map(issueMessage) };
-  const { manifest, environmentName, result } = parsed;
+  // Explicit: what is left is every variant that was resolved for an environment (ok, errors, declined).
+  const resolved: ResolvedManifest = parsed;
+  const { manifest, environmentName, result } = resolved;
   const header: LaunchHeader = {
     name: projectName(info, manifest),
     environment: result.environment?.name ?? environmentName,
@@ -109,14 +111,14 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
   const messages: PlanMessage[] = [
     ...own.map(issueMessage),
     ...(promotion ? [promotion] : []),
-    ...result.declined.map((declined): PlanMessage => ({ severity: 'warning', kind: 'declined', subject: declined.id, text: declined.reason })),
+    ...result.declined.map((declined: DeclinedResource): PlanMessage => ({ severity: 'warning', kind: 'declined', subject: declined.id, text: declined.reason })),
   ];
   if (!result.spec) return { kind: 'blocked', reason: 'invalid', header, summary: labels.invalidManifest, messages };
 
   // .NET services need the runtime bundle; without it they are declined (usableManifest.ts), with the server's reason.
   if (parsed.kind === 'declined') {
     const reason = formatLabel(labels.dotnetDeclined, { reason: parsed.reason });
-    const declined = parsed.declined.map((service): PlanMessage => ({ severity: 'error', kind: 'declined', subject: service.id, text: reason }));
+    const declined = parsed.declined.map((service: ApplicationSpec['services'][number]): PlanMessage => ({ severity: 'error', kind: 'declined', subject: service.id, text: reason }));
     return { kind: 'blocked', reason: 'declined', header, summary: labels.declinedServices, messages: [...declined, ...messages] };
   }
   return { kind: 'ready', header, spec: result.spec, messages, manifest };

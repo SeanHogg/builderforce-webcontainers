@@ -28,12 +28,45 @@ export interface UsableManifestOptions {
 
 type ServiceSpecs = NonNullable<ManifestSpecResult['spec']>['services'];
 
-export type UsableManifest =
-  | { kind: 'legacy' | 'unparsed'; issues: ManifestIssue[] }
-  /** `ok`: startup goes on. `errors`: the manifest parsed but no spec results (`result.issues` say why). */
-  | { kind: 'ok' | 'errors'; manifest: AppManifest; environmentName: string; result: ManifestSpecResult; issues: ManifestIssue[] }
-  /** The spec holds `.NET` services and there is no bundle: `declined` are those services, `reason` the server's. */
-  | { kind: 'declined'; manifest: AppManifest; environmentName: string; result: ManifestSpecResult; issues: ManifestIssue[]; declined: ServiceSpecs; reason: string };
+/** An older-format manifest. */
+export interface LegacyManifest {
+  kind: 'legacy';
+  issues: ManifestIssue[];
+}
+
+/** Text that is not a manifest. */
+export interface UnparsedManifest {
+  kind: 'unparsed';
+  issues: ManifestIssue[];
+}
+
+/** A manifest that parsed and was resolved for an environment. */
+export interface ResolvedManifest {
+  manifest: AppManifest;
+  environmentName: string;
+  result: ManifestSpecResult;
+  issues: ManifestIssue[];
+}
+
+/** Startup goes on. */
+export interface OkManifest extends ResolvedManifest {
+  kind: 'ok';
+}
+
+/** The manifest parsed but no spec results (`result.issues` say why). */
+export interface ErrorManifest extends ResolvedManifest {
+  kind: 'errors';
+}
+
+/** The spec holds `.NET` services and there is no bundle: `declined` are those services, `reason` the server's. */
+export interface DeclinedManifest extends ResolvedManifest {
+  kind: 'declined';
+  declined: ServiceSpecs;
+  reason: string;
+}
+
+/** One variant per `kind` (a single literal each), so a `kind` check narrows the union. */
+export type UsableManifest = LegacyManifest | UnparsedManifest | OkManifest | ErrorManifest | DeclinedManifest;
 
 export function usableManifest(text: string, options: UsableManifestOptions): UsableManifest {
   const parsed = parseManifest(text);
@@ -41,10 +74,10 @@ export function usableManifest(text: string, options: UsableManifestOptions): Us
   if (!parsed.manifest) return { kind: 'unparsed', issues: parsed.issues };
   const environmentName = options.environment ?? defaultEnvironment(parsed.manifest);
   const result = toApplicationSpec(parsed.manifest, environmentName, { projectId: options.projectId });
-  const base = { manifest: parsed.manifest, environmentName, result, issues: result.issues };
+  const base: ResolvedManifest = { manifest: parsed.manifest, environmentName, result, issues: result.issues };
   if (!result.spec) return { kind: 'errors', ...base };
   if (options.dotnet.bundleUrl === null) {
-    const declined = result.spec.services.filter((service) => service.runtime === 'dotnet');
+    const declined: ServiceSpecs = result.spec.services.filter((service) => service.runtime === 'dotnet');
     if (declined.length > 0) return { kind: 'declined', ...base, declined, reason: options.dotnet.reason };
   }
   return { kind: 'ok', ...base };
