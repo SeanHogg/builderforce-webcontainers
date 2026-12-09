@@ -104,6 +104,27 @@ export function astro(): Tree {
   return { 'package.json': json({ name: 'astro-app', dependencies: { astro: '5.1.1' } }), 'index.html': '<!doctype html><p>astro</p>' };
 }
 
+/**
+ * Vite + React 18 on the REAL, installed Vite (not the `vite` handoff to the built-in dev server), with a
+ * `vite.config.js`: `node node_modules/vite/bin/vite.js` is what an SSR `server.js` or a service without a
+ * preview ends up running. Vite 4 loads the bundled config with `new Function('file', 'return import(file)')`.
+ */
+export function realViteReact(vite: string, pluginReact: string): Tree {
+  return {
+    'package.json': json({
+      name: 'real-vite-react',
+      private: true,
+      type: 'module',
+      scripts: { dev: 'node node_modules/vite/bin/vite.js --port 5173' },
+      dependencies: reactDeps,
+      devDependencies: { vite, '@vitejs/plugin-react': pluginReact },
+    }),
+    'vite.config.js': `import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n`,
+    'index.html': '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>',
+    'src/main.jsx': `import { createRoot } from 'react-dom/client';\ncreateRoot(document.getElementById('root')).render(<h1 id="title">Hello real vite</h1>);\n`,
+  };
+}
+
 /** SvelteKit via `vite dev` (the tree of packages/core/tests/e2e/sveltekit.test.ts, versions pinned). */
 export function svelteKit(): Tree {
   return {

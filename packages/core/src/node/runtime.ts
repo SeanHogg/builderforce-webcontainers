@@ -191,9 +191,10 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
     fetch: builtins.fetch,
     WebSocket: builtins.WebSocket,
   };
-  const scope = installGlobalObject(globals, !!options.installGlobals);
+  // `import()` in code compiled by the process's `Function` loads through its module system (created next).
+  const scope = installGlobalObject(globals, !!options.installGlobals, (specifier) => modules.importDynamic(specifier));
 
-  const modules = createModuleSystem({ fs: system.fs, isBuiltin: builtins.isBuiltin, builtin: builtins.get, globals, scope, syncSpawn: typeof system.spawnSync === 'function' });
+  const modules: ModuleSystem = createModuleSystem({ fs: system.fs, isBuiltin: builtins.isBuiltin, builtin: builtins.get, globals, scope, syncSpawn: typeof system.spawnSync === 'function' });
   (modules.Module as unknown as { builtinModules: string[] }).builtinModules = builtins.names;
   Object.defineProperty(proc, 'mainModule', { get: () => modules.main, configurable: true });
 

@@ -389,6 +389,15 @@ export function createModuleSystem(options: LoaderOptions) {
       return main;
     },
     createRequire: Module.createRequire,
+    /**
+     * `import(specifier)` from code that is not a module of its own (a `Function` body: Vite 4's config loader):
+     * through this module system, as a module's `import()` is, never the host's. A file URL or absolute path loads
+     * as itself; anything else resolves from the process's working directory.
+     */
+    importDynamic(specifier: string): Promise<unknown> {
+      const anchor = new Module(join(proc()?.cwd?.() ?? '/', '[eval]'));
+      return (esmHelpers(anchor, anchor.filename)[1] as (specifier: string) => Promise<unknown>)(specifier);
+    },
     resolve(request: string, fromDir: string): Resolution {
       return resolveNodeModule(fs, request, fromDir, { conditions: REQUIRE_CONDITIONS, isBuiltin: options.isBuiltin, extensions: probeExtensions });
     },
