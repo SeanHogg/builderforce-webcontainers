@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.64
+
+- **Vite 4 configs load.** Code compiled with `Function` now loads its `import()` through the process's module system, as an ES module's own `import()` does. Vite 4 loads its bundled config with `new Function('file', 'return import(file)')` (lilconfig does the same for an ESM `postcss.config`); in a browser Worker that reached the host's native `import()`, which asked the browser for `file:///home/…/vite.config.js.timestamp-….mjs` ("Not allowed to load local resource"), and Vite exited with code 1. File URLs and absolute paths load from the virtual file system; bare names resolve from the process's working directory. A body with no `import()` compiles exactly as before, and the runtime's own `Function` calls keep the native constructor. Vite 5, 6 and 7 were unaffected.
+
 ## What's new in 2026.11.61
 
 - **Launcher plugins hear manifest edits.** `LauncherPluginContext` gains `onManifestChange(listener)`, which returns the function that stops it. `listener(next)` is called with the new `AppManifest` after the manifest file is edited into a valid manifest that differs from the current one: saves in a burst are one call (250 ms quiet), and a rewrite that parses to the same manifest is none. An edit that does not parse or validate, or a deleted manifest, is written to the launch's diagnostics and never delivered. Services are not restarted; the plugin applies what it reads. It follows the launcher's one existing change stream (no second watcher), parses with core's `parseManifest`, and every subscription ends when the plugin's `signal` aborts at page shutdown.
