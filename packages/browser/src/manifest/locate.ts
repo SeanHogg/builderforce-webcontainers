@@ -13,8 +13,9 @@
  * why, so a stale root file is never read in its place.
  */
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { containedFile, readContained } from '../shared/containedFile.js';
+import { normalizeProjectPath } from '../shared/projectPath.js';
 
 export const MANIFEST_FILE = 'builderforce.json';
 export const LEGACY_MANIFEST_FILES = ['builderforce.json', 'bfwc.app.json'] as const;
@@ -85,6 +86,21 @@ export async function locateManifest(root: string): Promise<LocatedManifest> {
     return candidate.legacy ? { path: candidate.path, text, source: 'legacy', deprecation: LEGACY_MANIFEST_DEPRECATION } : { path: candidate.path, text, source: 'file' };
   }
   return { path: join(root, WORKSPACE_DIR, MANIFEST_FILE), text: null, source: 'missing' };
+}
+
+/**
+ * The manifest's path relative to the project root, `/`-separated (how the project watch and `/__bf/changes` name
+ * files), in the case the DISK has (the case the project watch reports): the file's real path against
+ * the real root. A file that is not there, or whose real path differs by more than case (a symlink), keeps the spelled path.
+ */
+export async function manifestRelativeOnDisk(root: string, manifestPath: string): Promise<string> {
+  const spelled = normalizeProjectPath(relative(root, manifestPath));
+  try {
+    const real = normalizeProjectPath(relative(await realpath(root), await realpath(manifestPath)));
+    return real.toLowerCase() === spelled.toLowerCase() ? real : spelled;
+  } catch {
+    return spelled; // not there (a missing manifest): nothing on disk to take the case from
+  }
 }
 
 /** The only path a writer may use. Never the project root. */

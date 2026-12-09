@@ -20,6 +20,7 @@ function info(manifest: unknown, overrides: Partial<LaunchInfo> = {}): LaunchInf
     manifestText: JSON.stringify(manifest),
     projectDir: '/work/shop',
     manifestPath: '/work/shop/.builderforce/builderforce.json',
+    manifestRel: '.builderforce/builderforce.json',
     manifestSource: 'file',
     relayUrl: 'https://127.0.0.1:4000/__bfwc/relay.html',
     previewOriginTemplate: 'https://{key}.localhost:4000',

@@ -13,11 +13,12 @@
  */
 import type { ApplicationSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import {
-  describeManifestIssue, environmentsOf, parseManifest, toApplicationSpec, type AppManifest, type EnvironmentTier, type ManifestIssue,
+  describeManifestIssue, environmentsOf, type AppManifest, type EnvironmentTier, type ManifestIssue,
 } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { formatLabel, type LauncherLabels } from '../labels.js';
 import type { LaunchInfo } from '../protocol.js';
 import { promotionNotice, splitOtherEnvironmentIssues } from './environmentIssues.js';
+import { usableManifest } from './usableManifest.js';
 
 export type PlanSeverity = 'error' | 'warning' | 'info';
 
@@ -51,12 +52,6 @@ function projectName(info: LaunchInfo, manifest: AppManifest | null): string {
   if (manifest && typeof manifest.name === 'string' && manifest.name.trim()) return manifest.name.trim();
   const segments = info.projectDir.split(/[\\/]/).filter(Boolean);
   return segments[segments.length - 1] ?? info.projectId;
-}
-
-/** The environment to run when none was asked for: the first one targeting the browser, else the first declared. */
-export function defaultEnvironment(manifest: AppManifest): string {
-  const environments = Object.entries(environmentsOf(manifest));
-  return (environments.find(([, environment]) => environment?.target === 'browser') ?? environments[0])?.[0] ?? 'local';
 }
 
 function issueMessage(issue: ManifestIssue): PlanMessage {
@@ -96,13 +91,11 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
   }
   if (info.manifestText === null) return { kind: 'blocked', reason: 'no-manifest', header: blank, summary: labels.noManifest, messages: [] };
 
-  const parsed = parseManifest(info.manifestText);
-  if (parsed.legacy) return { kind: 'blocked', reason: 'legacy', header: blank, summary: labels.legacyManifest, messages: parsed.issues.map(issueMessage) };
-  const manifest = parsed.manifest;
-  if (!manifest) return { kind: 'blocked', reason: 'invalid', header: blank, summary: labels.invalidManifest, messages: parsed.issues.map(issueMessage) };
-
-  const environmentName = info.environment ?? defaultEnvironment(manifest);
-  const result = toApplicationSpec(manifest, environmentName, { projectId: info.projectId });
+  // The ONE decision (usableManifest.ts) the manifest watch also makes: here its `result` is read for the header and messages.
+  const parsed = usableManifest(info.manifestText, { environment: info.environment, projectId: info.projectId, dotnet: info.dotnet });
+  if (parsed.kind === 'legacy') return { kind: 'blocked', reason: 'legacy', header: blank, summary: labels.legacyManifest, messages: parsed.issues.map(issueMessage) };
+  if (parsed.kind === 'unparsed') return { kind: 'blocked', reason: 'invalid', header: blank, summary: labels.invalidManifest, messages: parsed.issues.map(issueMessage) };
+  const { manifest, environmentName, result } = parsed;
   const header: LaunchHeader = {
     name: projectName(info, manifest),
     environment: result.environment?.name ?? environmentName,
@@ -120,14 +113,11 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
   ];
   if (!result.spec) return { kind: 'blocked', reason: 'invalid', header, summary: labels.invalidManifest, messages };
 
-  // .NET services need the runtime bundle; without it they are declined here, with the server's reason.
-  if (info.dotnet.bundleUrl === null) {
-    const reason = formatLabel(labels.dotnetDeclined, { reason: info.dotnet.reason });
-    const dotnet = result.spec.services.filter((service) => service.runtime === 'dotnet');
-    if (dotnet.length > 0) {
-      const declined = dotnet.map((service): PlanMessage => ({ severity: 'error', kind: 'declined', subject: service.id, text: reason }));
-      return { kind: 'blocked', reason: 'declined', header, summary: labels.declinedServices, messages: [...declined, ...messages] };
-    }
+  // .NET services need the runtime bundle; without it they are declined (usableManifest.ts), with the server's reason.
+  if (parsed.kind === 'declined') {
+    const reason = formatLabel(labels.dotnetDeclined, { reason: parsed.reason });
+    const declined = parsed.declined.map((service): PlanMessage => ({ severity: 'error', kind: 'declined', subject: service.id, text: reason }));
+    return { kind: 'blocked', reason: 'declined', header, summary: labels.declinedServices, messages: [...declined, ...messages] };
   }
   return { kind: 'ready', header, spec: result.spec, messages, manifest };
 }

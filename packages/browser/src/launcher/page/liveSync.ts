@@ -27,6 +27,8 @@ export interface LiveSyncHandlers {
   error(message: string): void;
   /** The server cannot be reached any more (the stream does not reconnect). */
   lost?(): void;
+  /** Every change the stream delivers, as it arrives (before it is held or applied): the one tap other watchers share (`manifestWatch.ts`). It must not throw: its owner reports its own failures. */
+  observed?(change: ProjectChange): void;
 }
 
 /** A project-relative path as a runtime path (`src/a.ts` → `/src/a.ts`); null for anything that is not a plain relative path. */
@@ -100,6 +102,7 @@ export function followLiveSync(client: LaunchClient, handlers: LiveSyncHandlers)
     }
   };
   const change = (next: ProjectChange) => {
+    handlers.observed?.(next);
     if (target) return apply(target, next);
     held.delete(next.path);
     held.set(next.path, next);

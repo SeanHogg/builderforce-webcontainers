@@ -79,8 +79,23 @@ export interface LauncherActiveTab {
 }
 
 export interface LauncherPluginContext {
-  /** The validated manifest the page planned the launch from. */
-  manifest: AppManifest;
+  /**
+   * The latest valid manifest: the one the page planned the launch from until a valid edit of the manifest file
+   * (see `onManifestChange`), then that edit. A GETTER: read it again rather than keeping the first value. When the
+   * manifest is followed (a manifest FILE and plugins) it is read-only and deep-frozen: copy before mutating, and it
+   * can already reflect an edit made before activation. Otherwise (a manifest given as text, the override source) it
+   * is the launch's own object, as before. A plugin that never calls `onManifestChange` and reads it once sees what
+   * it always did. It is never replaced by an invalid manifest.
+   */
+  readonly manifest: AppManifest;
+  /**
+   * `listener(next)` is called with the new manifest when the manifest file is edited into a valid manifest that
+   * differs from the current one (after a short quiet period; bursts of saves are one call, an identical rewrite
+   * is none). An invalid edit is reported to the launch's diagnostics and never delivered. Returns the function
+   * that stops it; every subscription also ends when `signal` aborts. Services are NOT restarted by a change:
+   * the plugin applies what it reads (an agent's budget, for one). Does nothing for a manifest given as text.
+   */
+  onManifestChange(listener: (next: AppManifest) => void): () => void;
   /** The environment the launch runs. */
   environment: string;
   /** How the environment's state persists (`capabilities.state`, resolved): a plugin keeps its own state by it. */

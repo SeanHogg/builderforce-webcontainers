@@ -887,6 +887,11 @@ on the command.
 
 ## Upgrade notes
 
+### Upgrading to 2026.11.61 (launcher plugin manifest changes)
+
+- `LauncherPluginContext` gains a required `onManifestChange(listener)`, and `manifest` is now a read-only getter for the latest valid manifest. Code that builds a `LauncherPluginContext` itself (a test double, a custom host) must add `onManifestChange`, for example `onManifestChange: () => () => undefined`. A plugin that only reads `context.manifest` needs no change. `LaunchInfo` gains `manifestRel` (the manifest's project-relative path); a hand-built `LaunchInfo` must set it.
+- `context.manifest` is read-only and, when followed, deep-frozen — copy before mutating; it can already reflect an edit made before activation.
+
 ### Upgrading to 2026.11.54 (live-source reads; additive)
 
 - A launcher host can pass `createLocalLauncher({ fetchSource: createGuardedSourceFetch({ allowedHosts: [...] }) })`

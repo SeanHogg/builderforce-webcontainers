@@ -144,6 +144,8 @@ export interface LaunchInfo {
   manifestText: string | null;
   /** Where the manifest was read, or the canonical `.builderforce/builderforce.json` when missing. */
   manifestPath: string;
+  /** `manifestPath` relative to the project, `/`-separated: how the change stream names the manifest file (`/__bf/changes`). */
+  manifestRel: string;
   /** Where `manifestText` came from. `legacy` is a root file from an older version — read, never written. */
   manifestSource: 'file' | 'legacy' | 'override' | 'missing';
   /** Set when `manifestSource` is `legacy`. */

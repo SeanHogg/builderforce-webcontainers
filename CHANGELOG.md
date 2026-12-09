@@ -5,6 +5,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.61
+
+- **Launcher plugins hear manifest edits.** `LauncherPluginContext` gains `onManifestChange(listener)`, which returns the function that stops it. `listener(next)` is called with the new `AppManifest` after the manifest file is edited into a valid manifest that differs from the current one: saves in a burst are one call (250 ms quiet), and a rewrite that parses to the same manifest is none. An edit that does not parse or validate, or a deleted manifest, is written to the launch's diagnostics and never delivered. Services are not restarted; the plugin applies what it reads. It follows the launcher's one existing change stream (no second watcher), parses with core's `parseManifest`, and every subscription ends when the plugin's `signal` aborts at page shutdown.
+- `context.manifest` is now a read-only getter that returns the latest valid manifest, deep-frozen when the manifest is followed (a manifest file plus plugins), where it starts as a frozen copy of the launch's manifest and can already reflect an edit made before activation; otherwise (a manifest given as text) it is the launch's own object, as before. Copy before mutating. A plugin that reads it once at activation sees what it saw before. A manifest with error issues is refused, as is one that is deleted (or whose folder is), is not UTF-8, or is over a size cap. The change stream now always carries the manifest file, even for a scoped launch. `LaunchInfo` gains `manifestRel`, the manifest's project-relative path in the case the disk has; the server and the page compare it exactly. An edit is accepted exactly when it would launch in the RUNNING environment (the one the launch resolved at startup, not the edited manifest's default), with `.NET` services declined without a bundle as at startup. An edit that removes or renames the running environment is refused with a diagnostic, and adding an environment above it changes nothing. With no plugins, or a manifest given as text, nothing is followed.
+- Upgrade notes: anyone who builds a `LauncherPluginContext` (a test double, a custom host) must add `onManifestChange` (README › Upgrade notes).
+
 ## What's new in 2026.11.60
 
 - `isStoppedByUser` is now exported from `@seanhogg/builderforce-webcontainers/app`

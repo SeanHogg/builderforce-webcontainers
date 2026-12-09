@@ -14,7 +14,8 @@ import { bootApplication } from './bootApplication.js';
 import { isConnectionLost, showConnectionLost } from './connectionLoss.js';
 import { createLaunchClient, LaunchHttpError, type LaunchClient } from './launchConfig.js';
 import { forgetLaunch, resumeLaunch } from './launchSession.js';
-import { defaultEnvironment, plannedServiceCount, planLaunch, projectReadOf } from './launchPlan.js';
+import { plannedServiceCount, planLaunch, projectReadOf } from './launchPlan.js';
+import { defaultEnvironment } from './usableManifest.js';
 import { plannedServicesOf } from './launchSteps.js';
 import { createLoadingController, type LoadingController } from './loadingController.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
@@ -24,11 +25,11 @@ import { followLiveSync, type LiveSync } from './liveSync.js';
 import { runtimeDeps } from './runtimeDeps.js';
 import { createLauncherView, type LauncherView } from './view/launcherView.js';
 import { activatePlugins } from './pluginHost.js';
+import { followManifest } from './manifestFollow.js';
+import { messageOf } from '../../app/asyncHelpers.js';
 import { createEnvironmentToolPort } from '../../agents/environmentToolPort.js';
 import { resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import type { LogPanel } from './view/logPanel.js';
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Await `step`; if it fails, stop following the change stream (nothing will attach to it) and rethrow. */
 async function releasingOnFailure<T>(sync: LiveSync, step: Promise<T>): Promise<T> {
@@ -95,8 +96,14 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   hold.loading = loading;
   view.onFramed(loading.pageShown);
   view.setLaunchTimings(loading.timings);
+  /** A line for the launcher's diagnostics folder and the host's onLog. */
+  const report = (entry: LauncherReport) => void client.report(entry).catch(() => undefined);
+  // Plugins hear manifest edits from the ONE change stream below (manifestFollow.ts): no second watcher; none at all without plugins.
+  const runningEnvironment = plan.header.environment ?? defaultEnvironment(plan.manifest);
+  const manifests = followManifest(info, plan.manifest, { client, report, page: { addEventListener }, environment: runningEnvironment });
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
+    ...(manifests ? { observed: manifests.observed } : {}),
     skipped: (path) => view.problems.add({ severity: 'warning', kind: 'skipped', subject: path, text: formatLabel(labels.skippedFile, { path }) }),
     error: (message) => view.problems.add({ severity: 'warning', kind: 'issue', text: formatLabel(labels.liveSyncStopped, { message }) }),
     lost: () => showConnectionLost(view, labels, loading),
@@ -107,6 +114,8 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
     disposal.current?.();
   });
   await sync.connected;
+  // An edit made between `launch.json` and the stream opening was never streamed: read the manifest once more now it is open.
+  void manifests?.reread();
   const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
   const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan, loading.scan));
   loading.filesRead();
@@ -131,7 +140,6 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   application.onError(refresh);
   refresh();
   // The launcher writes these to the diagnostics folder and hands them to the host's onLog.
-  const report = (entry: LauncherReport) => void client.report(entry).catch(() => undefined);
   const reporter = createLogReporter(client.report);
   void pumpLogs(application.logs(), view.logs, reporter, (entry) => hold.loading?.serviceOutput(entry)).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
@@ -145,7 +153,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
       info.plugins,
       {
         manifest: plan.manifest,
-        environment: plan.header.environment ?? defaultEnvironment(plan.manifest),
+        environment: runningEnvironment,
         state: resolveStatePolicy(plan.manifest),
         // A service with a port can be framed: the application has a page of its own to show first.
         hasPreview: plan.spec.services.some((service) => service.type !== 'database' && service.port !== undefined),
@@ -158,7 +166,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
         signal: pagehide.signal,
       },
       view.panels,
-      { onFailure: (plugin, message) => view.problems.add({ severity: 'warning', kind: 'issue', subject: plugin, text: formatLabel(labels.pluginFailed, { plugin, message }) }) },
+      { ...(manifests ? { manifests: manifests.watch } : {}), onFailure: (plugin, message) => view.problems.add({ severity: 'warning', kind: 'issue', subject: plugin, text: formatLabel(labels.pluginFailed, { plugin, message }) }) },
     );
   }
 

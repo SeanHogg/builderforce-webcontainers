@@ -51,6 +51,7 @@ import type { FilesLine } from '../filesStream.js';
 import { createProjectIgnore } from './projectIgnore.js';
 import { createProjectWatch } from './projectWatch.js';
 import { createReadScope, type ReadScope } from './readScope.js';
+import { changeInScope } from './changeScope.js';
 import { resolveFrameAncestors, validateFrameAncestors } from './frameAncestors.js';
 import type { LauncherForwardAi } from './aiRelay.js';
 import type { LauncherFetchSource } from './sourceRelay.js';
@@ -220,7 +221,14 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   let staticSite: StaticSite | undefined;
   const writer = createDiagnosticsWriter(root, () => settings?.diagnosticsDir ?? WORKSPACE_PATH_DEFAULTS.diagnostics);
   const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
-  const buildInfo = () =>
+  /** Where the manifest sits in the project, as of the last `launch.json`: the change stream always sends it (changeScope.ts). */
+  let manifestRel: string | undefined;
+  const buildInfo = async () => {
+    const info = await buildLaunchInfoFor();
+    manifestRel = info.manifestRel;
+    return info;
+  };
+  const buildLaunchInfoFor = () =>
     buildLaunchInfo({
       root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, labels: options.labels, plugins: pluginInfo,
       host: {
@@ -260,7 +268,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
           scope = only ? createReadScope(roots) : undefined;
           return streamProjectTree(root, options.limits, excluded, roots, ignore, scope, plan, { onLog: log, cache: selections });
         },
-        inScope: (path) => !scope || scope.includes(path),
+        inScope: (path) => changeInScope(path, scope, manifestRel),
       });
     }
     return servePreviewOrigin(req, res, url, req.headers.host!.toLowerCase(), {

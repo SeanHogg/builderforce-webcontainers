@@ -6,7 +6,7 @@
  * server never judges it.
  */
 import { createHash } from 'node:crypto';
-import { locateManifest, MANIFEST_FILE, manifestWritePath } from '../../manifest/locate.js';
+import { locateManifest, MANIFEST_FILE, manifestRelativeOnDisk, manifestWritePath } from '../../manifest/locate.js';
 import type { LauncherLabels } from '../labels.js';
 import type { LaunchPluginInfo } from '../plugin.js';
 import { DOTNET_BUNDLE_PREFIX, PREVIEW_SCRIPT_PREFIX, type LaunchInfo } from '../protocol.js';
@@ -76,6 +76,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     ...(settings && noProject && input.host?.staticSiteUrl ? { staticSite: { url: input.host.staticSiteUrl } } : {}),
     manifestText,
     manifestPath: located?.path ?? manifestWritePath(input.root),
+    manifestRel: await manifestRelativeOnDisk(input.root, located?.path ?? manifestWritePath(input.root)),
     manifestSource: input.manifestText !== undefined ? 'override' : located?.source ?? 'missing',
     ...(located?.deprecation ? { deprecation: located.deprecation } : {}),
     ...(located?.outside ? { manifestOutside: true as const } : {}),
