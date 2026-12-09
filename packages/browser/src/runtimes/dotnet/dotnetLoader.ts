@@ -104,6 +104,12 @@ export interface DotnetLoadOptions {
   fetch?: typeof fetch;
   /** Default `import(url)`. */
   importModule?(url: string): Promise<unknown>;
+  /**
+   * A query (`process=2`) appended to the URLs of Mono's own modules (dotnet.runtime.js, dotnet.native.js), which dotnet.js
+   * imports itself. A Worker never needs it; a host that boots several runtimes in one realm (tests) sets it, with the same
+   * suffix on its `importModule` URL, so each boot gets fresh module instances instead of tripping Mono's already-loaded guard.
+   */
+  moduleUrlSuffix?: string;
 }
 
 /** The bundle cannot be used (absent, unreachable, the wrong format, or not what its manifest says): a one-line reason, no stack. */
@@ -266,8 +272,12 @@ export async function loadDotnetRuntime(options: DotnetLoadOptions): Promise<Loa
   const load = options.importModule ?? ((url: string) => import(/* @vite-ignore */ url));
   const { dotnet } = (await load(new URL(manifest.entry, base).href)) as { dotnet: DotnetBuilder };
   let builder = dotnet.withEnvironmentVariables(options.env).withModuleConfig({ onExit: (code: number) => options.onExit?.(code) });
-  // Mono's assets through the bundle's cache, with Mono's own integrity hash on a network fetch. dotnet.js itself must stay a URL.
-  if ((globalThis as { caches?: CacheStorage }).caches) builder = builder.withResourceLoader((type, _name, uri, integrity) => (type === 'dotnetjs' ? undefined : get(uri, integrity ? { integrity } : undefined)));
+  // Mono's assets through the bundle's cache, with Mono's own integrity hash on a network fetch. Mono's JS modules stay URLs
+  // (with the realm-unique suffix when asked for).
+  const suffix = options.moduleUrlSuffix?.replace(/^[?&]/, '');
+  const moduleUrl = (uri: string) => (suffix ? `${uri}${uri.includes('?') ? '&' : '?'}${suffix}` : undefined);
+  const cached = !!(globalThis as { caches?: CacheStorage }).caches;
+  if (cached || suffix) builder = builder.withResourceLoader((type, _name, uri, integrity) => (type === 'dotnetjs' ? moduleUrl(uri) : cached ? get(uri, integrity ? { integrity } : undefined) : undefined));
   const runtime = await builder.create();
   runtime.setModuleImports('bfwc', options.imports);
   const exports = exportsOf(await runtime.getAssemblyExports(manifest.assembly));

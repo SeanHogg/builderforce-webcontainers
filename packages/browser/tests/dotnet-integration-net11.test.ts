@@ -47,7 +47,11 @@ static class LangVersion
 
 /** A second dotnet.js instance for the second process: the realm's first Mono is the first process's. */
 let loads = 0;
-const loadFresh = (options: DotnetLoadOptions) => loadBundledDotnet({ ...options, importModule: (url) => import(/* @vite-ignore */ `${url}?process=${++loads}`) });
+const loadFresh = (options: DotnetLoadOptions) => {
+  const suffix = `process=${++loads}`;
+  // The same query on dotnet.js and on the runtime/native modules it imports itself.
+  return loadBundledDotnet({ ...options, moduleUrlSuffix: suffix, importModule: (url) => import(/* @vite-ignore */ `${url}?${suffix}`) });
+};
 
 describe.skipIf(!DOTNET_BUNDLE_DIR)('.NET 11 console project (real bundle, offline)', () => {
   it('builds a net11.0 project and runs it on the .NET 11 runtime, then runs its dll by path', { timeout: 600_000 }, async () => {
