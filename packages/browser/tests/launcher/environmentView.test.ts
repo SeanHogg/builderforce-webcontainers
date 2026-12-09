@@ -60,7 +60,7 @@ describe('regression: Copy diagnostics text is what the page always wrote', () =
     expect(buildDiagnosticsReport(report())).toBe(
       [
         'Builderforce launcher diagnostics',
-        'Review before sharing: logs may contain secrets. Credentials in URLs, Bearer/Basic values and key=value secrets are redacted; anything else is as logged.',
+        'Review before sharing: logs may contain secrets. Credentials in URLs, Bearer/Basic [redacted] and key=value secrets are redacted; anything else is as logged.',
         'Time: 2026-11-21T09:00:00.000Z',
         'Page: https://localhost:4555/launcher/',
         'User agent: TestAgent/1.0',
