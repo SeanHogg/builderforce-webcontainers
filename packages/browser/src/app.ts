@@ -8,7 +8,7 @@
  * the service graph and the `RuntimeProvider` port.
  */
 export { startApplicationRuntime } from './app/startApplicationRuntime.js';
-export { ApplicationStartError } from './app/types.js';
+export { ApplicationStartError, isStoppedByUser } from './app/types.js';
 export { bodyChunks, connectionSecretsUnfilled, narrowHostRelay } from './app/hostRelay.js';
 export type { AiCeiling, AiForwardRequest, HostRelay } from './app/hostRelay.js';
 export type { SpawnOptions } from './node/processIdentity.js';

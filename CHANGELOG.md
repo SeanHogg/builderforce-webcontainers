@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.60
+
+- `isStoppedByUser` is now exported from `@seanhogg/builderforce-webcontainers/app`
+
 ## What's new in 2026.11.59
 
 - **The environment view (`./app/view`).** New core subpath `@seanhogg/builderforce-webcontainers-core/app/view`, re-exported from `@seanhogg/builderforce-webcontainers/app`: `projectEnvironment(snapshot)` returns an `EnvironmentView` (services with state, port, url, restarts, last error, `dependsOn` and `waitingOn`, plus edges, issues and freshness); `topologyLayout(spec)` returns `{ layers, nodes, edges }` from `serviceGraph`; `environmentReport(view, input, labels)` returns `DiagnosticsSection[]` and `renderDiagnosticsText(sections)` renders them. Pure functions over plain data, with every word of the report passed in as labels. `orderServices` and `isFinishedTask` (the services list's order) move here from the launcher page, and `serviceStateOf` maps a runtime's `ServiceSnapshot` into the projection.
