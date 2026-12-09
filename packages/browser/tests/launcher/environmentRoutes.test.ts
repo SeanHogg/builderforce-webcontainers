@@ -45,9 +45,10 @@ async function call(method: string, path: string, options: { token?: string; env
   if (channel) channels.push(channel);
   const context = { token: TOKEN, environment: channel, streams: new Set<ServerResponse>() } as unknown as PageRouteContext;
   const res = new FakeResponse();
-  const headers = options.token === undefined ? {} : { [LAUNCH_TOKEN_HEADER]: options.token };
+  const headers: Record<string, string> = {};
+  if (options.token !== undefined) headers[LAUNCH_TOKEN_HEADER] = options.token;
   await servePageOrigin(request(method, headers), res as unknown as ServerResponse, new URL(path, 'https://localhost:1'), context);
-  return { res, context };
+  return { res, context, channel };
 }
 
 describe('environment routes', () => {
@@ -70,7 +71,10 @@ describe('environment routes', () => {
     const open = await call('GET', `${LAUNCH_PATHS.commands}?page=a`, { token: TOKEN, environment: true });
     expect(open.res.status).toBe(200);
     expect(open.res.body).toContain(': connected');
-    expect(open.context.streams.size).toBe(1);
+    // The channel keeps its own streams (the context's set is the change streams'): a command reaches this one.
+    const sent = open.channel!.control.stopAll();
+    expect(open.res.body).toContain('"kind":"stopAll"');
+    sent.catch(() => undefined);
     expect((await call('GET', LAUNCH_PATHS.commands, { token: TOKEN, environment: true })).res.status).toBe(400);
   });
 
