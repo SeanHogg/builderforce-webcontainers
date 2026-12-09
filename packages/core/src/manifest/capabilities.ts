@@ -21,6 +21,8 @@ const LATER = (what: string): TargetCapability => ({ supported: false, reason: `
 const yes = (provider: string): TargetCapability => ({ supported: true, provider });
 const no = (reason: string): TargetCapability => ({ supported: false, reason });
 
+/** Model calls off the browser go through an app-scoped token the target's model endpoint must accept; no durable target does yet. */
+const AI_NEEDS_APP_TOKEN = 'Model calls there need an app-scoped token, which this target does not accept yet.';
 const CLOUD_ONLY_MODULES = 'Infrastructure modules are applied only by a customer-cloud target (AWS, Azure, GCP).';
 
 export const RESOURCE_CAPABILITIES: Readonly<Record<ResourceType, CapabilityRow>> = {
@@ -39,7 +41,7 @@ export const RESOURCE_CAPABILITIES: Readonly<Record<ResourceType, CapabilityRow>
   connection: { browser: yes('vault'), cloudflare: yes('vault'), aws: yes('vault'), azure: yes('vault'), gcp: yes('vault') },
   // `ai` flips to yes only in the change that lands its delivery: browser delivers through the page gateway (startApplicationRuntime);
   // cloudflare waits for an app-scoped token acceptor on POST /v1/chat/completions; the customer clouds are not built.
-  ai: { browser: yes('host-relay'), cloudflare: no('app-token'), aws: no('app-token'), azure: no('app-token'), gcp: no('app-token') },
+  ai: { browser: yes('host-relay'), cloudflare: no(AI_NEEDS_APP_TOKEN), aws: no(AI_NEEDS_APP_TOKEN), azure: no(AI_NEEDS_APP_TOKEN), gcp: no(AI_NEEDS_APP_TOKEN) },
   external: { browser: no(CLOUD_ONLY_MODULES), cloudflare: no(CLOUD_ONLY_MODULES), aws: yes('opentofu'), azure: yes('opentofu'), gcp: yes('opentofu') },
 };
 

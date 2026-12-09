@@ -14,7 +14,7 @@ import { bootApplication } from './bootApplication.js';
 import { isConnectionLost, showConnectionLost } from './connectionLoss.js';
 import { createLaunchClient, LaunchHttpError, type LaunchClient } from './launchConfig.js';
 import { forgetLaunch, resumeLaunch } from './launchSession.js';
-import { defaultEnvironment, planLaunch, projectReadOf } from './launchPlan.js';
+import { defaultEnvironment, plannedServiceCount, planLaunch, projectReadOf } from './launchPlan.js';
 import { plannedServicesOf } from './launchSteps.js';
 import { createLoadingController, type LoadingController } from './loadingController.js';
 import { createLogReporter, type LogReporter } from './logReporter.js';
@@ -65,6 +65,7 @@ interface LaunchHold {
 async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, labels: LauncherLabels, hold: LaunchHold): Promise<void> {
   const plan = planLaunch(info, labels);
   view.header.setHeader(plan.header);
+  view.setServiceCount(plannedServiceCount(plan));
   view.problems.add(...plan.messages);
   if (plan.kind === 'blocked' && plan.reason === 'no-manifest' && info.staticSite) {
     // No manifest: the launcher serves the project as a static site on its own origin; nothing boots.

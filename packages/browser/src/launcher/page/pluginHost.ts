@@ -8,7 +8,7 @@ import type { LaunchPluginInfo, LauncherPluginContext, LauncherPluginModule } fr
 import { APP_PANEL_ID, type PanelTabs } from './view/panelTabs.js';
 
 /** What every plugin shares: all of its context but its `config` and `panels`. */
-export type SharedPluginContext = Omit<LauncherPluginContext, 'config' | 'panels'>;
+export type SharedPluginContext = Omit<LauncherPluginContext, 'config' | 'panels' | 'activeTab'>;
 
 export interface PluginHostDeps {
   /** Default: a dynamic `import()` of the plugin's URL. */
@@ -32,6 +32,16 @@ function panelsFor(pluginId: string, panels: PanelTabs): LauncherPluginContext['
   };
 }
 
+/** The active tab as one plugin sees it: its own panels under the ids it added them with (`panelsFor`'s inverse). */
+export function activeTabFor(pluginId: string, panels: Pick<PanelTabs, 'current' | 'onChange'>): LauncherPluginContext['activeTab'] {
+  const prefix = `${pluginId}:`;
+  const visible = (id: string) => (id.startsWith(prefix) ? id.slice(prefix.length) : id);
+  return {
+    current: () => visible(panels.current()),
+    onChange: (listener) => panels.onChange((id) => listener(visible(id)), pluginId),
+  };
+}
+
 /** Activate every plugin; resolves once each has started or failed. */
 export async function activatePlugins(plugins: readonly LaunchPluginInfo[], shared: SharedPluginContext, panels: PanelTabs, deps: PluginHostDeps): Promise<void> {
   const importModule = deps.importModule ?? ((url: string) => import(/* @vite-ignore */ url));
@@ -47,7 +57,7 @@ export async function activatePlugins(plugins: readonly LaunchPluginInfo[], shar
         if (plugin.styleUrl) linkStylesheet(plugin.styleUrl);
         const module = await importModule(plugin.url);
         if (!isPluginModule(module)) throw new TypeError('The module has no activate() export.');
-        await module.activate({ ...shared, config: plugin.config, panels: panelsFor(plugin.id, panels) });
+        await module.activate({ ...shared, config: plugin.config, panels: panelsFor(plugin.id, panels), activeTab: activeTabFor(plugin.id, panels) });
       } catch (error) {
         deps.onFailure(plugin.id, messageOf(error));
       }

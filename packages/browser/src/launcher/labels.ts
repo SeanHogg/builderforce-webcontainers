@@ -65,6 +65,10 @@ export interface LauncherLabels {
   appPanel: string;
   /** A host plugin failed to load or start; the launch goes on without it: `{plugin}`, `{message}`. */
   pluginFailed: string;
+  /** A plugin's (or the page's) tab-change listener threw; the subject is the tab switched to: `{plugin}`, `{message}`. */
+  tabListenerFailed: string;
+  /** One info line for the other environments' findings (shown only when launching a different one): `{environments}`, `{count}`. */
+  promotionNeeds: string;
   preview: string;
   openInNewTab: string;
   /** The preview title when a backend shows its health page: `{service}`, `{path}`. */
@@ -276,6 +280,8 @@ export const DEFAULT_LAUNCHER_LABELS: Readonly<LauncherLabels> = Object.freeze({
   copyDiagnosticsFailed: 'Copy failed',
   appPanel: 'App',
   pluginFailed: '{plugin} could not start: {message}',
+  tabListenerFailed: '{plugin} failed while the tab changed: {message}',
+  promotionNeeds: 'Promoting to {environments} will need attention ({count} to review).',
   preview: 'Preview',
   openInNewTab: 'Open in new tab',
   previewHealth: '{service} · health ({path})',

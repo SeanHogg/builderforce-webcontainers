@@ -70,6 +70,14 @@ export interface LauncherPanels {
   show(id: string): void;
 }
 
+/** Which tab is in front, read-only: a plugin reacts to it (an Agents panel refreshing when it is shown). */
+export interface LauncherActiveTab {
+  /** The tab in front: `app`, one of this plugin's own panel ids as it added it, or another plugin's `<plugin>:<id>`. */
+  current(): string;
+  /** `listener(id)` is called when the tab in front changes (ids as in `current`); returns the function that stops it. */
+  onChange(listener: (id: string) => void): () => void;
+}
+
 export interface LauncherPluginContext {
   /** The validated manifest the page planned the launch from. */
   manifest: AppManifest;
@@ -94,6 +102,8 @@ export interface LauncherPluginContext {
   /** This plugin's `config`, as the host gave it. */
   config: unknown;
   panels: LauncherPanels;
+  /** The tab in front, and when it changes. */
+  activeTab: LauncherActiveTab;
   /** A line in the launch's diagnostics (the host's `onReport`/`onLog`). */
   report(entry: LauncherReport): void;
   /** Aborted when the page goes away: stop timers, cancel runs, flush checkpoints. */

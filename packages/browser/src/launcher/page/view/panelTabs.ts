@@ -9,27 +9,51 @@ import { el } from './dom.js';
 
 export const APP_PANEL_ID = 'app';
 
+/** Called with the id of the panel now in front. */
+export type ActiveTabListener = (id: string) => void;
+
+/** Where a throwing tab listener came from: the tab switched to, and the plugin that registered it (none for the page's own). */
+export interface TabListenerFailure {
+  tabId: string;
+  owner?: string;
+}
+
 interface Entry {
   tab: HTMLButtonElement;
   body: HTMLElement;
 }
 
-export function createPanelTabs(app: { title: string; element: HTMLElement }) {
+export function createPanelTabs(app: { title: string; element: HTMLElement }, options: { onListenerError?(error: unknown, where: TabListenerFailure): void } = {}) {
+  // The page passes its Issues panel; alone, the error still reaches the console rather than vanishing.
+  const onListenerError = options.onListenerError ?? ((error: unknown, where: TabListenerFailure) => console.error(where, error));
   const strip = el('div', { className: 'bf-panel-tabs', attrs: { role: 'tablist', hidden: '' } });
   const bodies = el('div', { className: 'bf-panel-bodies' });
   const root = el('div', { className: 'bf-panels' }, [strip, bodies]);
   const entries = new Map<string, Entry>();
   let current = APP_PANEL_ID;
   let chosenByPerson = false;
+  // Each listener with the plugin that registered it (undefined for the page's own), so a failure names its owner.
+  const listeners = new Map<ActiveTabListener, string | undefined>();
 
   function show(id: string): void {
     if (!entries.has(id)) return;
+    const changed = id !== current;
     current = id;
     for (const [entryId, entry] of entries) {
       const selected = entryId === id;
       entry.tab.setAttribute('aria-selected', String(selected));
       entry.tab.tabIndex = selected ? 0 : -1;
       entry.body.hidden = !selected;
+    }
+    if (changed) {
+      // One listener's failure is reported and never stops the tab switch or the other listeners.
+      for (const [listener, owner] of [...listeners]) {
+        try {
+          listener(id);
+        } catch (error) {
+          onListenerError(error, { tabId: id, ...(owner !== undefined ? { owner } : {}) });
+        }
+      }
     }
   }
 
@@ -66,6 +90,11 @@ export function createPanelTabs(app: { title: string; element: HTMLElement }) {
     show,
     /** The panel in front. */
     current: () => current,
+    /** `listener(id)` is called whenever the panel in front changes; returns the function that stops it. */
+    onChange(listener: ActiveTabListener, owner?: string): () => void {
+      listeners.set(listener, owner);
+      return () => void listeners.delete(listener);
+    },
   };
 }
 

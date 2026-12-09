@@ -72,7 +72,7 @@ export function validateCapabilities(manifest: AppManifest, registry: Capability
     for (const id of known) {
       for (const type of registry.get(id)!.requires) {
         const capability = resourceCapability(type, target as string);
-        if (!capability.supported) issues.push(manifestIssue('capability-unsupported-target', `environments.${name}`, { severity: 'warning', value: id, detail: `It needs "${type}": ${capability.reason ?? 'unsupported'}.` }));
+        if (!capability.supported) issues.push(manifestIssue('capability-unsupported-target', `environments.${name}`, { severity: 'warning', value: id, detail: `Target "${target as string}" cannot host "${type}": ${capability.reason ?? 'unsupported.'}` }));
       }
     }
   }

@@ -8,6 +8,10 @@ export function createProblemsPanel(labels: LauncherLabels) {
   const list = el('ul', { className: 'bf-problems' });
   const root = el('section', { className: 'bf-panel', attrs: { 'aria-label': labels.problems } }, [el('h2', { text: labels.problems }), summary, list]);
   const messages: PlanMessage[] = [];
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
 
   const severityLabel: Record<PlanSeverity, string> = { error: labels.severityError, warning: labels.severityWarning, info: labels.severityInfo };
 
@@ -33,13 +37,22 @@ export function createProblemsPanel(labels: LauncherLabels) {
     snapshot(): { summary?: string; messages: readonly PlanMessage[] } {
       return summary.hidden || !summary.textContent ? { messages: [...messages] } : { summary: summary.textContent, messages: [...messages] };
     },
+    /** How much the panel has to act on: every warning, error and decline (not info lines), and the summary when shown. */
+    count: (): number => messages.filter((message) => message.severity !== 'info').length + (summary.hidden || !summary.textContent ? 0 : 1),
+    /** `listener` is called after the panel's content changes; returns the function that stops it. */
+    onChange(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
     setSummary(text: string | undefined): void {
       summary.textContent = text ?? '';
       summary.hidden = !text;
+      notify();
     },
     add(...more: PlanMessage[]): void {
       messages.push(...more);
       render();
+      notify();
     },
   };
 }

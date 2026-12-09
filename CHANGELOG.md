@@ -5,6 +5,14 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.57
+
+- **The side column follows the launch.** Services shows only when the launch actually runs services: the planned spec's services, so host-delivered `ai`/`connection`, object storage, declined resources and services disabled for the environment no longer leave an empty "No services" panel. When there are services it shows on every tab, Agents included. Info-only messages no longer hold the column open; with nothing to show it collapses and the main column takes the width.
+- **Only the launched environment's issues are listed.** Warnings and infos for other environments collapse into one info line ("Promoting to … will need attention"), whose full text is in Copy diagnostics. Errors stay. Environment names with dots (`prod.eu`) are matched exactly. The validator itself still reports every environment.
+- **Clearer `ai` reason on Cloudflare.** "Model calls there need an app-scoped token, which this target does not accept yet" replaces "It needs \"ai\": app-token".
+- **Plugins see the active tab.** `LauncherPluginContext.activeTab` (`current()`, `onChange(listener) => unsubscribe`), with `LauncherActiveTab` exported from `/launcher/server`. A listener that throws is reported in Issues, naming the plugin, and the other listeners still run.
+- **New labels** `promotionNeeds` and `tabListenerFailed` in `LauncherLabels`: a host that types its labels as the full interface must add them.
+
 ## What's new in 2026.11.56
 
 - A package CDN fetch that throws a `TypeError` still fails that request. Subsequent requests bypass the service worker's module cache for the lifetime of that worker instance. HTTP error responses leave interception enabled.

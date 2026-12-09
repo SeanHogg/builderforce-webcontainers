@@ -17,6 +17,7 @@ import {
 } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { formatLabel, type LauncherLabels } from '../labels.js';
 import type { LaunchInfo } from '../protocol.js';
+import { promotionNotice, splitOtherEnvironmentIssues } from './environmentIssues.js';
 
 export type PlanSeverity = 'error' | 'warning' | 'info';
 
@@ -26,6 +27,8 @@ export interface PlanMessage {
   /** What it is about: a manifest path, a resource or service id, a file. */
   subject?: string;
   text: string;
+  /** Fuller lines behind `text` that the diagnostics report lists (the issues a summary line collapsed). */
+  details?: readonly string[];
 }
 
 export interface LaunchHeader {
@@ -106,8 +109,13 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
     tier: result.environment?.tier ?? null,
     target: result.environment?.target ?? null,
   };
+  // Only the launched environment's findings are its own; another environment's become one info line (a promote's concern).
+  const environmentNames = Object.keys(environmentsOf(manifest));
+  const { own, others } = splitOtherEnvironmentIssues(result.issues, header.environment ?? environmentName, environmentNames);
+  const promotion = promotionNotice(others, labels, environmentNames);
   const messages: PlanMessage[] = [
-    ...result.issues.map(issueMessage),
+    ...own.map(issueMessage),
+    ...(promotion ? [promotion] : []),
     ...result.declined.map((declined): PlanMessage => ({ severity: 'warning', kind: 'declined', subject: declined.id, text: declined.reason })),
   ];
   if (!result.spec) return { kind: 'blocked', reason: 'invalid', header, summary: labels.invalidManifest, messages };
@@ -122,6 +130,11 @@ function planFromManifest(info: LaunchInfo, labels: LauncherLabels): LaunchPlan 
     }
   }
   return { kind: 'ready', header, spec: result.spec, messages, manifest };
+}
+
+/** How many services the plan runs: what the side column's Services section is decided from (0 for a blocked plan). */
+export function plannedServiceCount(plan: LaunchPlan): number {
+  return plan.kind === 'ready' ? plan.spec.services.length : 0;
 }
 
 /** The service folders the launcher reads before the rest of the project, so its caps never cut a service's own files. */

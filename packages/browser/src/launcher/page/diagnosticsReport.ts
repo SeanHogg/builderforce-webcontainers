@@ -82,7 +82,8 @@ function serviceLine(service: ServiceSnapshot): string {
 
 function problemLine(problem: PlanMessage): string {
   const kind = problem.kind === 'declined' ? 'declined' : problem.kind === 'skipped' ? `skipped ${problem.severity}` : problem.severity;
-  return `- [${kind}]${problem.subject ? ` ${problem.subject}:` : ''} ${problem.text}`;
+  const line = `- [${kind}]${problem.subject ? ` ${problem.subject}:` : ''} ${problem.text}`;
+  return problem.details?.length ? `${line}\n${problem.details.map((detail) => `  - ${detail}`).join('\n')}` : line;
 }
 
 /** Lower is listed first: what explains a failure must survive the cut. */

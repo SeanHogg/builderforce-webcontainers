@@ -18,6 +18,7 @@ import { createPanelTabs } from './panelTabs.js';
 import { createPreviewPanel } from './previewPanel.js';
 import { createProblemsPanel } from './problemsPanel.js';
 import { createServicesPanel, type ServicesPanelActions } from './servicesPanel.js';
+import { sideSectionsOf } from './sideColumnPolicy.js';
 
 export function createLauncherView(container: HTMLElement, labels: LauncherLabels, actions: ServicesPanelActions) {
   let readRuntime: (() => string[]) | undefined;
@@ -69,14 +70,36 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
   });
   const problems = createProblemsPanel(labels);
   // The application's preview and logs are the first panel; a host plugin adds its own beside it (`../../plugin.ts`).
-  const panels = createPanelTabs({ title: labels.appPanel, element: el('div', { className: 'bf-panel-app' }, [preview.root, logs.root]) });
-  container.replaceChildren(
-    header.root,
-    el('main', { className: 'bf-layout' }, [
-      el('div', { className: 'bf-column bf-column-main' }, [panels.root]),
-      el('div', { className: 'bf-column bf-column-side' }, [services.root, problems.root]),
-    ]),
+  const panels = createPanelTabs(
+    { title: labels.appPanel, element: el('div', { className: 'bf-panel-app' }, [preview.root, logs.root]) },
+    // A tab listener that throws is shown as an issue, never swallowed.
+    {
+      onListenerError: (error, { tabId, owner }) =>
+        problems.add({
+          severity: 'warning',
+          kind: 'issue',
+          subject: tabId,
+          text: formatLabel(labels.tabListenerFailed, { plugin: owner ?? labels.title, message: error instanceof Error ? error.message : String(error) }),
+        }),
+    },
   );
+  const side = el('div', { className: 'bf-column bf-column-side' }, [services.root, problems.root]);
+  const layout = el('main', { className: 'bf-layout' }, [el('div', { className: 'bf-column bf-column-main' }, [panels.root]), side]);
+  container.replaceChildren(header.root, layout);
+
+  // The side column decides its own content from the launch's services and the active tab (`sideColumnPolicy.ts`).
+  // Until the plan says how many services it has (`setServiceCount`) everything shows, as before. It re-applies when
+  // the issues change; not on a tab change, since every tab shows the same sections today.
+  let serviceCount: number | undefined;
+  function applySide(): void {
+    if (serviceCount === undefined) return;
+    const sections = sideSectionsOf({ serviceCount, activeTabId: panels.current(), issueCount: problems.count() });
+    services.root.hidden = !sections.services;
+    problems.root.hidden = !sections.issues;
+    side.hidden = sections.collapsed;
+    layout.classList.toggle('bf-layout-solo', sections.collapsed);
+  }
+  problems.onChange(applySide);
 
   /** With nothing framed, what the intended site (if the manifest has one) is doing; undefined when none is intended. */
   function waitingTextOf(list: readonly ServiceSnapshot[]): string | undefined {
@@ -116,6 +139,11 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
     /** `listener` is called once, the first time the preview frames a service (the default site, or one the user picked). */
     onFramed(listener: () => void) {
       onFramed = listener;
+    },
+    /** How many services the launch's plan runs (0 when blocked before one): the side column shows Services only when there are some. */
+    setServiceCount(count: number) {
+      serviceCount = count;
+      applySide();
     },
     /** The manifest's planned services: the preview frames a backend's health path from them. */
     setPlannedServices(planned: readonly PlannedService[]) {
