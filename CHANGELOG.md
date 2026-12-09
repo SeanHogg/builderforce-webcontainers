@@ -12,6 +12,8 @@ Upgrade steps that change your code are in the README's
 - **C# 15 compiler.** Roslyn (`Microsoft.CodeAnalysis.CSharp`) moves from 5.0.0 to 5.12.0, the version that compiles C# 15 for net11.0. A `LangVersion` the bundled Roslyn does not know is now a build error, not a silent fall back to the latest language version.
 - **`dotnet app.dll` picks the runtime from the build.** A build writes `<name>.runtimeconfig.json` beside the assembly; running the dll reads its target framework from it (else from a `net11.0`-style folder in its path, resolved against the current directory), so `dotnet p.dll` from `bin/Debug/net11.0` runs on .NET 11. With neither it runs on .NET 10 and says so on stderr; a framework the runtime does not support is an error.
 - **Reproducible .NET builds.** The bundle is built with the .NET 11 SDK, with every runtime pack version pinned in `dotnet-host/runtimes.json` instead of following whichever SDK patch is installed.
+- **Each runtime keeps its own browser cache.** The Cache API entry is named per framework, so a page that runs a net10.0 project and then a net11.0 one keeps both runtimes cached instead of evicting one for the other.
+- **`moduleUrlSuffix` loader option.** A host that boots several .NET runtimes in one realm (tests, mainly) can give each boot fresh runtime and native modules. Without the option nothing changes; normal processes each run in their own worker.
 
 ## What's new in 2026.11.57
 

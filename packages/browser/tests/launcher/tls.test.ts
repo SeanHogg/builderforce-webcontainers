@@ -97,7 +97,8 @@ describe('the local CA', () => {
     return forge.asn1.create(Class.UNIVERSAL, Type.SEQUENCE, true, [forge.asn1.create(Class.CONTEXT_SPECIFIC, 0, true, [dns])]);
   };
 
-  it('accepts exactly what it writes, and nothing looser (N2)', () => {
+  // RSA key generation per planted CA is CPU-heavy: allow more than the 5000 ms default.
+  it('accepts exactly what it writes, and nothing looser (N2)', { timeout: 30_000 }, () => {
     const exact = plantedCa([BASIC, USAGE, CONSTRAINTS]);
     expect(caProblem(exact.certPem, exact.keyPem)).toBeNull();
     const cases: [string, ReturnType<typeof plantedCa>, RegExp][] = [
@@ -117,7 +118,8 @@ describe('the local CA', () => {
     for (const [label, planted, problem] of cases) expect(caProblem(planted.certPem, planted.keyPem) ?? 'accepted', label).toMatch(problem);
   });
 
-  it('replaces a planted unconstrained, non-critical-constraint, pathLen-missing or not-self-signed CA in its store (N2)', async () => {
+  // RSA key generation per planted CA is CPU-heavy: allow more than the 5000 ms default.
+  it('replaces a planted unconstrained, non-critical-constraint, pathLen-missing or not-self-signed CA in its store (N2)', { timeout: 30_000 }, async () => {
     const planted = [
       plantedCa([BASIC, USAGE]),
       plantedCa([BASIC, USAGE, { ...CONSTRAINTS, critical: false }]),
