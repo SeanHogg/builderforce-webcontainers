@@ -186,7 +186,7 @@ describe('manifest watch', () => {
     expect(report.mock.calls[0]![0]).toContain('too large or outside the project');
   });
 
-  it('regression: only the manifest\'s exact project path (in the disk's case) matches, never a nested copy or another case', () => {
+  it('regression: only the manifest\'s exact project path (in the disk case) matches, never a nested copy or another case', () => {
     const { manifests } = watch();
     const listener = vi.fn();
     manifests.subscribe(listener);
