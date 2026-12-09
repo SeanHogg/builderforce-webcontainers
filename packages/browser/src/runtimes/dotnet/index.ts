@@ -5,7 +5,7 @@
  * runtime's virtual TCP. The runtime itself is a host-served bundle
  * (scripts/build-dotnet-runtime.mjs). For the package's `./app` to re-export.
  */
-export { DOTNET_BUNDLE } from './dotnetBundle.js';
+export { DOTNET_BUNDLE, bundleDirOf, bundleFrameworkFor } from './dotnetBundle.js';
 export type { BundledPackage } from './dotnetBundle.js';
 export { DOTNET_COMMAND_PATTERN, isDotnetCommand, parseDotnetCommand } from './dotnetCommand.js';
 export type { DotnetCommandParse, DotnetInfo, DotnetInvocation } from './dotnetCommand.js';
@@ -15,7 +15,7 @@ export { findProject, frameworkDefines, planBuild } from './dotnetBuildPlan.js';
 export type { DotnetBuildPlan, PlanResult, ProjectFiles } from './dotnetBuildPlan.js';
 export { readLaunchProfile, splitArgs } from './dotnetLaunch.js';
 export type { LaunchProfile, LaunchResult } from './dotnetLaunch.js';
-export { BUNDLE_CACHE_PREFIX, DotnetBundleError, REFERENCE_ROOT, loadDotnetRuntime, readManifest, sha256Hex } from './dotnetLoader.js';
+export { BUNDLE_CACHE_PREFIX, DotnetBundleError, REFERENCE_ROOT, loadDotnetRuntime, readManifest, resolveBundleBase, sha256Hex } from './dotnetLoader.js';
 export type { DotnetBundleManifest, DotnetExports, DotnetImports, DotnetLoadOptions, LoadedDotnet, PackedFile } from './dotnetLoader.js';
 export { createDotnetBridge } from './dotnetInterop.js';
 export type { Dial as DotnetDial, DotnetBridge, DotnetBridgeOptions } from './dotnetInterop.js';

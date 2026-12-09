@@ -7,10 +7,16 @@
   ASP.NET Core has no browser-wasm runtime pack (NETSDK1082), so its assemblies are referenced from the
   SDK machine's shared framework (IL with ReadyToRun code, which Mono ignores). The patched Npgsql
   (patches/npgsql-browser.patch: NpgsqlStreamTransport) comes from the build script as $(NpgsqlDll).
+
+  Two frameworks, one SDK: the pinned .NET 11 SDK (global.json) builds both net10.0 and net11.0. Each framework's
+  runtime version is pinned in runtimes.json, which the build script passes in as AspNetCore10Version and
+  AspNetCore11Version: they choose the ASP.NET Core shared directory (the installed 10.0.x and 11.0.x runtimes), and
+  the packs the SDK would otherwise float with its own bundled versions (PinBundledPacks below) — that float is what
+  broke the locked restore (NU1004: WebAssembly.Pack 10.0.15 locked, 10.0.16 implicit).
 -->
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <AssemblyName>Bfwc.DotnetHost</AssemblyName>
     <RootNamespace>Bfwc.Host</RootNamespace>
@@ -27,11 +33,16 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <!-- Publish (what the build script runs) would also write .br/.gz copies of every asset; the bundle ships none. -->
+    <CompressionEnabled>false</CompressionEnabled>
     <!-- Reproducible restores: packages.lock.json records every package and its hash; the build script restores in
          locked mode. After changing a PackageReference, rewrite it here with dotnet restore's force-evaluate option and
          Configuration=Release (Debug adds an implicit hot-reload package that Release builds do not have). -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <AspNetCoreSharedDir>$(NetCoreRoot)shared/Microsoft.AspNetCore.App/$(BundledNETCoreAppPackageVersion)/</AspNetCoreSharedDir>
+    <!-- This framework's pinned runtime version (runtimes.json, passed by the build script). -->
+    <AspNetCoreVersion Condition="'$(TargetFramework)' == 'net10.0'">$(AspNetCore10Version)</AspNetCoreVersion>
+    <AspNetCoreVersion Condition="'$(TargetFramework)' == 'net11.0'">$(AspNetCore11Version)</AspNetCoreVersion>
+    <AspNetCoreSharedDir>$(NetCoreRoot)shared/Microsoft.AspNetCore.App/$(AspNetCoreVersion)/</AspNetCoreSharedDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -44,11 +55,36 @@
     <AspNetCoreAssembly Include="$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Authorization.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Endpoints.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Forms.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Components.Web.dll;$(AspNetCoreSharedDir)Microsoft.AspNetCore.Server.HttpSys.dll" />
     <!-- Each one referenced explicitly: as dependencies of one another they get mislabelled boot entries. -->
     <Reference Include="@(AspNetCoreAssembly)" Private="true" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <Reference Include="$(NpgsqlDll)" Private="true" Condition="'$(NpgsqlDll)' != ''" />
+    <!-- The reference assemblies the build script packs for in-browser builds (refs/*.bin), at the pinned version: a
+         machine with only the .NET 11 SDK has no net10.0 ones in its packs directory, so NuGet fetches them. -->
+    <PackageDownload Include="Microsoft.NETCore.App.Ref" Version="[$(AspNetCoreVersion)]" Condition="'$(AspNetCoreVersion)' != ''" />
+    <PackageDownload Include="Microsoft.AspNetCore.App.Ref" Version="[$(AspNetCoreVersion)]" Condition="'$(AspNetCoreVersion)' != ''" />
   </ItemGroup>
+
+  <!-- The SDK takes every pack's version from its own bundled table (Microsoft.NETCoreSdk.BundledVersions.props:
+       KnownFrameworkReference, KnownRuntimePack, KnownWebAssemblySdkPack ...), one entry per target framework, so the
+       restore moved whenever the installed SDK's patch did. Pin the entries to the runtime version runtimes.json names
+       for the framework being built: each Update is limited to the entries whose TargetFramework metadata is this
+       build's $(TargetFramework), so it cannot rewrite another framework's entry (the packs are versioned with the
+       runtime patch). Runs in restore too, so packages.lock.json records these versions. -->
+  <Target Name="PinBundledPacks" BeforeTargets="ProcessFrameworkReferences" Condition="'$(AspNetCoreVersion)' != ''">
+    <ItemGroup>
+      <KnownFrameworkReference Update="Microsoft.NETCore.App" Condition="'%(KnownFrameworkReference.TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(AspNetCoreVersion)" TargetingPackVersion="$(AspNetCoreVersion)" />
+      <KnownFrameworkReference Update="Microsoft.AspNetCore.App" Condition="'%(KnownFrameworkReference.TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(AspNetCoreVersion)" TargetingPackVersion="$(AspNetCoreVersion)" />
+      <KnownRuntimePack Update="Microsoft.NETCore.App" Condition="'%(KnownRuntimePack.TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(AspNetCoreVersion)" />
+      <KnownWebAssemblySdkPack Update="Microsoft.NET.Sdk.WebAssembly.Pack" Condition="'%(KnownWebAssemblySdkPack.TargetFramework)' == '$(TargetFramework)'" WebAssemblySdkPackVersion="$(AspNetCoreVersion)" />
+      <KnownAspNetCorePack Update="Microsoft.AspNetCore.App.Internal.Assets" Condition="'%(KnownAspNetCorePack.TargetFramework)' == '$(TargetFramework)'" AspNetCorePackVersion="$(AspNetCoreVersion)" />
+      <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks" Condition="'%(KnownILLinkPack.TargetFramework)' == '$(TargetFramework)'" ILLinkPackVersion="$(AspNetCoreVersion)" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="RequirePatchedNpgsql" BeforeTargets="ResolveAssemblyReferences" Condition="'$(NpgsqlDll)' == '' Or !Exists('$(NpgsqlDll)')">
     <Error Text="Build this project with scripts/build-dotnet-runtime.mjs: it needs the patched Npgsql as -p:NpgsqlDll=&lt;path&gt; (got '$(NpgsqlDll)')." />
+  </Target>
+
+  <Target Name="RequireRuntimeVersions" BeforeTargets="ResolveAssemblyReferences" Condition="'$(AspNetCoreVersion)' == ''">
+    <Error Text="Build this project with scripts/build-dotnet-runtime.mjs: it needs the pinned runtimes (runtimes.json) as -p:AspNetCore10Version=&lt;x&gt; -p:AspNetCore11Version=&lt;y&gt; (framework $(TargetFramework))." />
   </Target>
 </Project>

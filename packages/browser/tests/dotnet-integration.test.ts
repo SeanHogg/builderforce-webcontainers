@@ -7,7 +7,7 @@
  * Postgres gateway over virtual TCP. Offline: the bundle is read from disk.
  *
  * Skipped until the bundle exists (scripts/build-dotnet-runtime.mjs needs the
- * .NET 10 SDK; CI's dotnet job builds it, or set BFWC_DOTNET_BUNDLE).
+ * .NET 11 SDK, which builds both runtimes; CI's dotnet job builds it, or set BFWC_DOTNET_BUNDLE).
  */
 import { describe, expect, it } from 'vitest';
 import { createPgliteProvider, startApplicationRuntime, type ApplicationSpec, type NodeServiceHost } from '../src/app.js';

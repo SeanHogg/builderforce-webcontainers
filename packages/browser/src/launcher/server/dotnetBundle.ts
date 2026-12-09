@@ -2,7 +2,8 @@
  * The .NET runtime bundle for the launcher. `createDotnetProvider` needs
  * `dotnet.bundleUrl`; the release publishes the bundle as
  * `@seanhogg/builderforce-webcontainers-dotnet` (a directory holding `manifest.json`,
- * `_framework/` and `refs/`). The launcher serves it from `dotnetBundleDir`, else
+ * `_framework/` and `refs/` — the net10.0 bundle at its root — and `frameworks.json` with
+ * the other frameworks' directories, such as `net11.0/`). The launcher serves it from `dotnetBundleDir`, else
  * from that package when it resolves (beside the project, then beside this package);
  * with neither, the page declines .NET services with the reason below.
  */
@@ -55,7 +56,7 @@ export function resolveDotnetBundle(projectDir: string, explicit?: string): Dotn
   return { dir: null, reason: `${DOTNET_BUNDLE_PACKAGE} is not installed (install it, or pass dotnetBundleDir).` };
 }
 
-/** A file of the bundle at `relativePath` (`_framework/dotnet.js`); null when it is missing or outside the bundle. */
+/** A file of the bundle at `relativePath` (`_framework/dotnet.js`, `net11.0/_framework/dotnet.js`); null when it is missing or outside the bundle. */
 export async function readDotnetBundleFile(dir: string, relativePath: string): Promise<{ body: Buffer; contentType: string } | null> {
   if (!relativePath || relativePath.split('/').some((segment) => segment === '..' || segment === '' || segment.includes('\\'))) return null;
   let root: string;

@@ -5,6 +5,14 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.58
+
+- **.NET 11 projects now run.** A project targeting `net11.0` builds and runs on a .NET 11 runtime, with C# 15 as its default language version and `NET11_0` / `NET11_0_OR_GREATER` defined. Projects targeting `net5.0` through `net10.0` keep running on the .NET 10 runtime, now the latest 10.0 patch (10.0.16). A project targeting anything higher, or an unknown framework, is refused with an error naming the supported frameworks.
+- **The .NET runtime bundle holds one runtime per major.** `@seanhogg/builderforce-webcontainers-dotnet` keeps the .NET 10 runtime at its root, exactly the layout of 2026.11.57 (`manifest.json`, `_framework/`, `refs/`), and adds a `net11.0/` directory and a `frameworks.json` index. The `dotnet.bundleUrl` you pass is unchanged, and so is what it serves: an older runtime that loads this bundle gets the .NET 10 runtime, and a newer runtime that loads an older bundle (no `frameworks.json`) still runs net10.0 and below, but refuses net11.0 asking for the 2026.11.58 bundle. The bundle is larger, as it carries both runtimes.
+- **C# 15 compiler.** Roslyn (`Microsoft.CodeAnalysis.CSharp`) moves from 5.0.0 to 5.12.0, the version that compiles C# 15 for net11.0. A `LangVersion` the bundled Roslyn does not know is now a build error, not a silent fall back to the latest language version.
+- **`dotnet app.dll` picks the runtime from the build.** A build writes `<name>.runtimeconfig.json` beside the assembly; running the dll reads its target framework from it (else from a `net11.0`-style folder in its path, resolved against the current directory), so `dotnet p.dll` from `bin/Debug/net11.0` runs on .NET 11. With neither it runs on .NET 10 and says so on stderr; a framework the runtime does not support is an error.
+- **Reproducible .NET builds.** The bundle is built with the .NET 11 SDK, with every runtime pack version pinned in `dotnet-host/runtimes.json` instead of following whichever SDK patch is installed.
+
 ## What's new in 2026.11.57
 
 - **The side column follows the launch.** Services shows only when the launch actually runs services: the planned spec's services, so host-delivered `ai`/`connection`, object storage, declined resources and services disabled for the environment no longer leave an empty "No services" panel. When there are services it shows on every tab, Agents included. Info-only messages no longer hold the column open; with nothing to show it collapses and the main column takes the width.

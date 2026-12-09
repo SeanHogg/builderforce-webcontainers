@@ -163,6 +163,8 @@ export interface CommonRuntimeOptions {
    * publishes as the npm package `@seanhogg/builderforce-webcontainers-dotnet`
    * (`DOTNET_BUNDLE.npmPackage`), at this package's exact version; building it
    * from source with scripts/build-dotnet-runtime.mjs is the alternative. The
+   * bundle carries one runtime per framework (net10.0 at its root, net11.0 in
+   * its own directory, listed in frameworks.json). The
    * runtime fetches nothing by itself: without `bundleUrl`, `dotnet` commands
    * decline with the reason.
    */

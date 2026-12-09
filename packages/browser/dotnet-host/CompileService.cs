@@ -32,7 +32,8 @@ internal sealed record BuildPlan(
     bool WarningsAsErrors,
     string[] NoWarn,
     bool Quiet,
-    bool FileBased);
+    bool FileBased,
+    string? TargetFramework = null);
 
 internal static class CompileService
 {
@@ -55,6 +56,7 @@ internal static class CompileService
         {
             Directory.CreateDirectory(Path.GetDirectoryName(plan.OutputPath)!);
             File.WriteAllBytes(plan.OutputPath, image.ToArray());
+            WriteRuntimeConfig(plan);
             // `dotnet run` shows only the diagnostics of the build it does.
             if (plan.Quiet) return Task.FromResult(0);
             Console.WriteLine($"  {plan.AssemblyName} -> {plan.OutputPath}");
@@ -73,12 +75,23 @@ internal static class CompileService
         return Task.FromResult(result.Success ? 0 : 1);
     }
 
+    // What `dotnet app.dll` reads to pick the runtime (the Worker chooses the framework bundle from it), next to the assembly as the SDK writes it.
+    static void WriteRuntimeConfig(BuildPlan plan)
+    {
+        if (plan.OutputKind == "library" || plan.TargetFramework is not { Length: > 0 } tfm) return;
+        var major = tfm.StartsWith("net", StringComparison.OrdinalIgnoreCase) ? tfm[3..].Split('.')[0] : "";
+        if (major.Length == 0) return;
+        var config = new { runtimeOptions = new { tfm, framework = new { name = "Microsoft.NETCore.App", version = $"{major}.0.0" } } };
+        File.WriteAllText(Path.ChangeExtension(plan.OutputPath, ".runtimeconfig.json"), JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
     static CSharpCompilation Create(BuildPlan plan)
     {
-        // The Worker always sends one: the project's LangVersion, else the SDK's default for its target framework.
-        var language = LanguageVersion.Latest;
-        if (plan.LangVersion is { Length: > 0 } requested && !LanguageVersionFacts.TryParse(requested, out language))
-            throw new ArgumentException($"Invalid LangVersion '{requested}'.");
+        // The Worker always sends one (the project's LangVersion, else the SDK's default for its target framework): a missing or unknown one is an error, never a silent 'latest'.
+        if (plan.LangVersion is not { Length: > 0 } requested)
+            throw new ArgumentException("The build plan has no LangVersion.");
+        if (!LanguageVersionFacts.TryParse(requested, out var language))
+            throw new ArgumentException($"LangVersion '{requested}' is not supported by the bundled Roslyn ({typeof(CSharpCompilation).Assembly.GetName().Version}).");
         var parse = new CSharpParseOptions(language, preprocessorSymbols: plan.Defines);
         var trees = plan.Sources.Select(path =>
         {

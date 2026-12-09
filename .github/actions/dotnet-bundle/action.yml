@@ -13,11 +13,24 @@ inputs:
 runs:
   using: composite
   steps:
-    # Exactly the SDK dotnet-host/global.json pins (it carries the ASP.NET Core shared framework the host
-    # program references); the build script builds Npgsql with the same pin.
+    # Exactly the SDK dotnet-host/global.json pins (the .NET 11 SDK: it builds both frameworks, and carries the
+    # 11.0 ASP.NET Core shared framework the net11.0 host references; the build script builds Npgsql with the same
+    # pin), plus the .NET 10 SDK whose bundled ASP.NET Core runtime is the 10.0.x in dotnet-host/runtimes.json (the
+    # net10.0 host references it). setup-dotnet installs a runtime only as part of an SDK: 10.0.405 carries 10.0.16.
+    # Bump it with runtimes.json (the check below fails when they disagree).
     - uses: actions/setup-dotnet@v5
       with:
         global-json-file: ${{ inputs.root }}/packages/browser/dotnet-host/global.json
+        dotnet-version: 10.0.405
+
+    - name: Check the pinned ASP.NET Core runtimes are installed
+      shell: bash
+      working-directory: ${{ inputs.root }}/packages/browser/dotnet-host
+      run: |
+        installed="$(dotnet --list-runtimes)"
+        for version in $(node -e "console.log(Object.values(require('./runtimes.json')).join(' '))"); do
+          echo "$installed" | grep -q "Microsoft.AspNetCore.App $version " || { echo "ASP.NET Core $version (runtimes.json) is not installed:"; echo "$installed"; exit 1; }
+        done
 
     # NuGet packages and the patched Npgsql clone, keyed by everything that decides them: the SDK pin, the
     # host's lock file, the patch, and the pinned Npgsql commit (dotnetBundle.ts). The build script re-fetches
@@ -27,7 +40,7 @@ runs:
         path: |
           ~/.nuget/packages
           ${{ inputs.root }}/packages/browser/dotnet-host/.work/npgsql-*
-        key: dotnet-bundle-${{ runner.os }}-${{ hashFiles(format('{0}/packages/browser/dotnet-host/global.json', inputs.root), format('{0}/packages/browser/dotnet-host/packages.lock.json', inputs.root), format('{0}/packages/browser/dotnet-host/patches/**', inputs.root), format('{0}/packages/browser/src/runtimes/dotnet/dotnetBundle.ts', inputs.root)) }}
+        key: dotnet-bundle-${{ runner.os }}-dotnet10.0.405-${{ hashFiles(format('{0}/packages/browser/dotnet-host/global.json', inputs.root), format('{0}/packages/browser/dotnet-host/runtimes.json', inputs.root), format('{0}/packages/browser/dotnet-host/BfwcDotnetHost.csproj', inputs.root), format('{0}/packages/browser/dotnet-host/packages.lock.json', inputs.root), format('{0}/packages/browser/dotnet-host/patches/**', inputs.root), format('{0}/packages/browser/src/runtimes/dotnet/dotnetBundle.ts', inputs.root)) }}
 
     - name: Build the .NET runtime bundle
       shell: bash
@@ -39,4 +52,7 @@ runs:
 
     - name: Check the bundle exists
       shell: bash
-      run: test -f "${{ inputs.root }}/packages/browser/dotnet-host/out/manifest.json"
+      run: |
+        test -f "${{ inputs.root }}/packages/browser/dotnet-host/out/manifest.json"
+        test -f "${{ inputs.root }}/packages/browser/dotnet-host/out/frameworks.json"
+        test -f "${{ inputs.root }}/packages/browser/dotnet-host/out/net11.0/manifest.json"

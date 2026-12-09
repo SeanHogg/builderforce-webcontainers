@@ -1,6 +1,6 @@
 /**
  * Loading the .NET runtime bundle (the npm package @seanhogg/builderforce-webcontainers-dotnet, or built with scripts/build-dotnet-runtime.mjs) into a
- * .NET process Worker: its manifest, then Mono's `dotnet.js` from the bundle
+ * .NET process Worker: its framework index (frameworks.json) and manifest, then Mono's `dotnet.js` from the bundle
  * by URL (never bundled into this package, like Pyodide and php-wasm), started
  * with the process's environment, given the Worker's functions (module
  * `bfwc`), and the host program's exports looked up. Reference assemblies are
@@ -14,9 +14,9 @@
  * before anything is written. A mismatch refuses the bundle.
  *
  * Caching: where the Cache API exists (browsers), the bundle's files are kept
- * in a cache named after the manifest's hash, so `dotnet build` then `dotnet
+ * in a cache named after the framework and the manifest's hash, so `dotnet build` then `dotnet
  * run` (two processes, two Workers) download each file once; a new bundle is a
- * new cache, and older ones are dropped. Each process still boots its own Mono
+ * new cache, and older ones of the same framework are dropped (never another framework's). Each process still boots its own Mono
  * (a Worker's realm holds one runtime).
  *
  * The slice of the .NET runtime's JavaScript API the Worker uses is typed here,
@@ -24,6 +24,9 @@
  */
 import type { WrappableEmscriptenFs } from '../emscripten/wrappedFsWrites.js';
 import { DOTNET_BUNDLE, DOTNET_BUNDLE_SOURCE } from './dotnetBundle.js';
+import { BUNDLE_CACHE_PREFIX, bundleCacheName, staleCaches } from './dotnetBundleCache.js';
+
+export { BUNDLE_CACHE_PREFIX };
 
 /** One reference assembly inside a group's pack. */
 export interface PackedFile {
@@ -91,6 +94,8 @@ export interface LoadedDotnet {
 export interface DotnetLoadOptions {
   /** Where the bundle is served (absolute, CORS-enabled; in relay mode, reachable from the preview origin). */
   bundleUrl: string;
+  /** The framework bundle to load (`bundleFrameworkFor` of the project's target framework); `bundleUrl` is then the root whose frameworks.json maps it to a directory. Without it, `bundleUrl` is one bundle's directory. */
+  framework?: string;
   env: Record<string, string>;
   imports: DotnetImports;
   /** The runtime exited by itself (`Environment.Exit`). */
@@ -109,8 +114,6 @@ export class DotnetBundleError extends Error {
 /** Where reference groups are written in the runtime's file system. */
 export const REFERENCE_ROOT = '/dotnet/refs';
 
-/** Cache API caches holding a bundle's files are named this, then the manifest's hash. */
-export const BUNDLE_CACHE_PREFIX = 'bfwc-dotnet-';
 
 type ResourceLoader = (type: string, name: string, defaultUri: string, integrity: string, behavior: string) => string | Promise<Response> | null | undefined;
 
@@ -153,35 +156,68 @@ async function reach(fetchFn: typeof fetch, url: string, init?: RequestInit): Pr
   }
 }
 
-async function readManifestText(bundleUrl: string, fetchFn: typeof fetch): Promise<{ manifest: DotnetBundleManifest; text: string }> {
-  const url = `${withSlash(bundleUrl)}manifest.json`;
+/**
+ * A bundle JSON file (`manifest.json`, `frameworks.json`): its parsed value and exact text. An unreachable host, an
+ * HTTP error and a body that is not JSON are each a {@link DotnetBundleError}; with `optional`, a 404 is `undefined`.
+ */
+async function fetchJson<T>(fetchFn: typeof fetch, url: string, what: string, optional = false): Promise<{ value: T; text: string } | undefined> {
   const response = await reach(fetchFn, url);
-  if (!response.ok) throw new DotnetBundleError(`The .NET runtime bundle's manifest could not be loaded (${url}: HTTP ${response.status}).`);
+  if (optional && response.status === 404) return undefined;
+  if (!response.ok) throw new DotnetBundleError(`The .NET runtime bundle's ${what} could not be loaded (${url}: HTTP ${response.status}).`);
   const text = await response.text();
-  let manifest: DotnetBundleManifest;
   try {
-    manifest = JSON.parse(text) as DotnetBundleManifest;
+    return { value: JSON.parse(text) as T, text };
   } catch {
-    throw new DotnetBundleError(`The .NET runtime bundle's manifest (${url}) is not JSON.`);
+    throw new DotnetBundleError(`The .NET runtime bundle's ${what} (${url}) is not JSON.`);
   }
+}
+
+async function readManifestText(bundleUrl: string, fetchFn: typeof fetch): Promise<{ manifest: DotnetBundleManifest; text: string }> {
+  const { value: manifest, text } = (await fetchJson<DotnetBundleManifest>(fetchFn, `${withSlash(bundleUrl)}manifest.json`, 'manifest'))!;
   if (manifest?.format !== DOTNET_BUNDLE.format) throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} is format ${String(manifest?.format)}; this runtime reads format ${DOTNET_BUNDLE.format}. To get one this runtime reads, ${DOTNET_BUNDLE_SOURCE}.`);
   return { manifest, text };
 }
 
-/** Read and check a bundle's manifest. */
-export async function readManifest(bundleUrl: string, fetchFn: typeof fetch = fetch): Promise<DotnetBundleManifest> {
-  return (await readManifestText(bundleUrl, fetchFn)).manifest;
+/** A framework's directory in the index: `.` (the root) or a plain relative path, never an escape or an absolute URL. */
+const SAFE_BUNDLE_DIR = /^(\.|[\w-][\w.-]*(\/[\w-][\w.-]*)*)$/;
+
+/**
+ * Where a framework's bundle is served. Without `framework`, `bundleUrl` is itself one bundle's directory. With it,
+ * `bundleUrl` is the root. net10.0 is always the root itself, so it never reads `frameworks.json`. Any other framework
+ * (net11.0 → `net11.0/`) is mapped by `frameworks.json` there, and a root without that framework refuses, naming what
+ * it holds. A root with no `frameworks.json` (404) is a bundle of before .NET 11, which cannot serve it.
+ */
+export async function resolveBundleBase(bundleUrl: string, framework: string | undefined, fetchFn: typeof fetch = fetch): Promise<string> {
+  const root = withSlash(bundleUrl);
+  if (!framework || framework === DOTNET_BUNDLE.targetFramework) return root;
+  const url = `${root}${DOTNET_BUNDLE.index}`;
+  const found = await fetchJson<{ format?: number; frameworks?: Record<string, string> }>(fetchFn, url, 'framework index', true);
+  if (!found) {
+    throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} cannot run ${framework}: this bundle predates .NET 11; serve webcontainers >= 2026.11.58's bundle (it has no ${DOTNET_BUNDLE.index}).`);
+  }
+  const index = found.value;
+  const frameworks = index?.frameworks;
+  if (index?.format !== DOTNET_BUNDLE.indexFormat || !frameworks || typeof frameworks !== 'object' || Array.isArray(frameworks)) throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} has an unreadable ${DOTNET_BUNDLE.index} (format ${String(index?.format)}; this runtime reads format ${DOTNET_BUNDLE.indexFormat}). To get one this runtime reads, ${DOTNET_BUNDLE_SOURCE}.`);
+  const dir = frameworks[framework];
+  if (dir === undefined) throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} has no ${framework} bundle (it holds: ${Object.keys(frameworks).join(', ') || 'none'}). To get one that does, ${DOTNET_BUNDLE_SOURCE}.`);
+  if (typeof dir !== 'string' || !SAFE_BUNDLE_DIR.test(dir) || dir.split('/').includes('..')) throw new DotnetBundleError(`The .NET runtime bundle's ${DOTNET_BUNDLE.index} (${url}) names an unusable directory for ${framework}: ${JSON.stringify(dir)}.`);
+  return dir === '.' ? root : `${root}${dir}/`;
+}
+
+/** Read and check a bundle's manifest (the `framework` bundle of a root `bundleUrl`, see {@link resolveBundleBase}). */
+export async function readManifest(bundleUrl: string, fetchFn: typeof fetch = fetch, framework?: string): Promise<DotnetBundleManifest> {
+  return (await readManifestText(await resolveBundleBase(bundleUrl, framework, fetchFn), fetchFn)).manifest;
 }
 
 /** A fetch that keeps successful answers in the bundle's cache (where the Cache API exists), and drops older bundles' caches. */
-async function bundleFetch(manifestText: string, fetchFn: typeof fetch): Promise<(url: string, init?: RequestInit) => Promise<Response>> {
+async function bundleFetch(framework: string, manifestText: string, fetchFn: typeof fetch): Promise<(url: string, init?: RequestInit) => Promise<Response>> {
   const store = (globalThis as { caches?: CacheStorage }).caches;
   if (!store) return (url, init) => reach(fetchFn, url, init);
-  const name = `${BUNDLE_CACHE_PREFIX}${(await sha256Hex(new TextEncoder().encode(manifestText))).slice(0, 32)}`;
+  const name = bundleCacheName(framework, (await sha256Hex(new TextEncoder().encode(manifestText))).slice(0, 32));
   let cache: Cache | undefined;
   try {
     cache = await store.open(name);
-    for (const old of await store.keys()) if (old.startsWith(BUNDLE_CACHE_PREFIX) && old !== name) void store.delete(old);
+    for (const old of staleCaches(await store.keys(), framework, name)) void store.delete(old);
   } catch {
     cache = undefined; // storage refused (private mode, quota): fetch every time
   }
@@ -222,9 +258,9 @@ async function unpack(group: string, pack: Uint8Array, files: readonly PackedFil
 /** Start the runtime. One per Worker: Mono's runtime is a singleton of its JavaScript realm. */
 export async function loadDotnetRuntime(options: DotnetLoadOptions): Promise<LoadedDotnet> {
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init));
-  const base = withSlash(options.bundleUrl);
+  const base = await resolveBundleBase(options.bundleUrl, options.framework, fetchFn);
   const { manifest, text } = await readManifestText(base, fetchFn);
-  const get = await bundleFetch(text, fetchFn);
+  const get = await bundleFetch(manifest.targetFramework, text, fetchFn);
   // dotnet.js embeds Mono's boot config (every other asset's SRI hash): check it before it runs.
   await verifiedBytes(get, base, manifest, manifest.entry);
   const load = options.importModule ?? ((url: string) => import(/* @vite-ignore */ url));

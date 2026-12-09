@@ -9,6 +9,8 @@
  */
 import { dirname, resolveFrom, type VfsOp, type VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-core';
 import { toMountPath } from '../emscripten/projectMirror.js';
+import { DOTNET_BUNDLE } from './dotnetBundle.js';
+import { frameworkOfAssembly } from './dotnetAssemblyFramework.js';
 import { cleanTargets, findProject, planBuild, type DotnetBuildPlan } from './dotnetBuildPlan.js';
 import type { DotnetInfo, DotnetInvocation } from './dotnetCommand.js';
 import { readLaunchProfile, type LaunchResult } from './dotnetLaunch.js';
@@ -26,12 +28,14 @@ export interface PrepareContext {
   io: DotnetIo;
   /** Send file changes to the page (`clean`). */
   sendOps(ops: VfsOp[]): void;
-  /** The bundle's manifest, for the informational switches. */
-  manifest(): Promise<DotnetBundleManifest>;
+  /** The bundle's manifest, for the informational switches (the default framework's bundle). */
+  manifest(framework: string): Promise<DotnetBundleManifest>;
 }
 
 /** What the runtime must do: build (a plan), run (an assembly, as a runtime path), or both. */
 export interface RuntimeWork {
+  /** The framework bundle whose runtime does it (`bundleFrameworkFor` of the project's target framework). */
+  framework: string;
   env: Record<string, string>;
   build?: DotnetBuildPlan;
   run?: { assembly: string; args: string[]; cwd: string };
@@ -69,6 +73,8 @@ function plan(context: PrepareContext, invocation: Extract<DotnetInvocation, { k
   return planBuild(context.files, found.path, configuration, invocation.kind === 'build' ? invocation.output : undefined);
 }
 
+export { frameworkOfAssembly };
+
 export async function prepareInvocation(invocation: DotnetInvocation, context: PrepareContext): Promise<Prepared> {
   const { io } = context;
   const fail = (reason: string): Prepared => {
@@ -78,10 +84,19 @@ export async function prepareInvocation(invocation: DotnetInvocation, context: P
   const env = { ...DOTNET_ENV, ...context.env };
   switch (invocation.kind) {
     case 'info':
-      io.stdout(infoText(invocation.what, await context.manifest()));
+      io.stdout(infoText(invocation.what, await context.manifest(DOTNET_BUNDLE.targetFramework)));
       return { kind: 'done', code: 0 };
-    case 'exec':
-      return { kind: 'runtime', work: { env, run: { assembly: toMountPath(resolveFrom(context.cwd, invocation.assembly)), args: invocation.appArgs, cwd: toMountPath(context.cwd) } } };
+    case 'exec': {
+      // The runtime is chosen from the assembly's absolute path: `dotnet p.dll` from bin/Debug/net11.0 names no tfm itself.
+      const assembly = resolveFrom(context.cwd, invocation.assembly);
+      let framework: string;
+      try {
+        framework = frameworkOfAssembly(assembly, context.files, (text) => io.stderr(text));
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+      return { kind: 'runtime', work: { framework, env, run: { assembly: toMountPath(assembly), args: invocation.appArgs, cwd: toMountPath(context.cwd) } } };
+    }
     case 'restore':
     case 'clean': {
       const planned = plan(context, invocation);
@@ -101,7 +116,7 @@ export async function prepareInvocation(invocation: DotnetInvocation, context: P
     case 'build': {
       const planned = plan(context, invocation);
       if (!planned.ok) return fail(planned.reason);
-      return { kind: 'runtime', work: { env, build: planned.plan } };
+      return { kind: 'runtime', work: { framework: planned.plan.bundleFramework, env, build: planned.plan } };
     }
     case 'run': {
       const planned = plan(context, invocation);
@@ -115,6 +130,7 @@ export async function prepareInvocation(invocation: DotnetInvocation, context: P
       return {
         kind: 'runtime',
         work: {
+          framework: built.bundleFramework,
           env: { ...env, ...launch.profile?.env },
           build: invocation.noBuild ? undefined : built,
           run: { assembly: runtimePathOf(built), args: [...(launch.profile?.args ?? []), ...invocation.appArgs], cwd: toMountPath(cwd) },
@@ -141,6 +157,7 @@ export function compilePlan(planned: DotnetBuildPlan, references: Map<string, st
     nullable: planned.nullable,
     allowUnsafe: planned.allowUnsafe,
     langVersion: planned.langVersion,
+    targetFramework: planned.targetFramework,
     // Only a file-based program's leading `#:` directives are blanked before compiling.
     fileBased: planned.fileBased,
     defines: planned.defines,

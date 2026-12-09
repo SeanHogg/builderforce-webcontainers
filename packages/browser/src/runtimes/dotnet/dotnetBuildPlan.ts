@@ -7,13 +7,13 @@
  * reference groups and bundled packages it compiles against.
  *
  * What the bundle cannot build is refused with a reason: SDKs other than
- * Microsoft.NET.Sdk(.Web/.Worker), target frameworks other than .NET 5–10,
+ * Microsoft.NET.Sdk(.Web/.Worker), target frameworks other than .NET 5–11,
  * project references, and NuGet packages the bundle does not carry (analyzers
  * marked `PrivateAssets="all"` are skipped; Microsoft.Extensions.* packages
  * that ASP.NET Core's shared framework carries are satisfied by it).
  */
 import { basename, dirname, normalizePath, resolveFrom } from '@seanhogg/builderforce-webcontainers-core';
-import { DOTNET_BUNDLE } from './dotnetBundle.js';
+import { DOTNET_BUNDLE, bundleFrameworkFor } from './dotnetBundle.js';
 import { globMatcher, parseFileBasedProgram, parseProjectFile, type ProjectFile } from './dotnetProjectFile.js';
 
 /** The project files the planner reads (a `VirtualFileSystem` is one). */
@@ -41,8 +41,12 @@ export interface DotnetBuildPlan {
   globalUsings: string;
   nullable: string;
   allowUnsafe: boolean;
-  /** The project's LangVersion, else the SDK's default for its target framework (net8.0 → 12, net9.0 → 13, net10.0 → 14). */
+  /** The project's LangVersion, else the SDK's default for its target framework (net8.0 → 12, net9.0 → 13, net10.0 → 14, net11.0 → 15). */
   langVersion: string;
+  /** The framework bundle that builds and runs it (`bundleFrameworkFor`): its references, its runtime. */
+  bundleFramework: string;
+  /** The project's target framework as written (`net8.0`): the build writes it into the output's runtimeconfig.json, which `dotnet app.dll` reads back. */
+  targetFramework: string;
   defines: string[];
   optimize: boolean;
   warningsAsErrors: boolean;
@@ -124,9 +128,13 @@ export function planBuild(files: ProjectFiles, path: string, configuration: stri
   const name = basename(path);
   if (!SUPPORTED_SDKS.has(project.sdk.toLowerCase())) return { ok: false, reason: `${name}: the ${project.sdk} SDK is not available in the browser runtime (it builds Microsoft.NET.Sdk, .Web and .Worker projects).` };
   const tfm = project.properties.targetframework ?? '';
-  const framework = /^net(\d+)\.(\d+)$/i.exec(tfm);
-  if (!framework || Number(framework[1]) < 5) return { ok: false, reason: `${name}: target framework "${tfm || '(none)'}" is not available in the browser runtime (it runs .NET 5–10 projects as ${DOTNET_BUNDLE.targetFramework}).` };
-  if (Number(framework[1]) > 10) return { ok: false, reason: `${name} targets ${tfm}; the browser runtime is ${DOTNET_BUNDLE.targetFramework}.` };
+  let bundleFramework: string;
+  try {
+    bundleFramework = bundleFrameworkFor(tfm);
+  } catch (error) {
+    return { ok: false, reason: `${name}: ${(error as Error).message}` };
+  }
+  const framework = /^net(\d+)\.(\d+)$/i.exec(tfm.trim())!;
   if (project.projectReferences.length) return { ok: false, reason: `${name}: project references (${project.projectReferences.join(', ')}) are not built in the browser runtime: build one project.` };
 
   const notes: string[] = [];
@@ -191,6 +199,8 @@ export function planBuild(files: ProjectFiles, path: string, configuration: stri
       nullable: (props.nullable || 'disable').toLowerCase(),
       allowUnsafe: isTrue(props.allowunsafeblocks),
       langVersion: props.langversion || defaultLangVersion(Number(framework[1])),
+      bundleFramework,
+      targetFramework: tfm.trim(),
       defines: [...new Set(defines)],
       optimize: props.optimize ? isTrue(props.optimize) : release,
       warningsAsErrors: isTrue(props.treatwarningsaserrors),
@@ -202,7 +212,7 @@ export function planBuild(files: ProjectFiles, path: string, configuration: stri
   };
 }
 
-/** The C# version the SDK compiles a target framework with when the project sets none (net5.0 → 9 … net10.0 → 14). */
+/** The C# version the SDK compiles a target framework with when the project sets none (net5.0 → 9 … net10.0 → 14, net11.0 → 15). */
 export const defaultLangVersion = (frameworkMajor: number) => String(frameworkMajor + 4);
 
 /** MSBuild files the SDK would import from the project's directory or above it: named in a build note, never read. */

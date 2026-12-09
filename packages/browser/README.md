@@ -1004,10 +1004,15 @@ iframe.src = app.getUrl('web')!;
 ### .NET
 
 `dotnet` commands run in a .NET process Worker — Mono's `browser-wasm`
-runtime (.NET 10) — beside the Node, Python and PHP processes, on the same
-files and ports. The runtime is **a bundle the host serves**. It holds Mono,
-the host program, ASP.NET Core, Roslyn, the patched Npgsql and the reference
-packs, about 73 MiB uncompressed. It is not part of this package. Pass the URL
+runtime (.NET 10 and .NET 11) — beside the Node, Python and PHP processes, on
+the same files and ports. Projects targeting net5.0 through net10.0 run on the
+.NET 10 runtime (the latest 10.0 patch), and net11.0 projects run on the .NET 11
+runtime (C# 15). A project targeting anything higher, such as net12.0, is
+refused with an error naming the supported frameworks. The runtime is **a
+bundle the host serves**. It holds, for each of the two runtimes, Mono, the
+host program, ASP.NET Core, Roslyn, the patched Npgsql and the reference packs
+(the .NET 10 one at the root, the .NET 11 one in `net11.0/`, each about 73 MiB uncompressed). It
+is not part of this package. Pass the URL
 you serve it from as `dotnet.bundleUrl`. There is no default: without
 `bundleUrl`, `dotnet` commands fail with a message saying so.
 
@@ -1015,7 +1020,11 @@ you serve it from as `dotnet.bundleUrl`. There is no default: without
 as [`@seanhogg/builderforce-webcontainers-dotnet`](https://www.npmjs.com/package/@seanhogg/builderforce-webcontainers-dotnet)
 at the same version as this package. Each release's bundle is built from that
 release's tag. The package is a directory to serve, not a library:
-`manifest.json`, `_framework/` and `refs/`. Install the version that matches
+`manifest.json`, `_framework/` and `refs/` (the .NET 10 runtime, exactly the bundle
+of 2026.11.57), `net11.0/` (the same three for .NET 11) and `frameworks.json`, which maps each
+runtime to its directory. A host that serves an older bundle keeps running
+net5.0–net10.0 projects; a net11.0 project then fails with an error asking for
+the 2026.11.58 or later bundle. Install the version that matches
 this package, copy the package into your static assets, and point `bundleUrl`
 at it:
 
@@ -1038,8 +1047,10 @@ preview origin. The runtime's tests serve a local copy. A public npm CDN is not
 tested as a `bundleUrl`, so mirror the package instead.
 
 **Or build it from source** with `node scripts/build-dotnet-runtime.mjs`
-(`pnpm -C packages/browser build:dotnet`). The build needs the .NET SDK that
-`dotnet-host/global.json` pins, and git. Its output, `dotnet-host/out`, is the
+(`pnpm -C packages/browser build:dotnet`). The build needs the .NET 11 SDK that
+`dotnet-host/global.json` pins (it builds both runtimes), the ASP.NET Core
+10.0 and 11.0 runtimes whose versions `dotnet-host/runtimes.json` pins (the
+.NET 10 SDK brings the 10.0 one), and git. Its output, `dotnet-host/out`, is the
 same directory the npm package ships.
 
 `runtime.run('dotnet', ['run'])`, a shell's `dotnet …`, Node's

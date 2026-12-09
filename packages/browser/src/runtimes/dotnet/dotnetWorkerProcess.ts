@@ -52,8 +52,8 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
     const bridge = createDotnetBridge({ post: deps.post, dial, taken: context.takenPorts, ...io });
 
     /** Mono up from the bundle, the project copied in and tracked, the host program initialised. */
-    async function boot(bundleUrl: string, env: Record<string, string>, cwd: string, staging: VirtualFileSystem): Promise<LoadedDotnet> {
-      const runtime = await deps.loadDotnet({ bundleUrl, env, imports: bridge.imports, onExit: (code) => context.exit(code), fetch: deps.fetch });
+    async function boot(bundleUrl: string, framework: string, env: Record<string, string>, cwd: string, staging: VirtualFileSystem): Promise<LoadedDotnet> {
+      const runtime = await deps.loadDotnet({ bundleUrl, framework, env, imports: bridge.imports, onExit: (code) => context.exit(code), fetch: deps.fetch });
       copyIntoMount(staging, runtime.FS);
       const tracker = trackWrappedFsWrites(runtime.FS, (ops) => {
         if (!context.exited) deps.post({ type: 'fs', ops });
@@ -99,11 +99,11 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
                 env: message.env,
                 io,
                 sendOps: (ops) => deps.post({ type: 'fs', ops }),
-                manifest: () => (bundleUrl ? readManifest(bundleUrl, deps.fetch) : Promise.reject(new DotnetBundleError(NO_BUNDLE))),
+                manifest: (framework) => (bundleUrl ? readManifest(bundleUrl, deps.fetch, framework) : Promise.reject(new DotnetBundleError(NO_BUNDLE))),
               });
               if (prepared.kind === 'done') return { kind: 'exited', code: prepared.code };
               if (!bundleUrl) throw new DotnetBundleError(NO_BUNDLE);
-              const runtime = await boot(bundleUrl, prepared.work.env, message.cwd, staging);
+              const runtime = await boot(bundleUrl, prepared.work.framework, prepared.work.env, message.cwd, staging);
               if (context.exited) return { kind: 'exited', code: 1 }; // killed while the runtime loaded
               // A reference pack the build needs is fetched (and checked) only now: its failure is one line too.
               return { kind: 'running', ports: bridge, done: runWithRuntime(prepared.work, runtime, io).catch(bundleFailure) };
