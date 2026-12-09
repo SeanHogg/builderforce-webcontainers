@@ -59,6 +59,15 @@ export interface ShellLabels {
   showLogs: string;
   logs: string;
   logsAll: string;
+  /** The log source select: every source, then the service's own output, then the runtime's lines about it. */
+  logsAllSources: string;
+  logsSourceOutput: string;
+  logsSourceRuntime: string;
+  logsSourceLabel: string;
+  logsServiceLabel: string;
+  logsSearch: string;
+  /** Shown when lines exist but the filter hides them all. */
+  logsNoMatch: string;
   logsDropped: string;
   noLogs: string;
   copyDiagnostics: string;
@@ -153,6 +162,13 @@ export const SHELL_LABELS: Readonly<ShellLabels> = {
   showLogs: 'Logs',
   logs: 'Logs',
   logsAll: 'All services',
+  logsAllSources: 'All sources',
+  logsSourceOutput: 'Output',
+  logsSourceRuntime: 'Runtime',
+  logsSourceLabel: 'Log source',
+  logsServiceLabel: 'Log service',
+  logsSearch: 'Search logs',
+  logsNoMatch: 'No lines match the filter.',
   logsDropped: '{count} earlier lines dropped',
   noLogs: 'No output yet.',
   copyDiagnostics: 'Copy diagnostics',

@@ -16,6 +16,9 @@ import { send, sendText, tokenMatches } from './httpResponses.js';
 import { PAGE_FILES, type LauncherAssets } from './launcherAssets.js';
 import { LAUNCHER_PLUGIN_FILE_TYPES, LAUNCHER_PLUGIN_PREFIX } from '../plugin.js';
 import { serveReport, type ReportSink } from './reportRoute.js';
+import type { EnvironmentChannel } from './environmentChannel.js';
+import { openEventStream } from './eventStream.js';
+import { ENVIRONMENT_PAGE_PARAM } from '../environmentProtocol.js';
 import { apiHeaders, pageHeaders, workerScriptHeaders } from './previewHeaders.js';
 import { previewPageAllowed, previewPageHtml, previewPageTarget } from './previewPage.js';
 import { parseFirstRoots } from './projectFiles.js';
@@ -43,32 +46,21 @@ export interface PageRouteContext {
   fetchSource?: LauncherFetchSource;
   /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
   report?: ReportSink;
+  /** The environment channel (`GET /__bf/commands`, `POST /__bf/environment`); absent, both are 404s. */
+  environment?: EnvironmentChannel;
   /** The host's page plugins' files by name (`<id>.js`, `<id>.css`; `plugin.ts`), served under `/launcher/plugins/`. */
   plugins?: ReadonlyMap<string, string>;
 }
 
-/** How often an idle change stream sends a comment, so proxies and the page see it is alive. */
-const HEARTBEAT_MS = 15_000;
-
 function serveChanges(req: IncomingMessage, res: ServerResponse, context: PageRouteContext): void {
-  res.writeHead(200, { ...apiHeaders('text/event-stream; charset=utf-8'), Connection: 'keep-alive' });
-  res.write(': connected\n\n');
-  const emit = (event: string | undefined, data: unknown) => res.write(`${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(data)}\n\n`);
-  const unsubscribe = context.watch.subscribe({
+  let unsubscribe = () => {};
+  const stream = openEventStream(req, res, context.streams, () => unsubscribe());
+  unsubscribe = context.watch.subscribe({
     changes: (changes: ProjectChange[]) => {
-      for (const change of changes) if (context.inScope(change.path)) emit(undefined, change);
+      for (const change of changes) if (context.inScope(change.path)) stream.send(change);
     },
-    error: (message) => emit('error', { message }),
+    error: (message) => stream.send({ message }, 'error'),
   });
-  const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
-  context.streams.add(res);
-  const end = () => {
-    clearInterval(heartbeat);
-    unsubscribe();
-    context.streams.delete(res);
-  };
-  req.on('close', end);
-  res.on('close', end);
 }
 
 async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, context: PageRouteContext): Promise<void> {
@@ -85,6 +77,9 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
   if (url.pathname === LAUNCH_PATHS.report) {
     return context.report ? serveReport(req, res, context.report) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
+  if (url.pathname === LAUNCH_PATHS.environment) {
+    return context.environment ? context.environment.serveEnvironment(req, res) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendText(req, res, 405, { ...apiHeaders('text/plain; charset=utf-8'), Allow: 'GET, HEAD' }, 'Method not allowed.');
     return;
@@ -100,6 +95,8 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
     }
     case LAUNCH_PATHS.changes:
       return serveChanges(req, res, context);
+    case LAUNCH_PATHS.commands:
+      return context.environment ? context.environment.serveCommands(req, res, url.searchParams.get(ENVIRONMENT_PAGE_PARAM)) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
     default:
       return sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }

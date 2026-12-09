@@ -8,6 +8,7 @@ import type { HostRelay } from '../../app/hostRelay.js';
 import { launcherHostRelay } from './aiRelay.js';
 import { readFilesStream } from './filesClient.js';
 import type { FilesPlan, FilesProgress, FilesScan } from './launchProgress.js';
+import { ENVIRONMENT_PAGE_PARAM, parseEnvironmentCommand, type EnvironmentCommand, type EnvironmentPost } from '../environmentProtocol.js';
 import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, LAUNCH_TOKEN_PARAM, type LauncherReport, type LaunchInfo, type ProjectChange, type ProjectSnapshot } from '../protocol.js';
 
 /** A launcher request the server answered with an error status (403: the token is not this launcher's). */
@@ -65,6 +66,20 @@ export function parseServerEvents(buffer: string): { events: ServerEvent[]; rest
   return { events, rest };
 }
 
+/** Read the response's body as server-sent events, calling `onEvent` for each complete one until the body ends. A throw from `onEvent` or the body ends the read. */
+export async function readServerEvents(response: Response, onEvent: (event: ServerEvent) => void): Promise<void> {
+  if (!response.body) return;
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const parsed = parseServerEvents(buffer + value);
+    buffer = parsed.rest;
+    for (const event of parsed.events) onEvent(event);
+  }
+}
+
 export interface ChangeHandlers {
   change(change: ProjectChange): void;
   /** The server reported a watch failure, or the stream ended or failed. */
@@ -91,6 +106,18 @@ export interface LaunchClient {
   hostRelay(info?: { sourceRelay?: boolean }): HostRelay;
   /** Tell the launcher (`POST /__bf/report`): it writes the diagnostics folder and calls the host's callbacks. */
   report(report: LauncherReport): Promise<void>;
+  /** Tell the host the environment (`POST /__bf/environment`): a frame, or the ack of a command. */
+  postEnvironment(post: EnvironmentPost): Promise<void>;
+  /**
+   * Hear the host's commands (`GET /__bf/commands?page=<pageId>`) until `signal` aborts; resolves when the stream ends. A bad status
+   * or a stream that fails rejects. `onOpen` runs once the server accepted the stream; `onUnreadable` hears an event that is not a command.
+   */
+  followCommands(pageId: string, onCommand: (command: EnvironmentCommand) => void, signal: AbortSignal, hooks?: CommandHooks): Promise<void>;
+}
+
+export interface CommandHooks {
+  onOpen?(): void;
+  onUnreadable?(data: string): void;
 }
 
 export function createLaunchClient(token: string, fetchImpl: FetchLike = (input, init) => fetch(input, init)): LaunchClient {
@@ -114,6 +141,26 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
       const response = await fetchImpl(LAUNCH_PATHS.report, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
       if (!response.ok) throw new Error(`${LAUNCH_PATHS.report} answered ${response.status}`);
     },
+    async postEnvironment(post) {
+      const response = await fetchImpl(LAUNCH_PATHS.environment, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(post) });
+      if (!response.ok) throw new Error(`${LAUNCH_PATHS.environment} answered ${response.status}`);
+    },
+    async followCommands(pageId, onCommand, signal, hooks = {}) {
+      const path = `${LAUNCH_PATHS.commands}?${ENVIRONMENT_PAGE_PARAM}=${encodeURIComponent(pageId)}`;
+      const response = await fetchImpl(path, { headers, signal });
+      if (!response.ok || !response.body) throw new Error(`${LAUNCH_PATHS.commands} answered ${response.status}`);
+      hooks.onOpen?.();
+      await readServerEvents(response, (event) => {
+        let command: EnvironmentCommand | null = null;
+        try {
+          command = parseEnvironmentCommand(JSON.parse(event.data));
+        } catch {
+          // Not JSON: reported as unreadable below, like any unknown command.
+        }
+        if (command) onCommand(command);
+        else hooks.onUnreadable?.(event.data);
+      });
+    },
     async followChanges(handlers, signal) {
       // `unreachable`: no answer yet, or the answer's body broke: the server is gone. A bad status is an answer (not lost).
       let unreachable = true;
@@ -123,19 +170,11 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
         if (!response.ok || !response.body) throw new Error(`${LAUNCH_PATHS.changes} answered ${response.status}`);
         handlers.connected?.(); // the server subscribed its watch before answering (pageRoutes.ts `serveChanges`)
         unreachable = true;
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-        let buffer = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          const parsed = parseServerEvents(buffer + value);
-          buffer = parsed.rest;
-          for (const event of parsed.events) {
-            const data = JSON.parse(event.data) as ProjectChange & { message?: string };
-            if (event.event === 'error') handlers.error(data.message ?? event.data);
-            else handlers.change(data);
-          }
-        }
+        await readServerEvents(response, (event) => {
+          const data = JSON.parse(event.data) as ProjectChange & { message?: string };
+          if (event.event === 'error') handlers.error(data.message ?? event.data);
+          else handlers.change(data);
+        });
         if (!signal.aborted) {
           handlers.error('The change stream ended.');
           handlers.lost?.();

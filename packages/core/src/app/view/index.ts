@@ -16,6 +16,8 @@ export { fillTemplate } from './reportLabels.js';
 export type { EnvironmentReportLabels } from './reportLabels.js';
 export { orderServices, isFinishedTask } from './serviceOrder.js';
 export type { Orderable } from './serviceOrder.js';
+export { filterLogLines, logFilterFacets } from './logFilter.js';
+export type { FilterableLogLine, LogFilter, LogFilterFacets } from './logFilter.js';
 export type {
   EnvironmentEdge,
   EnvironmentIssue,

@@ -29,6 +29,10 @@ export const LAUNCH_PATHS = {
   ai: '/__bf/ai',
   source: '/__bf/source',
   report: '/__bf/report',
+  /** `POST`: the page's environment frames and its command acks (environmentProtocol.ts). */
+  environment: '/__bf/environment',
+  /** `GET` (server-sent events): the host's commands to the page (environmentProtocol.ts). */
+  commands: '/__bf/commands',
 } as const;
 
 /** The largest `/__bf/report` body the launcher reads. */

@@ -152,9 +152,6 @@ describe('LogBuffer', () => {
     for (let i = 0; i < 5; i++) buffer.push({ serviceId: i % 2 ? 'api' : 'web', source: 'output', text: String(i) });
     expect(buffer.view().lines.map((line) => line.text)).toEqual(['2', '3', '4']);
     expect(buffer.view().dropped).toBe(2);
-    expect(buffer.view('web').lines.map((line) => line.text)).toEqual(['0', '2', '4']);
-    expect(buffer.view('api')).toEqual({ lines: [expect.objectContaining({ text: '1' }), expect.objectContaining({ text: '3' })], dropped: 0 });
-    expect(buffer.view('nope')).toEqual({ lines: [], dropped: 0 });
   });
 });
 

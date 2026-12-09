@@ -29,6 +29,7 @@ import { followManifest } from './manifestFollow.js';
 import { messageOf } from '../../app/asyncHelpers.js';
 import { createEnvironmentToolPort } from '../../agents/environmentToolPort.js';
 import { resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
+import { openEnvironmentChannel } from './environmentChannel.js';
 import type { LogPanel } from './view/logPanel.js';
 
 /** Await `step`; if it fails, stop following the change stream (nothing will attach to it) and rethrow. */
@@ -98,6 +99,10 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.setLaunchTimings(loading.timings);
   /** A line for the launcher's diagnostics folder and the host's onLog. */
   const report = (entry: LauncherReport) => void client.report(entry).catch(() => undefined);
+  // The host (the VSIX) lists this run and controls it through the launcher server: the command stream opens now, before the runtime boots (environmentChannel.ts).
+  const environmentStop = new AbortController();
+  addEventListener('pagehide', () => environmentStop.abort());
+  const channel = openEnvironmentChannel({ client, signal: environmentStop.signal, report: (text) => report({ kind: 'error', subject: 'environment', text }) });
   // Plugins hear manifest edits from the ONE change stream below (manifestFollow.ts): no second watcher; none at all without plugins.
   const runningEnvironment = plan.header.environment ?? defaultEnvironment(plan.manifest);
   const manifests = followManifest(info, plan.manifest, { client, report, page: { addEventListener }, environment: runningEnvironment });
@@ -130,7 +135,9 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   sync.attach(runtime.fs);
   hold.application = application;
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
+  channel.attach({ application, planned, name: plan.header.name ?? null, environment: runningEnvironment, logs: () => view.logs.allLines().lines });
   const refresh = () => {
+    channel.notify();
     const services = application.listServices();
     // The loading controller first, so its ready lines come before the line that says the launch ended (the view frames a page).
     loading.observe(services);
@@ -141,7 +148,10 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   refresh();
   // The launcher writes these to the diagnostics folder and hands them to the host's onLog.
   const reporter = createLogReporter(client.report);
-  void pumpLogs(application.logs(), view.logs, reporter, (entry) => hold.loading?.serviceOutput(entry)).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
+  void pumpLogs(application.logs(), view.logs, reporter, (entry) => {
+    hold.loading?.serviceOutput(entry);
+    channel.notify();
+  }).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
   disposal.current = () => void application.dispose().finally(() => runtime.dispose());
 

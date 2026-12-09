@@ -29,6 +29,8 @@ import { join } from 'node:path';
 import { WORKSPACE_PATH_DEFAULTS, type IngressProxy } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { resolveLabels, type LauncherLabels } from '../labels.js';
 import { LAUNCH_TOKEN_PARAM, type LauncherReport } from '../protocol.js';
+import type { LauncherEnvironmentControl } from '../environmentProtocol.js';
+import { createEnvironmentChannel } from './environmentChannel.js';
 import { launcherPluginIssues, launcherPluginPath, launcherPluginStylePath, type LaunchPluginInfo, type LauncherPluginSource } from '../plugin.js';
 import { createDiagnosticsWriter } from './diagnosticsWriter.js';
 import type { HostSettings } from './hostSettings.js';
@@ -140,6 +142,8 @@ export interface LocalLauncherOptions {
   onLog?(line: string): void;
   /** A failure: a page's error report, a request the launcher failed to answer, a diagnostics file that cannot be written. */
   onError?(error: unknown): void;
+  /** How long a command from `LocalLauncher.environment` waits for the page to answer (default 120s). */
+  environmentCommandTimeoutMs?: number;
   /** Override the tree caps (tests). */
   limits?: ProjectLimits;
   /** The change stream's debounce (default 120ms). */
@@ -166,6 +170,8 @@ export interface LocalLauncher {
   readonly lanUrl: string | null;
   /** Things to tell the person who started the launcher (the LAN warning). */
   readonly warnings: readonly string[];
+  /** The host's view of, and control over, the run in the launcher page (`../environmentProtocol.ts`). */
+  readonly environment: LauncherEnvironmentControl;
   /** Stop serving: ends every change stream, stops the watch, frees the port. */
   close(): Promise<void>;
 }
@@ -220,6 +226,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   let settings: HostSettings | undefined;
   let staticSite: StaticSite | undefined;
   const writer = createDiagnosticsWriter(root, () => settings?.diagnosticsDir ?? WORKSPACE_PATH_DEFAULTS.diagnostics);
+  const environment = createEnvironmentChannel({ commandTimeoutMs: options.environmentCommandTimeoutMs });
   const sink = createReportSink(writer, { onReport: options.onReport, onLog: options.onLog, onError: options.onError });
   /** Where the manifest sits in the project, as of the last `launch.json`: the change stream always sends it (changeScope.ts). */
   let manifestRel: string | undefined;
@@ -257,6 +264,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         forwardAi: options.forwardAi,
         fetchSource: options.fetchSource,
         report: sink,
+        environment,
         plugins: pluginFiles,
         launchInfo: buildInfo,
         files: async (first, only) => {
@@ -315,9 +323,11 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
     projectId,
     caCertPath: ca?.certPath ?? null,
     ca,
+    environment: environment.control,
     close() {
       closing ??= new Promise<void>((resolve) => {
         stopInvalidating();
+        environment.close();
         watch.close();
         for (const stream of [...streams]) stream.end();
         streams.clear();
