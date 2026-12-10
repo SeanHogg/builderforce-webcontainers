@@ -20,6 +20,7 @@ import type { HostRelay } from '../app/hostRelay.js';
 import type { ApplicationRuntime } from '../app/types.js';
 import type { PreviewRuntime } from '../runtimeOptions.js';
 import type { ShieldReporter } from '../security/shieldTelemetry.js';
+import type { ScheduleTargets } from '../app/manifestScheduler.js';
 import type { LauncherReport } from './protocol.js';
 
 /** A plugin id: lowercase letters, digits and `-`, starting with a letter. It names its file and its panels' prefix. */
@@ -121,6 +122,13 @@ export interface LauncherPluginContext {
   activeTab: LauncherActiveTab;
   /** A line in the launch's diagnostics (the host's `onReport`/`onLog`). */
   report(entry: LauncherReport): void;
+  /**
+   * The launch's scheduler (`createManifestScheduler`): the page fires the manifest's `jobs` and its agents'
+   * `triggers.cron` while it holds the application's schedule lock. A plugin that runs the agents binds what an agent
+   * fire does (`schedule.bind({ agent: workforce.fireAgentTrigger })`); until one does, agent fires are skipped.
+   * Returns the function that unbinds.
+   */
+  schedule: { bind(targets: Pick<ScheduleTargets, 'agent'>): () => void };
   /** Aborted when the page goes away: stop timers, cancel runs, flush checkpoints. */
   signal: AbortSignal;
 }

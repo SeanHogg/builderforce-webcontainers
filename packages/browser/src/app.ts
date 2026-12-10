@@ -52,3 +52,10 @@ export * from '@seanhogg/builderforce-webcontainers-core/manifest';
 // The job scheduler: fires the manifest's `jobs` and agent cron triggers while this runtime holds the lease.
 export { agentTriggerFire, collectTriggers, createJobScheduler, MAX_TIMER_DELAY_MS, ON_TIME_TOLERANCE_MS } from './app/jobScheduler.js';
 export type { AgentTriggerFireOptions, InvalidTrigger, JobScheduler, JobSchedulerOptions, ScheduledTrigger, SkipReason, TriggerFire } from './app/jobScheduler.js';
+// The manifest's scheduler (jobs + agent cron triggers under one lock per application), its schedule-host port, and the job runner.
+export { createManifestScheduler, SCHEDULE_CURSOR_PREFIX } from './app/manifestScheduler.js';
+export type { ManifestScheduler, ManifestSchedulerOptions, ScheduleCursors, ScheduleHost, ScheduleSkipReason, ScheduleTargets } from './app/manifestScheduler.js';
+export { browserScheduleHost, SCHEDULE_LOCK_PREFIX, storageCursors } from './app/browserScheduleHost.js';
+export type { BrowserScheduleHost, BrowserScheduleHostOptions } from './app/browserScheduleHost.js';
+export { createJobRunner, JOB_DEFAULT_TIMEOUT_MS, jobCommand, jobServiceOf, jobsIssue } from './app/jobRunner.js';
+export type { JobProcessHost, JobRunner, ManifestJobs } from './app/jobRunner.js';

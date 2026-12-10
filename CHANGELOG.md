@@ -5,6 +5,13 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.65
+
+- **The workforce runs in the container.** `@seanhogg/builderforce-webcontainers/agents` gains `createWorkforceRuntime` (launch, status, assign, stop, kickoff that waits for the grant review, scheduled agent fires) and `createWorkforceCapability`, whose `call(tool, args)` passes the `runtime.workforce_*` tool keys straight to the runtime (`isRuntimeWorkforceTool` tells a host which keys those are). Host services come only through `workforceHostServices`. `browserCapabilityRegistry` and `loadCapabilities` run capability hooks in dependency order: activate dependencies first, deactivate in reverse (every one is tried, failures raised together), checkpoint and recover by id; a dependency cycle throws.
+- **One scheduler for jobs and agent cron triggers.** `createManifestScheduler` with the `ScheduleHost` port fires the manifest's `jobs` and its agents' `triggers.cron`; `browserScheduleHost` holds the application's schedule lock (Web Locks, one holder per scope, fencing tokens, cursors), and `createJobRunner` runs the jobs. An invalid trigger is skipped and listed in `scheduler.invalid` instead of throwing.
+- **The launcher page schedules.** The page holds the schedule lock while it runs and exposes `LauncherPluginContext.schedule.bind({ agent })`; until a plugin binds agent fires, they are skipped.
+- Upgrade notes: anyone who builds a `LauncherPluginContext` must add `schedule` (README › Upgrade notes).
+
 ## What's new in 2026.11.64
 
 - **Vite 4 configs load.** Code compiled with `Function` now loads its `import()` through the process's module system, as an ES module's own `import()` does. Vite 4 loads its bundled config with `new Function('file', 'return import(file)')` (lilconfig does the same for an ESM `postcss.config`); in a browser Worker that reached the host's native `import()`, which asked the browser for `file:///home/…/vite.config.js.timestamp-….mjs` ("Not allowed to load local resource"), and Vite exited with code 1. File URLs and absolute paths load from the virtual file system; bare names resolve from the process's working directory. A body with no `import()` compiles exactly as before, and the runtime's own `Function` calls keep the native constructor. Vite 5, 6 and 7 were unaffected.
