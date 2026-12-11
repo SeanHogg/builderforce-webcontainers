@@ -13,13 +13,8 @@ import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { el } from './dom.js';
 import { stateText } from './serviceText.js';
 
-/**
- * What a card draws: a `ServiceView` from the environment projection (its `lastError`), or a runtime `ServiceSnapshot`
- * (the same last error, called `error`).
- * The `error` alias exists only for the launcherDom DOM tests, which are unchanged and still hand a card a snapshot;
- * it is removable (with `service.error` below) once those tests may change.
- */
-export type CardService = Pick<ServiceView, 'id' | 'runtime' | 'state' | 'restarts' | 'port'> & { lastError?: ServiceErrorView; error?: ServiceErrorView };
+/** What a card draws: a `ServiceView` from the environment projection (`projectLauncherEnvironment`), with its `lastError`. */
+export type CardService = Pick<ServiceView, 'id' | 'runtime' | 'state' | 'restarts' | 'port'> & { lastError?: ServiceErrorView };
 
 export interface ServiceCardOptions {
   labels: LauncherLabels;
@@ -37,7 +32,7 @@ export interface ServiceCardOptions {
 
 export function createServiceCard(service: CardService, options: ServiceCardOptions): HTMLLIElement {
   const { labels, previewing, select } = options;
-  const lastError = service.lastError ?? service.error;
+  const lastError = service.lastError;
   const restart = el('button', { className: 'bf-button', attrs: { type: 'button', 'data-focus': `${service.id}:restart` }, text: labels.restart });
   restart.addEventListener('click', () => options.restart());
   const toggle = (action: 'stop' | 'start', run: () => void, text: string) => {

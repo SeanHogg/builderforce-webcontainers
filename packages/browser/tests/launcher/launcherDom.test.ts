@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceSnapshot } from '../../src/app/types.js';
 import { DEFAULT_LAUNCHER_LABELS, formatLabel } from '../../src/launcher/labels.js';
 import { previewPageHref } from '../../src/launcher/protocol.js';
+import { projectLauncherEnvironment } from '../../src/launcher/page/environmentProjection.js';
 import { SERVICE_FILTER_STORAGE_KEY } from '../../src/launcher/page/serviceFilter.js';
 import { createLauncherView } from '../../src/launcher/page/view/launcherView.js';
 import { createServiceCard } from '../../src/launcher/page/view/serviceCard.js';
@@ -27,6 +28,9 @@ const api = service('api', { port: 8000, url: 'https://api.preview.localhost/' }
 const web = service('web', { role: 'frontend', port: 5173, url: 'https://web.preview.localhost/' });
 const all = [db, installWeb, installApi, api, web];
 
+/** What a card draws: a snapshot projected the way the services panel projects it. */
+const viewOf = (snapshot: ServiceSnapshot) => projectLauncherEnvironment({ services: [snapshot] }).services[0]!;
+
 const byFocus = (root: ParentNode, key: string) => root.querySelector<HTMLElement>(`[data-focus="${key}"]`);
 
 afterEach(() => {
@@ -39,7 +43,7 @@ describe('serviceCard', () => {
   function mount(select = vi.fn()) {
     const restart = vi.fn();
     const showLogs = vi.fn();
-    const card = createServiceCard(api, { labels, previewing: false, select, restart, showLogs });
+    const card = createServiceCard(viewOf(api), { labels, previewing: false, select, restart, showLogs });
     document.body.append(card);
     return { card, select, restart, showLogs };
   }
@@ -73,13 +77,13 @@ describe('serviceCard', () => {
   });
 
   it('a card that is not previewable has no switch', () => {
-    const card = createServiceCard(db, { labels, previewing: false, restart: vi.fn(), showLogs: vi.fn() });
+    const card = createServiceCard(viewOf(db), { labels, previewing: false, restart: vi.fn(), showLogs: vi.fn() });
     expect(byFocus(card, 'db:select')).toBeNull();
     expect(card.hasAttribute('data-previewable')).toBe(false);
   });
 
   it('the previewed card is marked', () => {
-    const card = createServiceCard(web, { labels, previewing: true, select: vi.fn(), restart: vi.fn(), showLogs: vi.fn() });
+    const card = createServiceCard(viewOf(web), { labels, previewing: true, select: vi.fn(), restart: vi.fn(), showLogs: vi.fn() });
     expect(card.getAttribute('aria-current')).toBe('true');
     expect(byFocus(card, 'web:select')!.getAttribute('aria-pressed')).toBe('true');
   });
