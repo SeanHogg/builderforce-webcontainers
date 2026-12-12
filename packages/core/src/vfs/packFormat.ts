@@ -14,3 +14,7 @@ export const UTF16 = 2;
 
 /** Offsets and lengths are u32: past this many bytes of contents they would wrap silently. */
 export const MAX_PACK_CONTENTS = 0xffffffff;
+
+export function checkContentsSize(length: number, maxContents = MAX_PACK_CONTENTS): void {
+  if (length > maxContents) throw new RangeError('The file system is too large to pack (over 4 GiB of contents).');
+}

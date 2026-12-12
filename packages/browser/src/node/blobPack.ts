@@ -12,9 +12,9 @@
  * Host side: {@link hostPackHolder} (a Blob when the page can have Workers, else the
  * default ArrayBuffer). Worker side: {@link openPackContents}.
  */
-import { bufferAppender, bufferHolder, packContentsOffset, type HeldPack, type PackAppender, type PackContents, type PackHolder } from '@seanhogg/builderforce-webcontainers-core';
+import { bufferAppender, bufferHolder, packContentsOffset, type HeldPack, type PackAppender, type PackContents, type PackHolder, type PackPartsAppender, type PackPartsHolder } from '@seanhogg/builderforce-webcontainers-core';
 import { BlobContentStore } from './contentStore.js';
-import { storePackAppender, storePackHolder } from './storedPack.js';
+import { storePackAppender, storePackHolder, storePartsAppender, storePartsHolder } from './storedPack.js';
 
 /** The one method of `FileReaderSync` used (it is not in the DOM lib; it exists only in Workers). */
 export interface SyncBlobReader {
@@ -140,6 +140,9 @@ export function blobPackAppender(): PackAppender {
 export interface HostPacks {
   holder: PackHolder;
   appender: PackAppender;
+  /** Preferred by snapshot owners when set: packs handed over file by file, never as one project-sized buffer. */
+  partsHolder?: PackPartsHolder;
+  partsAppender?: PackPartsAppender;
 }
 
 /**
@@ -150,7 +153,7 @@ export interface HostPacks {
 export function hostPacks(env: PackEnvironment = globalThis as PackEnvironment): HostPacks {
   if (!canShareContents(env)) return { holder: bufferHolder, appender: bufferAppender };
   const store = new BlobContentStore();
-  return { holder: storePackHolder(store), appender: storePackAppender(store) };
+  return { holder: storePackHolder(store), appender: storePackAppender(store), partsHolder: storePartsHolder(store), partsAppender: storePartsAppender(store) };
 }
 
 /** The appender of a {@link hostPacks} pair of its own (an owner that shares no store with another). */

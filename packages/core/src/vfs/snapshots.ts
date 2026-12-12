@@ -24,7 +24,8 @@ import { VfsJournal, applyOps, type VfsOp } from './journal.js';
 import { packFileSystem } from './pack.js';
 import { MAX_PACK_CONTENTS } from './packFormat.js';
 import { PackReader } from './packReader.js';
-import { bufferAppender, bufferHolder, noContentsOpener, type HeldPack, type PackAppender, type PackContentsOpener, type PackHolder } from './packContents.js';
+import { bufferAppender, bufferHolder, noContentsOpener, type HeldPack, type PackAppender, type PackContentsOpener, type PackHolder, type PackPartsAppender, type PackPartsHolder } from './packContents.js';
+import { appendParts, packParts } from './packParts.js';
 import { buildAppend, planAppend, versionsOf, type HeldState } from './packAppend.js';
 
 /** What a new process starts from: the pack and the changes made after it. */
@@ -56,6 +57,13 @@ export interface SnapshotOptions {
    * ArrayBuffer appender when no `holder` is given; a custom `holder` without an `appender` always rebuilds whole.
    */
   appender?: PackAppender;
+  /**
+   * Preferred over `holder`: the pack is handed over file by file (packParts.ts), never as one buffer, so a large
+   * project needs no project-sized allocation. For a host that copies the contents elsewhere anyway (the browser).
+   */
+  partsHolder?: PackPartsHolder;
+  /** Extends packs built with `partsHolder`. Without this partner a parts holder always rebuilds. */
+  partsAppender?: PackPartsAppender;
   /** Dead bytes (replaced or removed files left in the contents) tolerated before a whole pack is built instead. Default 8 MiB, */
   minCompactBytes?: number;
   /** ...and only when they also exceed this share of the contents. Default 0.5. */
@@ -82,6 +90,8 @@ export class VfsSnapshots {
   private current?: HeldState & { seq: number };
   private readonly holder: PackHolder;
   private readonly appender: PackAppender | undefined;
+  private readonly partsHolder: PackPartsHolder | undefined;
+  private readonly partsAppender: PackPartsAppender | undefined;
   private readonly maxDeltaOps: number;
   private readonly maxDeltaRatio: number;
   private readonly minCompactBytes: number;
@@ -96,7 +106,9 @@ export class VfsSnapshots {
     this.maxDeltaOps = options.maxDeltaOps ?? DEFAULT_MAX_DELTA_OPS;
     this.maxDeltaRatio = options.maxDeltaRatio ?? 0.25;
     this.holder = options.holder ?? bufferHolder;
-    this.appender = options.appender ?? (options.holder ? undefined : bufferAppender);
+    this.partsHolder = options.partsHolder;
+    this.partsAppender = this.partsHolder ? options.partsAppender : undefined;
+    this.appender = this.partsHolder ? undefined : options.appender ?? (options.holder ? undefined : bufferAppender);
     this.minCompactBytes = options.minCompactBytes ?? DEFAULT_MIN_COMPACT_BYTES;
     this.maxDeadRatio = options.maxDeadRatio ?? DEFAULT_MAX_DEAD_RATIO;
   }
@@ -142,7 +154,7 @@ export class VfsSnapshots {
 
   /** A whole new pack: the project copied in full. */
   private rebuild(seq: number): HeldState {
-    const held = this.holder(packFileSystem(this.fs, seq));
+    const held = this.partsHolder ? this.partsHolder(packParts(this.fs, seq)) : this.holder(packFileSystem(this.fs, seq));
     this.builds++;
     return { held, versions: versionsOf(this.fs), dead: 0 };
   }
@@ -150,14 +162,23 @@ export class VfsSnapshots {
   /** The current pack plus only what changed; undefined when there is none to extend or too much of it is dead (the caller builds whole). */
   private extend(seq: number): HeldState | undefined {
     const previous = this.current;
-    if (!previous || !this.appender) return undefined;
+    if (!previous || !(this.partsAppender || this.appender)) return undefined;
     const plan = planAppend(this.fs, previous);
     const total = plan.contentsLowerBound;
     if (total > MAX_PACK_CONTENTS || (plan.dead > this.minCompactBytes && plan.dead > total * this.maxDeadRatio)) return undefined;
-    const built = buildAppend(this.fs, seq, plan);
-    const held = this.appender(previous.held, built.index, built.appended);
+    let held: HeldPack;
+    let versions: Map<string, number>;
+    if (this.partsAppender) {
+      const built = appendParts(this.fs, seq, plan);
+      held = this.partsAppender(previous.held, built.parts);
+      versions = built.versions;
+    } else {
+      const built = buildAppend(this.fs, seq, plan);
+      held = this.appender!(previous.held, built.index, built.appended);
+      versions = built.versions;
+    }
     this.appends++;
-    return { held, versions: built.versions, dead: plan.dead };
+    return { held, versions, dead: plan.dead };
   }
 
   private live(): void {

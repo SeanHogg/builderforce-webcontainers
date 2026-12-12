@@ -27,9 +27,15 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-function wellFormed(text: string): boolean {
+/** Whether `text` is well-formed UTF-16 (no lone surrogate), so it round-trips through UTF-8. */
+export function wellFormed(text: string): boolean {
   const check = (text as { isWellFormed?: () => boolean }).isWellFormed;
   return check ? check.call(text) : !LONE_SURROGATE.test(text);
+}
+
+/** Preserve the exact native-endian UTF-16 units, including lone surrogates. */
+export function writeCodeUnits(text: string, units: Uint16Array): void {
+  for (let c = 0; c < text.length; c++) units[c] = text.charCodeAt(c);
 }
 
 /**

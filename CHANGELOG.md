@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.66
+
+- **A scoped process with a large `node_modules` starts in a webview.** A view's files (a service with `root`) were packed into ONE buffer the size of everything it sees before the content store split them up again; for a front end with ~1,300 installed packages the VS Code webview refused that allocation and the service failed at start with "Array buffer allocation failed" on every restart. Packs are now handed to the browser's content store file by file (core `packParts`/`appendParts`, `SnapshotOptions.partsHolder`/`partsAppender`, browser `storePartsHolder`/`storePartsAppender`, used by `hostPacks`), so nothing project-sized is allocated. The pack format and the process side are unchanged; Node and test hosts keep the ArrayBuffer holder.
+
 ## What's new in 2026.11.65
 
 - **The workforce runs in the container.** `@seanhogg/builderforce-webcontainers/agents` gains `createWorkforceRuntime` (launch, status, assign, stop, kickoff that waits for the grant review, scheduled agent fires) and `createWorkforceCapability`, whose `call(tool, args)` passes the `runtime.workforce_*` tool keys straight to the runtime (`isRuntimeWorkforceTool` tells a host which keys those are). Host services come only through `workforceHostServices`. `browserCapabilityRegistry` and `loadCapabilities` run capability hooks in dependency order: activate dependencies first, deactivate in reverse (every one is tried, failures raised together), checkpoint and recover by id; a dependency cycle throws.

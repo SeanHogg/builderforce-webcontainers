@@ -22,7 +22,7 @@
  * no file (replaced or removed ones). A reader needs nothing more than the table.
  */
 import type { VirtualFileSystem } from '../vfs.js';
-import { MAX_PACK_CONTENTS } from './packFormat.js';
+import { checkContentsSize, MAX_PACK_CONTENTS } from './packFormat.js';
 import { PackReader, type UnpackedSnapshot } from './packReader.js';
 import { Writer, encodeContent, layoutIndex, writeIndex } from './packWriter.js';
 
@@ -49,7 +49,7 @@ export function packFileSystem(fs: VirtualFileSystem, seq: number, maxContents: 
   });
 
   // Offsets and lengths are u32: past 4 GiB of contents they would wrap silently.
-  if (writer.end - layout.contentsOffset > maxContents) throw new RangeError('The file system is too large to pack (over 4 GiB of contents).');
+  checkContentsSize(writer.end - layout.contentsOffset, maxContents);
   const out = writer.end === writer.bytes.length ? writer.bytes : writer.bytes.slice(0, writer.end);
   const buffer = out.buffer as ArrayBuffer;
   writeIndex(buffer, layout, seq, table);

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VfsSnapshots, VirtualFileSystem, mountSnapshot, type VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
+import { VfsSnapshots, VirtualFileSystem, bufferContents, mountSnapshot, type VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
 import { blobPackHolder, hostPacks, openPackContents, type PackEnvironment } from '../src/node/blobPack.js';
 import { BlobContentStore } from '../src/node/contentStore.js';
 import { storePackAppender, storePackHolder } from '../src/node/storedPack.js';
-import { mirrorOf } from '../src/node/viewSupply.js';
+import { mirrorOf, ViewSupplies } from '../src/node/viewSupply.js';
 import type { FsView } from '../src/node/fsScope.js';
 
 const KB = 1024;
@@ -39,6 +39,7 @@ class StoreBlob extends Blob {
         if (part.sliced) copied += part.data.byteLength;
       } else {
         const view = part instanceof ArrayBuffer ? new Uint8Array(part) : new Uint8Array((part as ArrayBufferView).buffer, (part as ArrayBufferView).byteOffset, (part as ArrayBufferView).byteLength);
+        if (view.buffer instanceof SharedArrayBuffer) throw new TypeError('A shared buffer is not a BlobPart.');
         chunks.push(view);
         copied += view.byteLength;
       }
@@ -118,6 +119,7 @@ describe('packs composed from one content store', () => {
   it('mount byte-identically, with empty files, binaries and explicit directories', () => {
     useStoreBlobs();
     const fs = workspace(64);
+    fs.writeFile('/shared.bin', new Uint8Array(new SharedArrayBuffer(4)).fill(3));
     const snapshot = new VfsSnapshots(fs, { ...hostPacks(env) }).snapshot();
     expect(snapshot.contents).toBeInstanceOf(StoreBlob);
     const mounted = mount(snapshot);
@@ -173,5 +175,68 @@ describe('packs composed from one content store', () => {
       for (const other of ['api', 'documents', 'frontend'].filter((name) => name !== service)) expect(mounted.isFile(`/w/${other}/src/index.ts`)).toBe(false);
     }
     expect(StoreBlob.stored).toBeLessThan(600 * KB);
+  });
+});
+
+describe('packs handed to the content store file by file', () => {
+  const MB = 1024 * KB;
+
+  /** Like a webview past its limit: any Uint8Array over 1 MiB is refused, as the editor refused the `web` view's pack. */
+  const refuseLargeBuffers = () => {
+    const Real = Uint8Array;
+    vi.stubGlobal(
+      'Uint8Array',
+      new Proxy(Real, {
+        construct(target, args) {
+          if (typeof args[0] === 'number' && args[0] > MB) throw new RangeError('Array buffer allocation failed');
+          return new target(...(args as [number]));
+        },
+      }),
+    );
+  };
+
+  /** 8 MiB of 64 KiB files, four per directory (a dependency tree in miniature). */
+  const addFiles = (fs: VirtualFileSystem, prefix: string) => {
+    for (let i = 0; i < 128; i++) fs.writeFile(`/w/node_modules/${prefix}${i >> 2}/f${i}.js`, String(i % 10).repeat(64 * KB - 1) + 'é'.slice(0, i % 2));
+  };
+
+  const mountBlob = async (snapshot: VfsSnapshot) => {
+    const bytes = await (snapshot.contents as Blob).arrayBuffer();
+    const mounted = new VirtualFileSystem();
+    mountSnapshot(mounted, snapshot, () => bufferContents(bytes));
+    return mounted;
+  };
+
+  it('regression: a view bigger than one allowed buffer still packs, and extends, without allocating it', async () => {
+    const fs = new VirtualFileSystem();
+    addFiles(fs, 'a');
+    fs.writeFile('/w/package.json', '{"private":true}');
+    const packs = hostPacks(env);
+    const partsAppender = vi.fn(packs.partsAppender!);
+    const views = new ViewSupplies(fs, () => ({ onmessage: null, postMessage: vi.fn(), terminate: vi.fn() }), false, { ...packs, partsAppender });
+    const view = viewOf('frontend');
+
+    refuseLargeBuffers();
+    let first: VfsSnapshot;
+    let second: VfsSnapshot;
+    try {
+      // The one-buffer path is what failed at start ("Array buffer allocation failed").
+      expect(() => new VfsSnapshots(fs, { holder: packs.holder }).snapshot()).toThrow(/Array buffer allocation failed/);
+      first = views.supplyFor(view).take().snapshot as VfsSnapshot;
+      vi.unstubAllGlobals();
+      addFiles(fs, 'b');
+      refuseLargeBuffers();
+      second = views.supplyFor(view).take().snapshot as VfsSnapshot;
+    } finally {
+      vi.unstubAllGlobals();
+      views.dispose();
+    }
+    expect(partsAppender).toHaveBeenCalledOnce();
+    expect((second.contents as Blob).size).toBeGreaterThan(16 * MB);
+    expectSame(await mountBlob(second), fs);
+    const before = new VirtualFileSystem();
+    addFiles(before, 'a');
+    before.writeFile('/w/package.json', '{"private":true}');
+    expectSame(await mountBlob(first), before);
   });
 });
