@@ -16,6 +16,7 @@ import { fsError } from './fs/stats.js';
 import { format } from './inspect.js';
 import { ProcessExit, queueCallback } from './processExit.js';
 import { hostNow } from './hostClock.js';
+import { realmUsage } from './resourceUsage.js';
 
 export const NODE_VERSION = '20.18.0';
 
@@ -208,8 +209,26 @@ export function createProcess(options: ProcessOptions): NodeProcess {
   };
   hrtime.bigint = () => BigInt(Math.floor(hostNow() * 1e6));
 
-  const memoryUsage = () => ({ rss: 50e6, heapTotal: 30e6, heapUsed: 20e6, external: 1e6, arrayBuffers: 1e5 });
-  memoryUsage.rss = () => 50e6;
+  // Measured, never constants: what the engine cannot report (`external`, `arrayBuffers`, and `rss` without an isolated page) is 0
+  // and named in the non-enumerable `unavailable` ({ fields, reason }) so a caller can tell "not measured" from "zero".
+  const readMemory = (): Record<string, number> => {
+    const heap = realmUsage.report().memory;
+    const resident = heap.available ? heap.residentBytes : undefined;
+    const usage: Record<string, number> = {
+      rss: resident ?? 0,
+      heapTotal: heap.available ? heap.heapTotalBytes : 0,
+      heapUsed: heap.available ? heap.heapUsedBytes : 0,
+      external: 0,
+      arrayBuffers: 0,
+    };
+    const fields = heap.available ? ['external', 'arrayBuffers', ...(resident === undefined ? ['rss'] : [])] : Object.keys(usage);
+    Object.defineProperty(usage, 'unavailable', {
+      value: { fields, reason: heap.available ? 'The engine does not report external or arrayBuffers memory, nor rss on a page that is not cross-origin isolated.' : heap.reason },
+    });
+    return usage;
+  };
+  const memoryUsage = Object.assign(readMemory, { rss: () => readMemory().rss! });
+  const cpuMicros = () => Math.round(loop.cpu.busyMs * 1000);
 
   Object.assign(proc, {
     title: 'node',
@@ -254,8 +273,20 @@ export function createProcess(options: ProcessOptions): NodeProcess {
     },
     hrtime,
     memoryUsage,
-    cpuUsage: () => ({ user: Math.floor((hostNow() - started) * 1000), system: 0 }),
-    resourceUsage: () => ({ userCPUTime: 0, systemCPUTime: 0, maxRSS: 50000 }),
+    // Measured: the microseconds this process's callbacks held the thread. `system` is not separable in a browser, so it is 0 (`unavailable` says so).
+    cpuUsage: (previous?: { user: number; system: number }) => {
+      const usage = { user: cpuMicros() - (previous?.user ?? 0), system: 0 - (previous?.system ?? 0) };
+      return Object.defineProperty(usage, 'unavailable', { value: { fields: ['system'], reason: 'A browser does not split user and system CPU time.' } });
+    },
+    resourceUsage: () => {
+      const heap = realmUsage.report().memory;
+      const resident = heap.available ? heap.residentBytes : undefined;
+      const usage = { userCPUTime: cpuMicros(), systemCPUTime: 0, maxRSS: resident === undefined ? 0 : Math.round(resident / 1024) };
+      const fields = ['systemCPUTime', ...(resident === undefined ? ['maxRSS'] : [])];
+      return Object.defineProperty(usage, 'unavailable', {
+        value: { fields, reason: 'A browser does not split system CPU time, and reports resident memory only on a cross-origin isolated page.' },
+      });
+    },
     uptime: () => (hostNow() - started) / 1000,
     umask: () => 0o22,
     getuid: () => 1000,

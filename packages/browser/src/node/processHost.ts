@@ -46,6 +46,7 @@ import {
   type ProcessOptions,
   type RuntimeProcess,
   type SecurityContext,
+  type ServiceResources,
   type ShieldDecision,
   type VfsSnapshots,
   type VirtualFileSystem,
@@ -71,6 +72,7 @@ import type { Proc } from './procRecord.js';
 import { DevHandoffs } from './devHandoffs.js';
 import { describeWorkerFailure, type WorkerFailureEvent } from '../workerFailure.js';
 import { PRIVATE_TMP, privateHomeEnv } from './privateHome.js';
+import { parseResourceReport, ProcessUsageLedger } from './processUsage.js';
 
 /** The part of `Worker` the host uses — a real Worker, or an in-thread fake in tests. */
 export interface WorkerLike {
@@ -141,6 +143,8 @@ export class ProcessHost {
   /** New processes' Workers: a primed spare when there is one, else a new Worker and the snapshot. */
   readonly workers: WorkerSupply;
   private readonly kinds: ProcessKindPolicy;
+  /** The CPU of processes that ended, per service. */
+  private readonly usage = new ProcessUsageLedger();
   /** Who each process is, its application's quota and its view of the file system. */
   private readonly identities: ProcessIdentities;
 
@@ -224,7 +228,14 @@ export class ProcessHost {
 
   /** An application was disposed for good: forget its service directories (a stop or restart never does; `killApplication` keeps them). */
   forgetServiceRoots(applicationId: string, owner?: object): void {
+    this.usage.forget(applicationId);
     this.identities.forgetRoots(applicationId, owner);
+  }
+
+  /** A service's measured CPU and memory: its live processes' latest reports plus the CPU of those that ended (`app.diagnostics()`). */
+  resourceUsage(applicationId: string, serviceId: string): ServiceResources {
+    const live = [...this.procs].filter((proc) => this.identities.attributedTo(proc.pid, applicationId, serviceId)).map((proc) => proc.usage);
+    return this.usage.forService(applicationId, serviceId, live);
   }
 
   /** End every process of an application (of one of its services, given `serviceId`) now — `detached` ones included. */
@@ -462,6 +473,7 @@ export class ProcessHost {
   }
 
   private cleanup(proc: Proc): void {
+    this.usage.retire(this.identityOf(proc.pid), proc.usage); // before the identity is released: its CPU stays with its service
     this.handoffs.end(proc.pid);
     this.served.close(proc);
     proc.connections.closeAll();
@@ -498,6 +510,9 @@ export class ProcessHost {
         return this.fsSync.applyFrom(proc, message.ops);
       case 'primed':
         return; // a spare's acknowledgement; WorkerSupply reads it before the spare becomes a process
+      case 'usage':
+        proc.usage = parseResourceReport(message.report) ?? proc.usage; // a malformed report keeps the last good one
+        return;
       case 'ipc':
         return proc.ipc?.receive(message.data);
       case 'ipc-disconnect':

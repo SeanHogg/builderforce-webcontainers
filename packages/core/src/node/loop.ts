@@ -14,6 +14,7 @@
 
 import { hostQueueMicrotask } from '../hostScheduling.js';
 import { settleExit } from './processExit.js';
+import { CpuMeter, trackMeter } from './resourceUsage.js';
 import type { AsyncContext, ContextFrame } from './asyncContext.js';
 
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
@@ -91,6 +92,9 @@ export class EventLoop {
   private refTimers = 0;
   private checkScheduled = false;
   private stopped = false;
+  /** Time this process's callbacks held the thread: what `process.cpuUsage()` / `resourceUsage()` report. */
+  readonly cpu = new CpuMeter();
+  private readonly untrackCpu = trackMeter(this.cpu);
 
   constructor(private readonly options: EventLoopOptions) {}
 
@@ -117,7 +121,7 @@ export class EventLoop {
   _run(fn: () => void): void {
     if (this.stopped) return;
     try {
-      settleExit(fn()); // an async timer callback that ends with process.exit() is not an unhandled rejection
+      settleExit(this.cpu.measure(fn)); // an async timer callback that ends with process.exit() is not an unhandled rejection
     } catch (error) {
       this.options.onError(error);
     }
@@ -171,6 +175,7 @@ export class EventLoop {
   /** Stop everything: the process has exited. */
   stop(): void {
     this.stopped = true;
+    this.untrackCpu();
     for (const t of this.timers.values()) this.disarm(t);
     this.timers.clear();
   }

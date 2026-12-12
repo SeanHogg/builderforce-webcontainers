@@ -25,6 +25,8 @@ export {
   RUNTIME_AGENTS_TOOL_KEYS,
 } from './agents/runtimeAgents.js';
 export type { RuntimeAgentRun, RuntimeAgents, RuntimeAgentsDeps, RuntimeAgentsRefusal, RuntimeAgentsResult, RuntimeAgentSummary, RuntimeAgentsToolKey } from './agents/runtimeAgents.js';
+export { createTranscriptPort, createTranscriptStore, transcriptPortFor, transcriptsDurable, TRANSCRIPT_MAX_TURNS, TRANSCRIPT_STORE_ENTRIES } from './agents/transcripts.js';
+export type { TranscriptPort, TranscriptPortOptions, TranscriptTurn } from './agents/transcripts.js';
 export { createAgentsCapability, createAgentsCapabilityHooks, parseAgentsCheckpoint } from './agents/agentsCapability.js';
 // The manifest's workforce in the runtime: lifecycle, scheduled agent fires and the `runtime.workforce_*` tools, over the host's engine.
 export {

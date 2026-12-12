@@ -202,7 +202,7 @@ export async function startNode(options: NodeOptions): Promise<NodeInstance> {
     if (finished) return;
     try {
       // Its own frame boundary: a store entered with `enterWith` here ends with this call, not in whatever runs next.
-      const result = context.run(undefined, fn);
+      const result = loop.cpu.measure(() => context.run(undefined, fn)); // the entry's own time counts as CPU too
       if (result instanceof Promise) result.catch(uncaught).finally(() => loop.scheduleCheck());
     } catch (error) {
       uncaught(error);

@@ -1,5 +1,5 @@
 /** The page-side record of one running process (processHost.ts): everything the page holds for its Worker. */
-import type { StdioChunk, createIpcEndpoint } from '@seanhogg/builderforce-webcontainers-core';
+import type { ResourceReport, StdioChunk, createIpcEndpoint } from '@seanhogg/builderforce-webcontainers-core';
 import type { ChildRelay } from './childRelay.js';
 import type { ConnectionRelay } from './connectionRelay.js';
 import type { ProcessInfo, WorkerLike } from './processHost.js';
@@ -16,6 +16,8 @@ export interface Proc {
   stdout: Set<(chunk: StdioChunk) => void>;
   stderr: Set<(chunk: StdioChunk) => void>;
   exited: boolean;
+  /** The latest measured usage its Worker reported (absent until the first report, and for runtimes that do not report). */
+  usage?: ResourceReport;
   resolveExit(code: number): void;
   registrations: Map<number, { close(): void }>;
   /** The children its Worker spawned, relayed back to it. */

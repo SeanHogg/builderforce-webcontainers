@@ -21,6 +21,7 @@ import {
   integrityOnlyCache,
   mountSnapshot,
   requestSyncSpawn,
+  realmUsage,
   resolveCommand,
   runProgram,
   type SyncSpawnSupport,
@@ -58,6 +59,8 @@ export interface WorkerProcessDeps {
 }
 
 const EPHEMERAL = 49152;
+/** How often a process Worker reports its measured usage to the page. */
+export const USAGE_REPORT_INTERVAL_MS = 1000;
 
 /** The cache a process's installs use: the whole shared cache, or only its self-verifying tarballs. */
 export function packageCacheFor(mode: StartMessage['packageCache'], shared: (() => PackageCache | undefined) | undefined): PackageCache | undefined {
@@ -244,7 +247,10 @@ export function createWorkerProcess(deps: WorkerProcessDeps): { receive(message:
     });
     process.onStdout((data) => deps.post({ type: 'stdout', data }));
     process.onStderr((data) => deps.post({ type: 'stderr', data }));
+    // A Worker that owns its realm reports its measured CPU and memory (the realm's total is this process's); an in-thread test realm is shared, so it reports none.
+    const usageTimer = deps.ownsRealm ? setInterval(() => deps.post({ type: 'usage', report: realmUsage.report() }), USAGE_REPORT_INTERVAL_MS) : undefined;
     void process.exit.then((code) => {
+      clearInterval(usageTimer);
       flush();
       deps.post({ type: 'exit', code });
     });

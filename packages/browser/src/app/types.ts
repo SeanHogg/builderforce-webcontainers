@@ -13,7 +13,7 @@ import type {
   ServiceType,
   StateChange,
 } from '@seanhogg/builderforce-webcontainers-core/app';
-import type { HttpHandler, SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
+import type { HttpHandler, SecurityContext, ServiceResources } from '@seanhogg/builderforce-webcontainers-core';
 import type { HostRelay } from './hostRelay.js';
 
 /** One line of a service's output, or a line the runtime wrote about it (`source: 'runtime'`). */
@@ -72,6 +72,8 @@ export interface ServiceSnapshot {
  */
 export interface AttributedProcesses {
   killApplication(applicationId: string, serviceId?: string): void;
+  /** A service's measured CPU and memory (a `ProcessHost` does); absent: `app.diagnostics()` carries no `resources`. */
+  resourceUsage?(applicationId: string, serviceId: string): ServiceResources;
 }
 
 /** Where an application's service graph is put in force; returns the unregister. */
@@ -242,6 +244,8 @@ export interface ServiceDiagnostics {
   lastExitCode?: number;
   /** The service's last log lines (its output and the runtime's notes about it), oldest first. */
   lastLines: string[];
+  /** Measured CPU and memory of its processes; each unmeasurable part says why. Absent when the runtime does not measure. */
+  resources?: ServiceResources;
 }
 
 /** `app.diagnostics()`: every service, in start order. */

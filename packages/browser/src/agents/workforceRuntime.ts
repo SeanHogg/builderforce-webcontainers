@@ -15,6 +15,8 @@ import type { ApplicationRuntime } from '../app/types.js';
 import type { ShieldReporter } from '../security/shieldTelemetry.js';
 import type { ScheduledTrigger } from '../app/jobScheduler.js';
 import type { EnvironmentAgent, EnvironmentToolPort } from './environmentToolPort.js';
+import { transcriptPortFor, type TranscriptPort, type TranscriptTurn } from './transcripts.js';
+import type { SnapshotStore } from '../snapshotStore.js';
 
 export const RUNTIME_WORKFORCE_LAUNCH = 'runtime.workforce_launch';
 export const RUNTIME_WORKFORCE_STATUS = 'runtime.workforce_status';
@@ -68,6 +70,10 @@ export interface WorkforceHostServices {
   fetchSource?: unknown;
   /** Nothing runs until a person accepts what the workforce asks for (grant review). */
   awaitGrantAcceptance?: boolean;
+  /** Present when `capabilities.state.transcripts` is `durable`: the engine appends each conversation turn here. Absent: transcripts stay in memory. */
+  transcripts?: TranscriptPort;
+  /** The saved turns per agent, read back at launch from `transcripts`; the engine restores each agent's conversation from them. */
+  restoredTranscripts?: Record<string, TranscriptTurn[]>;
 }
 
 export type WorkforceGrantState = 'pending' | 'accepted' | 'declined' | 'failed';
@@ -180,7 +186,9 @@ export function createWorkforceRuntime<S extends WorkforceSession>(deps: Workfor
 
   async function launchOnce(): Promise<WorkforceLaunch<S>> {
     const at = epoch;
-    const started = await deps.engine(await deps.services());
+    const services = await deps.services();
+    const restoredTranscripts = await services.transcripts?.loadAll(); // saved conversations come back with the launch
+    const started = await deps.engine(restoredTranscripts ? { ...services, restoredTranscripts } : services);
     if (!started.ok) return { ok: false, code: started.code === 'no-model' ? 'no-model' : 'not-declared' };
     if (at !== epoch) {
       await started.session.stop('Stopped while it launched.');
@@ -300,10 +308,21 @@ export interface WorkforceHostParts {
   fetchSource?: unknown;
   /** Default true: nothing runs until a person accepts the grants. */
   awaitGrantAcceptance?: boolean;
+  /** Override the transcript port. Default: built from the manifest's state policy (`transcriptPortFor`), so a host passes nothing. */
+  transcripts?: TranscriptPort | undefined;
+  /** Where durable transcripts are kept. Default: the runtime's own transcript store (`createTranscriptStore`). */
+  transcriptStore?: SnapshotStore | undefined;
 }
 
 /** The ONE services port, from a host's application parts: the same in a tab, the launcher page and a cloud container. */
 export function workforceHostServices(parts: WorkforceHostParts): WorkforceHostServices {
+  const transcripts =
+    parts.transcripts ??
+    transcriptPortFor(parts.manifest, {
+      store: parts.transcriptStore,
+      applicationId: parts.application.applicationId,
+      report: (subject, text) => parts.report('error', subject, text),
+    });
   return {
     manifest: parts.manifest,
     environment: parts.environment,
@@ -317,5 +336,6 @@ export function workforceHostServices(parts: WorkforceHostParts): WorkforceHostS
     // A gate that blocked a call is policy telemetry: the Shield hears it beside the environment's own refusals.
     blocked: (detail) => parts.shield.report('agent.tool_not_allowed', undefined, { applicationId: parts.application.applicationId, ...detail }),
     ...(parts.fetchSource ? { fetchSource: parts.fetchSource } : {}),
+    ...(transcripts ? { transcripts } : {}),
   };
 }

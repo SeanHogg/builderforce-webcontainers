@@ -305,7 +305,8 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     },
     getService: (serviceId) => services.get(serviceId)?.snapshot(),
     listServices: () => graph.startOrder.map((id) => service(id).snapshot()),
-    diagnostics: () => applicationDiagnostics(graph.startOrder.map((id) => service(id).snapshot()), logs),
+    diagnostics: () =>
+      applicationDiagnostics(graph.startOrder.map((id) => service(id).snapshot()), logs, undefined, processes.resourceUsage && ((id) => processes.resourceUsage!(applicationId, id))),
     getUrl: (serviceId) => services.get(serviceId)?.url(),
     logs: (serviceId) => logs.stream(serviceId),
     onStateChange: (listener) => stateChanges.on(listener),

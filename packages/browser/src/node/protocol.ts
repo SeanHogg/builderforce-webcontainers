@@ -22,7 +22,7 @@
  * process and the page (its parent's side), and `child-ipc` /
  * `child-ipc-disconnect` between a parent process and the page (its child's side).
  */
-import type { CodeScanOrigin, CodeScanSubject, CodeScanVerdict, HttpRequestData, HttpResponseHead, ScanIncompletePolicy, StdioChunk, SyncSpawnRequest, ThreadInfo, VfsDelta, VfsOp, VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
+import type { CodeScanOrigin, CodeScanSubject, CodeScanVerdict, HttpRequestData, HttpResponseHead, ResourceReport, ScanIncompletePolicy, StdioChunk, SyncSpawnRequest, ThreadInfo, VfsDelta, VfsOp, VfsSnapshot } from '@seanhogg/builderforce-webcontainers-core';
 import type { TrainingPageMessage, TrainingStartOptions, TrainingWorkerMessage } from '../runtimes/python/trainingProtocol.js';
 
 /** One file-system change, either way (the core journal's op). */
@@ -210,6 +210,8 @@ export type HostToWorker =
 export type WorkerToHost =
   | { type: 'stdout' | 'stderr'; data: StdioChunk }
   | { type: 'exit'; code: number }
+  /** Measured CPU and memory of the process (sent about once a second while it runs; `app.diagnostics()` reads the latest). */
+  | { type: 'usage'; report: ResourceReport }
   /** A spare acknowledging its `prime`: the file system is mounted, it may be started. */
   | { type: 'primed' }
   | { type: 'fs'; ops: FsOp[] }

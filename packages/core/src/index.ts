@@ -58,6 +58,8 @@ export type { SvelteCompilerLike } from './svelteCompiler.js';
 export { contentHash } from './hash.js';
 /** Synchronous digests (md5, sha1, sha2): the browser runtime derives per-application preview origins with sha256. */
 export { hashAlgorithm } from './node/hashes.js';
+export { aggregateResources, CpuMeter, createUsageSampler, probeAgentMemory, probeHeap, realmCpuMs, realmUsage } from './node/resourceUsage.js';
+export type { Measured, MemorySample, PerformanceMemoryLike, ResourceReport, ServiceResources } from './node/resourceUsage.js';
 export { resolveNodeModule, IMPORT_CONDITIONS } from './node/resolve.js';
 export type { Resolution } from './node/resolve.js';
 export { rewriteImports } from './rewriteImports.js';
