@@ -195,7 +195,7 @@ describe('planned items and cards read the projection', () => {
     const panel = mount();
     panel.render([snap('web')]);
     expect(Array.from(panel.root.querySelectorAll('.bf-actions button')).map((button) => button.textContent)).toEqual([labels.restart, labels.showLogs]);
-    const card = createServiceCard(snap('web', { state: 'stopping' }), { labels, previewing: false, restart: vi.fn(), showLogs: vi.fn(), stop: vi.fn(), start: vi.fn() });
+    const card = createServiceCard(projectLauncherEnvironment({ services: [snap('web', { state: 'stopping' })] }).services[0]!, { labels, previewing: false, restart: vi.fn(), showLogs: vi.fn(), stop: vi.fn(), start: vi.fn() });
     expect(byFocus(card, 'web:stop')).toBeNull();
     expect(byFocus(card, 'web:start')).toBeNull();
   });

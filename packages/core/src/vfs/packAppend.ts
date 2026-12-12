@@ -14,6 +14,7 @@
  */
 import type { FileContent, VirtualFileSystem } from '../vfs.js';
 import { heldContentsLength, type HeldPack } from './packContents.js';
+import { checkContentsSize } from './packFormat.js';
 import { PackReader } from './packReader.js';
 import { Writer, encodeContent, layoutIndex, writeIndex } from './packWriter.js';
 
@@ -100,6 +101,7 @@ export function buildAppend(fs: VirtualFileSystem, seq: number, plan: AppendPlan
     table.set([entry.kind, entry.offset, entry.length], i * 3);
   });
 
+  checkContentsSize(priorLength + writer.end - layout.contentsOffset);
   const buffer = writer.bytes.buffer as ArrayBuffer;
   writeIndex(buffer, layout, seq, table);
   return {

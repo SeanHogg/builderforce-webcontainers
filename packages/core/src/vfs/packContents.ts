@@ -47,6 +47,30 @@ export type PackContentsOpener = (handle: unknown) => PackContents;
  */
 export type PackAppender = (previous: HeldPack, index: ArrayBuffer, appended: Uint8Array) => HeldPack;
 
+/** One file of a pack, encoded only when asked, so building a pack allocates nothing project-sized. */
+export interface FilePart {
+  kind: number;
+  /** Byte length of what {@link FilePart.bytes} returns. */
+  length: number;
+  bytes(): Uint8Array;
+}
+
+/**
+ * A pack as its index plus one part per file in table order, never one buffer (packParts.ts). `undefined` is a file
+ * an appended pack keeps from the previous contents. Offsets include UTF-16 alignment padding in the new payload
+ * and are relative to the start of the combined contents.
+ */
+export interface PackParts {
+  index: ArrayBuffer;
+  files: (FilePart | undefined)[];
+}
+
+/** Like {@link PackHolder}, for a pack given as parts: the holder copies each file where it keeps the contents. */
+export type PackPartsHolder = (parts: PackParts) => HeldPack;
+
+/** Like {@link PackAppender}, for appended files given as parts. `previous` stays valid for whoever still holds it. */
+export type PackPartsAppender = (previous: HeldPack, parts: PackParts) => HeldPack;
+
 /** The bytes of a held pack's contents (what an appended pack's offsets continue from). */
 export function heldContentsLength(held: HeldPack): number {
   return held.byteLength - (held.contents === undefined ? packContentsOffset(held.index) : held.index.byteLength);

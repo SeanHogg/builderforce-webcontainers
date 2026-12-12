@@ -5,17 +5,15 @@
  */
 import type { FileContent } from '../vfs.js';
 import { BYTES, FORMAT, HEADER_WORDS, MAGIC, TEXT, UTF16 } from './packFormat.js';
+import { wellFormed, writeCodeUnits } from './textBytes.js';
 
 const encoder = new TextEncoder();
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
-function isWellFormed(text: string): boolean {
-  const native = (text as { isWellFormed?: () => boolean }).isWellFormed;
-  return native ? native.call(text) : !LONE_SURROGATE.test(text);
-}
 
 const align = (n: number, to: number) => Math.ceil(n / to) * to;
+
+/** UTF-16 code units start on an even byte within the writer (also for an append's separate payload). */
+export const contentOffset = (start: number, kind: number) => kind === UTF16 ? align(start, 2) : start;
 
 /** A byte buffer that grows by doubling. */
 export class Writer {
@@ -45,14 +43,14 @@ export interface Placed {
 
 /** Append one file's contents to `writer` (text as UTF-8, a string that is not well-formed as code units, bytes as they are). */
 export function encodeContent(writer: Writer, content: FileContent): Placed {
-  const start = writer.end;
+  let offset = writer.end;
   let kind: number;
   if (typeof content !== 'string') {
     kind = BYTES;
     writer.ensure(content.byteLength);
     writer.bytes.set(content, writer.end);
     writer.end += content.byteLength;
-  } else if (isWellFormed(content)) {
+  } else if (wellFormed(content)) {
     kind = TEXT;
     // Sized for ASCII; grow only when a string's UTF-8 turns out longer than the room left.
     for (let rest = content; ; ) {
@@ -65,12 +63,10 @@ export function encodeContent(writer: Writer, content: FileContent): Placed {
   } else {
     kind = UTF16;
     writer.ensure(content.length * 2 + 1);
-    if (writer.end % 2) writer.end++;
-    const units = new Uint16Array(writer.bytes.buffer, writer.end, content.length);
-    for (let c = 0; c < content.length; c++) units[c] = content.charCodeAt(c);
-    writer.end += content.length * 2;
+    offset = contentOffset(offset, kind);
+    writeCodeUnits(content, new Uint16Array(writer.bytes.buffer, offset, content.length));
+    writer.end = offset + content.length * 2;
   }
-  const offset = kind === UTF16 ? align(start, 2) : start;
   return { kind, offset, length: writer.end - offset };
 }
 

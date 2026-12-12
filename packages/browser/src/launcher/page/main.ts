@@ -30,6 +30,7 @@ import { messageOf } from '../../app/asyncHelpers.js';
 import { createEnvironmentToolPort } from '../../agents/environmentToolPort.js';
 import { resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import { openEnvironmentChannel } from './environmentChannel.js';
+import { launchSchedule } from './launchSchedule.js';
 import type { LogPanel } from './view/logPanel.js';
 
 /** Await `step`; if it fails, stop following the change stream (nothing will attach to it) and rethrow. */
@@ -131,7 +132,17 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   }
 
   view.header.setStatus(labels.bootingRuntime);
-  const { runtime, application } = await releasingOnFailure(sync, bootApplication(plan, info, snapshot,{ ...runtimeDeps, hostRelay: client.hostRelay(info) }));
+  // The manifest's jobs and agent cron triggers, fired in this page while it holds the application's schedule lock (launchSchedule.ts).
+  const scheduleProblem = (text: string) => view.problems.add({ severity: 'warning', kind: 'issue', subject: 'schedule', text });
+  const schedule = launchSchedule(plan.manifest, runningEnvironment, info.projectId, { problem: scheduleProblem });
+  const { runtime, application } = await releasingOnFailure(
+    sync,
+    bootApplication(plan, info, snapshot, {
+      ...runtimeDeps,
+      ...(schedule ? { providers: (booted) => schedule.providers(booted, runtimeDeps.providers(booted)) } : {}),
+      hostRelay: client.hostRelay(info),
+    }),
+  );
   sync.attach(runtime.fs);
   hold.application = application;
   view.setRuntimeDiagnostics(() => launcherRuntimeDiagnostics(runtime, application.applicationId));
@@ -153,7 +164,11 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
     channel.notify();
   }).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
-  disposal.current = () => void application.dispose().finally(() => runtime.dispose());
+  disposal.current = () => {
+    schedule?.dispose();
+    void application.dispose().finally(() => runtime.dispose());
+  };
+  await schedule?.open(plan.spec).catch((error: unknown) => scheduleProblem(messageOf(error)));
 
   // The host's page plugins (../plugin.ts), once the application exists: they add panels beside the preview and run beside it.
   if (info.plugins && info.plugins.length > 0) {
@@ -173,6 +188,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
         hostRelay: client.hostRelay(info),
         shield: runtime.security(),
         report,
+        schedule: { bind: (targets) => schedule?.bind(targets) ?? (() => undefined) },
         signal: pagehide.signal,
       },
       view.panels,
@@ -195,6 +211,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   view.header.setStatus(labels.startingServices);
   try {
     await application.start();
+    schedule?.start();
     loading.stop('no-page');
     view.header.setStatus(labels.running, 'ok');
   } catch (error) {

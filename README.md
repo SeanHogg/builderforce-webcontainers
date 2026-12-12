@@ -887,6 +887,10 @@ on the command.
 
 ## Upgrade notes
 
+### Upgrading to 2026.11.65 (launcher plugin schedule)
+
+- `LauncherPluginContext` gains a required `schedule: { bind(targets) }`. Code that builds a `LauncherPluginContext` itself (a test double, a custom host) must add it, for example `schedule: { bind: () => () => undefined }`. A plugin that runs agents binds what an agent fire does: `context.schedule.bind({ agent: runtime.fireAgentTrigger })`.
+
 ### Upgrading to 2026.11.61 (launcher plugin manifest changes)
 
 - `LauncherPluginContext` gains a required `onManifestChange(listener)`, and `manifest` is now a read-only getter for the latest valid manifest. Code that builds a `LauncherPluginContext` itself (a test double, a custom host) must add `onManifestChange`, for example `onManifestChange: () => () => undefined`. A plugin that only reads `context.manifest` needs no change. `LaunchInfo` gains `manifestRel` (the manifest's project-relative path); a hand-built `LaunchInfo` must set it.
