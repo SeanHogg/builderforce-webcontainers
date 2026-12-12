@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { CHROMIUM_ARGS } from './lib/browserArgs';
 
 // Requests a service worker makes itself become visible to (and routable by) Playwright; the offline-cache case needs that.
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
@@ -19,7 +20,7 @@ export default defineConfig({
   use: {
     ignoreHTTPSErrors: true,
     trace: 'off',
-    launchOptions: { args: ['--ignore-certificate-errors', '--allow-insecure-localhost'] },
+    launchOptions: { args: CHROMIUM_ARGS },
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
 });

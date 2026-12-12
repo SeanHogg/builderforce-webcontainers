@@ -4,7 +4,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DIST, startHarnessServer } from '../server/harnessServer.mjs';
+import { DIST } from './paths.mjs';
+import { startHarnessServer } from '../server/harnessServer.mjs';
 
 async function startPackageProxy(): Promise<{ child: ChildProcess; port: number }> {
   const cacheDir = await mkdtemp(join(tmpdir(), 'bfwc-validate-pkgcache-'));

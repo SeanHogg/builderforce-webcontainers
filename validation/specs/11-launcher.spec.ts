@@ -1,43 +1,24 @@
 // The local launcher (`bfwc-launch` / createLocalLauncher), run from the BUILT package in Node and driven by a real browser.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { expect, test, type Page } from '../lib/harness';
-import { DIST } from '../server/harnessServer.mjs';
+import { startLocalLauncher } from '../lib/localLauncher';
+import { BROWSER_PKG } from '../lib/paths.mjs';
 
 test.describe.configure({ mode: 'parallel', timeout: 300_000 });
 
-type Launcher = { url: string; port: number; close(): Promise<void> };
 const cleanups: Array<() => Promise<void> | void> = [];
 test.afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
 async function launch(files: Record<string, string>, options: Record<string, unknown> = {}) {
-  const { createLocalLauncher } = (await import(pathToFileURL(join(DIST, 'launcher/server/index.js')).href)) as { createLocalLauncher(o: Record<string, unknown>): Promise<Launcher> };
-  const dir = mkdtempSync(join(tmpdir(), 'bfwc-validate-proj-'));
-  for (const [path, contents] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), contents);
-  }
-  const reports: any[] = [];
-  const logs: string[] = [];
-  const errors: unknown[] = [];
-  const launcher = await createLocalLauncher({
-    projectDir: dir,
-    tls: { storeDir: mkdtempSync(join(tmpdir(), 'bfwc-validate-lca-')) },
-    onReport: (r: unknown) => reports.push(r),
-    onLog: (l: string) => logs.push(l),
-    onError: (e: unknown) => errors.push(e),
-    ...options,
-  });
-  cleanups.push(() => launcher.close(), () => rmSync(dir, { recursive: true, force: true }));
-  const token = new URLSearchParams(new URL(launcher.url).hash.slice(1)).get('token')!;
-  return { launcher, dir, token, reports, logs, errors, origin: new URL(launcher.url).origin };
+  const started = await startLocalLauncher({ files, ...options });
+  cleanups.push(() => started.close());
+  return started;
 }
 
 /** `/__bf/launch.json`, read with the launch token (what the launcher page itself reads). */
@@ -67,7 +48,7 @@ test.describe('11 Launcher', () => {
       page.on('console', message => console.log('[launcher]', message.text().slice(0, 240)));
       page.on('pageerror', error => console.log('[launcher]', error.message));
     }
-    const browserPackage = join(DIST, '..');
+    const browserPackage = BROWSER_PKG;
     const require = createRequire(join(browserPackage, 'package.json'));
     // Pin the same native Valkey and SQL.js bytes used by the production loader.
     await context.route('**/packages/wasm/valkey/valkey.wasm', route => route.fulfill({

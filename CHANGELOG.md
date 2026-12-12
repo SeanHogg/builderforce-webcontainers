@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## Unreleased
+
+- **Scenario dev loop (tooling only, no runtime change).** `pnpm dev` is a console on the local build that launches real projects (the Builderforce starter kits, or any folder) and judges them from the launcher's environment channel; `pnpm dev check all --scenarios <dir>` exits 0/1, and `pnpm validate` gains `13-scenarios` (`BFWC_SCENARIOS`). The console now launches with the user's persistent local CA (`--throwaway-ca` for the old temp one), so its URLs open in a normal browser or VS Code's integrated browser after `/trust`; new `/trust` and `/open` commands, a `/trust` hint after `/launch`, and "did you mean" suggestions for an unknown scenario name. See `docs/validation-harness.md` › Scenarios and the dev console.
+
 ## What's new in 2026.11.66
 
 - **A scoped process with a large `node_modules` starts in a webview.** A view's files (a service with `root`) were packed into ONE buffer the size of everything it sees before the content store split them up again; for a front end with ~1,300 installed packages the VS Code webview refused that allocation and the service failed at start with "Array buffer allocation failed" on every restart. Packs are now handed to the browser's content store file by file (core `packParts`/`appendParts`, `SnapshotOptions.partsHolder`/`partsAppender`, browser `storePartsHolder`/`storePartsAppender`, used by `hostPacks`), so nothing project-sized is allocated. The pack format and the process side are unchanged; Node and test hosts keep the ArrayBuffer holder.

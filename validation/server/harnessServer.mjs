@@ -15,14 +15,9 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const here = dirname(fileURLToPath(import.meta.url));
-export const VALIDATION_DIR = resolve(here, '..');
-export const REPO_ROOT = resolve(VALIDATION_DIR, '..');
-export const DIST = join(REPO_ROOT, 'packages', 'browser', 'dist');
-export const BUILD_DIR = join(VALIDATION_DIR, '.build');
+import { extname, join, normalize, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { BUILD_DIR, DIST } from '../lib/paths.mjs';
 
 const fromDist = (path) => import(pathToFileURL(join(DIST, path)).href);
 

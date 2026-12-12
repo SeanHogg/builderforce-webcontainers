@@ -25,13 +25,16 @@
     "typecheck": "pnpm -r typecheck",
     "clean": "pnpm -r exec rimraf dist",
     "release:check": "pnpm build && pnpm typecheck && pnpm test",
-    "validate": "node validation/run.mjs"
+    "validate": "node validation/run.mjs",
+    "dev": "node validation/dev.mjs",
+    "test:validation": "vitest run --config validation/vitest.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "rimraf": "^5.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-7": "npm:typescript@^7.0.2"
+    "typescript-7": "npm:typescript@^7.0.2",
+    "vitest": "^5.1.2"
   },
   "pnpm": {
     "overrides": {

@@ -2,11 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '../lib/harness';
 import { API, fullStackSpec, LARAVEL, PYTHON, WEB } from '../fixtures/fullstack';
-import { REPO_ROOT } from '../server/harnessServer.mjs';
+import { BROWSER_PKG } from '../lib/paths.mjs';
 
 test.describe.configure({ mode: 'parallel', timeout: 600_000 });
 
-const browserPkg = join(REPO_ROOT, 'packages', 'browser');
+const browserPkg = BROWSER_PKG;
 const hello = join(browserPkg, 'rust-fixtures', 'out', 'hello.wasm');
 
 test.describe('8 Full stack', () => {

@@ -37,6 +37,11 @@ jobs:
       - name: ${{ matrix.script }}
         run: pnpm ${{ matrix.script }}
 
+      # The validation harness's own unit tests (scenario discovery, verdicts, console dispatch): no browser needed.
+      - name: Validation harness unit tests
+        if: matrix.script == 'test'
+        run: pnpm test:validation
+
   # The .NET runtime bundle (PRD 31 §W9 phase 6c) is a host-served artifact, not part of the npm package:
   # build it with the .NET 10 SDK, prove it against its real-runtime tests, and keep it as an artifact.
   # A separate job, so the SDK install and the bundle build never slow the main legs.

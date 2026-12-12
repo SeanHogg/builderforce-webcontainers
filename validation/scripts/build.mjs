@@ -8,15 +8,14 @@ import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { BROWSER_PKG, BUILD_DIR, CORE_PKG, REPO_ROOT, VALIDATION_DIR } from '../lib/paths.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const validation = resolve(here, '..');
-const repo = resolve(validation, '..');
-const core = join(repo, 'packages', 'core');
-const browser = join(repo, 'packages', 'browser');
-const buildDir = join(validation, '.build');
+const validation = VALIDATION_DIR;
+const repo = REPO_ROOT;
+const core = CORE_PKG;
+const browser = BROWSER_PKG;
+const buildDir = BUILD_DIR;
 const { build } = createRequire(join(browser, 'package.json'))('esbuild');
 const notes = [];
 

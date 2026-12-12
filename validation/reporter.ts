@@ -3,10 +3,8 @@
 // reason is reported as a FAIL, so the matrix cannot hide an unexplained gap.
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const here = dirname(fileURLToPath(import.meta.url));
+import { join } from 'node:path';
+import { BUILD_DIR, VALIDATION_DIR } from './lib/paths.mjs';
 const stripAnsi = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, '');
 
 interface Row {
@@ -51,11 +49,11 @@ export default class ValidationReporter implements Reporter {
       const rows = this.rows.filter((r) => r.capability === area);
       return { capability: area, pass: rows.filter((r) => r.status === 'pass').length, fail: rows.filter((r) => r.status === 'fail').length, skip: rows.filter((r) => r.status === 'skip').length };
     });
-    const notesFile = join(here, '.build', 'build-notes.json');
+    const notesFile = join(BUILD_DIR, 'build-notes.json');
     const buildNotes = existsSync(notesFile) ? JSON.parse(readFileSync(notesFile, 'utf8')) : [];
     const report = { generatedAt: new Date().toISOString(), runStatus: result.status, durationMs: Date.now() - this.started, summary, buildNotes, cases: this.rows };
-    writeFileSync(join(here, 'validation-report.json'), JSON.stringify(report, null, 2));
-    writeFileSync(join(here, 'validation-report.md'), this.markdown(report));
+    writeFileSync(join(VALIDATION_DIR, 'validation-report.json'), JSON.stringify(report, null, 2));
+    writeFileSync(join(VALIDATION_DIR, 'validation-report.md'), this.markdown(report));
     const totals = summary.reduce((t, s) => ({ pass: t.pass + s.pass, fail: t.fail + s.fail, skip: t.skip + s.skip }), { pass: 0, fail: 0, skip: 0 });
     console.log(`\n[validate] ${totals.pass} pass, ${totals.fail} fail, ${totals.skip} skip -> validation/validation-report.md`);
   }
