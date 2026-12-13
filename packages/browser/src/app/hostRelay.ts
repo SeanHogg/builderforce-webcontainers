@@ -42,6 +42,21 @@ export interface SourceFetchResponse {
   contentType?: string;
 }
 
+/** One call to the platform API, made by the host with the signed-in session on the page's behalf (`HostRelay.platformFetch`). */
+export interface PlatformFetchRequest {
+  /** An API path (`/api/workforce/memory?...`); the host's allowlist decides which are served. */
+  path: string;
+  method?: string;
+  /** A JSON text body. */
+  body?: string;
+}
+
+export interface PlatformFetchResponse {
+  status: number;
+  /** The parsed JSON answer; `null` when it had no body. */
+  body: unknown;
+}
+
 export interface HostRelay {
   /**
    * OpenAI-compatible forward to `POST /v1/chat/completions` on the API host.
@@ -63,6 +78,12 @@ export interface HostRelay {
    * cookies or credentials. Absent when the host supplied no source handler: callers treat the source as unavailable.
    */
   fetchSource?(request: SourceFetchRequest): Promise<SourceFetchResponse>;
+  /**
+   * A call to the platform API through the host (the signed-in session stays host-side, like `forwardAi`): how a page
+   * plugin reaches the platform's own services (an agent's memory). The host serves only the paths it allowlists.
+   * Absent when the host supplied no handler (signed out, or none): callers work without the platform.
+   */
+  platformFetch?(request: PlatformFetchRequest): Promise<PlatformFetchResponse>;
 }
 
 /** #6999 owns the vault fill. Adapters use this so a call fails closed. */

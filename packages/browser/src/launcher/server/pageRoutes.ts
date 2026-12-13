@@ -12,6 +12,7 @@ import { serveFilesStream } from './filesRoute.js';
 import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
 import { serveSourceRelay, type LauncherFetchSource } from './sourceRelay.js';
+import { servePlatformRelay, type LauncherPlatformFetch } from './platformRelay.js';
 import { send, sendText, tokenMatches } from './httpResponses.js';
 import { PAGE_FILES, type LauncherAssets } from './launcherAssets.js';
 import { LAUNCHER_PLUGIN_FILE_TYPES, LAUNCHER_PLUGIN_PREFIX } from '../plugin.js';
@@ -44,6 +45,8 @@ export interface PageRouteContext {
   forwardAi?: LauncherForwardAi;
   /** The host's live-source read; absent, `/__bf/source` is a 404. */
   fetchSource?: LauncherFetchSource;
+  /** The host's platform API call; absent, `/__bf/platform` is a 404. */
+  platformFetch?: LauncherPlatformFetch;
   /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
   report?: ReportSink;
   /** The environment channel (`GET /__bf/commands`, `POST /__bf/environment`); absent, both are 404s. */
@@ -73,6 +76,9 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
   }
   if (url.pathname === LAUNCH_PATHS.source) {
     return context.fetchSource ? serveSourceRelay(req, res, context.fetchSource) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
+  }
+  if (url.pathname === LAUNCH_PATHS.platform) {
+    return context.platformFetch ? servePlatformRelay(req, res, context.platformFetch) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
   if (url.pathname === LAUNCH_PATHS.report) {
     return context.report ? serveReport(req, res, context.report) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');

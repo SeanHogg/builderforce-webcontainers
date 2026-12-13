@@ -28,6 +28,8 @@ export const LAUNCH_PATHS = {
   changes: '/__bf/changes',
   ai: '/__bf/ai',
   source: '/__bf/source',
+  /** `POST`: one call to the platform API, made by the host with the signed-in session (`platformRelay.ts`). */
+  platform: '/__bf/platform',
   report: '/__bf/report',
   /** `POST`: the page's environment frames and its command acks (environmentProtocol.ts). */
   environment: '/__bf/environment',
@@ -56,6 +58,9 @@ export interface LauncherReport {
 
 /** The largest `/__bf/ai` request body the launcher reads (matches the file API's total cap's order, never more). */
 export const MAX_AI_REQUEST_BYTES = 32 * 1024 * 1024;
+
+/** The largest `/__bf/platform` request body the launcher reads (one fact of an agent's memory). */
+export const MAX_PLATFORM_REQUEST_BYTES = 64 * 1024;
 
 /** The largest `/__bf/source` request body the launcher reads (a URL and a few headers). */
 export const MAX_SOURCE_REQUEST_BYTES = 64 * 1024;
@@ -174,6 +179,8 @@ export interface LaunchInfo {
   aiRelay: boolean;
   /** The host supplies a live-source read at {@link LAUNCH_PATHS.source}; absent or false: the page's relay has no `fetchSource`, so a live source is unavailable (not failed). */
   sourceRelay?: boolean;
+  /** The host supplies a platform API call at {@link LAUNCH_PATHS.platform}; absent or false: the page's relay has no `platformFetch`. */
+  platformRelay?: boolean;
   /** Label overrides (English by default). */
   labels?: Partial<LauncherLabels>;
   /** The host's page plugins (`plugin.ts`), in the order the host gave them: the page activates each once the application is booted. */

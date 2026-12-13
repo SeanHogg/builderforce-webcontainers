@@ -1,7 +1,11 @@
 /**
  * Workforce transcripts (`capabilities.state.transcripts: durable`): each agent's conversation turns, written to the runtime's
- * durable recovery store (the same `SnapshotStore` + `saveRecord`/`loadRecord` the checkpoints use, never a second store) and read
- * back when the workforce launches again, so a saved agent conversation survives a reload.
+ * durable storage and read back when the workforce launches again, so a saved agent conversation survives a reload.
+ *
+ * Same MECHANISM as the checkpoints (the `SnapshotStore` + `saveRecord`/`loadRecord` records), but its own STORE instance
+ * (`createTranscriptStore`, database `bfwc-transcripts`, {@link TRANSCRIPT_STORE_ENTRIES} records), by decision: the recovery
+ * store is an LRU capped at 64 entries shared with every checkpoint, so checkpoint churn would evict saved conversations.
+ * A separate database keeps them out of that eviction; the per-agent {@link TRANSCRIPT_MAX_TURNS} bound still limits growth.
  *
  * One record per agent under `transcript:<applicationId>:<agentId>`, bounded to {@link TRANSCRIPT_MAX_TURNS} turns (the oldest go).
  * Writes of one agent are serialised, and a store that refuses one is reported (never thrown into the agent's loop).

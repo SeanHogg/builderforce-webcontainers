@@ -4,7 +4,7 @@
  * answer as it arrives. The host callback behind that route attaches the
  * signed-in session; nothing here ever holds or returns a model credential.
  */
-import { bodyChunks, connectionSecretsUnfilled, type AiForwardRequest, type HostRelay, type SourceFetchRequest, type SourceFetchResponse } from '../../app/hostRelay.js';
+import { bodyChunks, connectionSecretsUnfilled, type AiForwardRequest, type HostRelay, type PlatformFetchRequest, type PlatformFetchResponse, type SourceFetchRequest, type SourceFetchResponse } from '../../app/hostRelay.js';
 import { LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, type AiRelayEnvelope } from '../protocol.js';
 import { encodeBase64 } from './bootApplication.js';
 
@@ -12,7 +12,7 @@ import { encodeBase64 } from './bootApplication.js';
  * `sourceRelay: false` (the launch says the host has no live-source handler) leaves `fetchSource` off the relay, so a live
  * source reads as unavailable instead of failing on a 404. Default: present.
  */
-export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init), options: { sourceRelay?: boolean } = {}): HostRelay {
+export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init), options: { sourceRelay?: boolean; platformRelay?: boolean } = {}): HostRelay {
   async function* forwardAi(request: AiForwardRequest): AsyncGenerator<Uint8Array> {
     const envelope: AiRelayEnvelope = {
       resourceId: request.resourceId,
@@ -39,5 +39,21 @@ export function launcherHostRelay(token: string, fetchImpl: typeof fetch = (inpu
     if (!response.ok) throw new Error(`Source relay answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
     return (await response.json()) as SourceFetchResponse;
   }
-  return { forwardAi, connectionSecrets: connectionSecretsUnfilled, ...(options.sourceRelay === false ? {} : { fetchSource }) };
+  /** Same channel: the host's handler (404 when it has none) calls the platform API with the signed-in session. */
+  async function platformFetch(request: PlatformFetchRequest): Promise<PlatformFetchResponse> {
+    const response = await fetchImpl(LAUNCH_PATHS.platform, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: token, 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+    });
+    if (!response.ok) throw new Error(`Platform relay answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    return (await response.json()) as PlatformFetchResponse;
+  }
+  return {
+    forwardAi,
+    connectionSecrets: connectionSecretsUnfilled,
+    ...(options.sourceRelay === false ? {} : { fetchSource }),
+    // Unlike the source read, a host with no platform handler is the default: the relay has none unless the launch says so.
+    ...(options.platformRelay === true ? { platformFetch } : {}),
+  };
 }

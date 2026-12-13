@@ -57,6 +57,7 @@ import { changeInScope } from './changeScope.js';
 import { resolveFrameAncestors, validateFrameAncestors } from './frameAncestors.js';
 import type { LauncherForwardAi } from './aiRelay.js';
 import type { LauncherFetchSource } from './sourceRelay.js';
+import type { LauncherPlatformFetch } from './platformRelay.js';
 import { createLeafCache } from './tls/issueCert.js';
 import { loadOrCreateLocalCa, type LocalCa } from './tls/localCa.js';
 import { createSniCallback } from './tls/sni.js';
@@ -102,6 +103,11 @@ export interface LocalLauncherOptions {
    * allowlist, a size cap, a timeout, no credentials). Absent, the route is a 404.
    */
   fetchSource?: LauncherFetchSource;
+  /**
+   * The host's platform API call (`POST /__bf/platform`, `HostRelay.platformFetch` on the page): attaches the signed-in
+   * session host-side, for the allowlisted workforce paths only (`PLATFORM_RELAY_PREFIXES`). Absent, the route is a 404.
+   */
+  platformFetch?: LauncherPlatformFetch;
   /**
    * The host's page plugins (`../plugin.ts`): each module is served from the page's origin and activated by the
    * page once the application is booted. A bad or duplicate id throws.
@@ -237,7 +243,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   };
   const buildLaunchInfoFor = () =>
     buildLaunchInfo({
-      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, labels: options.labels, plugins: pluginInfo,
+      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, platformRelay: options.platformFetch !== undefined, labels: options.labels, plugins: pluginInfo,
       host: {
         overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
         onSettings: (read) => void (settings = read),
@@ -263,6 +269,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         previewSecret,
         forwardAi: options.forwardAi,
         fetchSource: options.fetchSource,
+        platformFetch: options.platformFetch,
         report: sink,
         environment,
         plugins: pluginFiles,

@@ -103,7 +103,7 @@ export interface LaunchClient {
    * The model relay through this launch's `/__bf/ai` (the token stays inside the client). Given the launch info, `fetchSource`
    * exists only when the host supplied a live-source handler (`info.sourceRelay`).
    */
-  hostRelay(info?: { sourceRelay?: boolean }): HostRelay;
+  hostRelay(info?: { sourceRelay?: boolean; platformRelay?: boolean }): HostRelay;
   /** Tell the launcher (`POST /__bf/report`): it writes the diagnostics folder and calls the host's callbacks. */
   report(report: LauncherReport): Promise<void>;
   /** Tell the host the environment (`POST /__bf/environment`): a frame, or the ack of a command. */
@@ -136,7 +136,7 @@ export function createLaunchClient(token: string, fetchImpl: FetchLike = (input,
       if (!response.ok) throw new Error(`${path} answered ${response.status}: ${await response.text()}`);
       return readFilesStream(response, { onProgress, onPlan, onScan });
     },
-    hostRelay: (info) => launcherHostRelay(token, undefined, { sourceRelay: info === undefined || info.sourceRelay === true }),
+    hostRelay: (info) => launcherHostRelay(token, undefined, { sourceRelay: info === undefined || info.sourceRelay === true, platformRelay: info?.platformRelay === true }),
     async report(report) {
       const response = await fetchImpl(LAUNCH_PATHS.report, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
       if (!response.ok) throw new Error(`${LAUNCH_PATHS.report} answered ${response.status}`);

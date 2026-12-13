@@ -13,6 +13,7 @@ export { createLocalLauncher, defaultCaStoreDir } from './launcher.js';
 export type { LocalLauncher, LocalLauncherOptions } from './launcher.js';
 export type { LauncherForwardAi } from './aiRelay.js';
 export { createGuardedSourceFetch, type GuardedSourceFetchOptions, type LauncherFetchSource } from './sourceRelay.js';
+export { PLATFORM_RELAY_ROUTES, type LauncherPlatformFetch, type PlatformRelayRoute } from './platformRelay.js';
 export type { SourceFetchRequest, SourceFetchResponse } from '../../app/hostRelay.js';
 export { isLaunchPageError, LaunchPageError } from './launchPage.js';
 export type { LaunchPageErrorCode } from './launchPage.js';

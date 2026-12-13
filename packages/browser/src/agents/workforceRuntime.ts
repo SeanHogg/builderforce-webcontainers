@@ -68,6 +68,16 @@ export interface WorkforceHostServices {
   blocked?(detail: { agentId: string; tool?: string; gateId?: string }): void;
   /** How a live source is fetched through the host (the page's CSP blocks third parties); absent: unavailable. */
   fetchSource?: unknown;
+  /**
+   * The signed-in host's client to the platform's agent-scoped memory (recall/remember/forget by agent); the engine passes it
+   * to the workforce as its `memory`. Untyped here (the engine owns the shape); absent: each agent's memory is the host store's.
+   */
+  memory?: unknown;
+  /**
+   * The PLATFORM project/session id the agents' platform memory is qualified by (never the application id: that changes per
+   * host and per cloud run). Absent with `memory` present means no platform memory (the engine reports it, the host store serves).
+   */
+  memoryScope?: string;
   /** Nothing runs until a person accepts what the workforce asks for (grant review). */
   awaitGrantAcceptance?: boolean;
   /** Present when `capabilities.state.transcripts` is `durable`: the engine appends each conversation turn here. Absent: transcripts stay in memory. */
@@ -306,6 +316,10 @@ export interface WorkforceHostParts {
   environmentPort(agent: WorkforceAgentRef): EnvironmentToolPort;
   report: WorkforceHostServices['report'];
   fetchSource?: unknown;
+  /** The connected agent-memory client (see {@link WorkforceHostServices.memory}); absent when signed out. */
+  memory?: unknown;
+  /** The platform project/session id qualifying the agents' platform memory (see {@link WorkforceHostServices.memoryScope}). */
+  memoryScope?: string;
   /** Default true: nothing runs until a person accepts the grants. */
   awaitGrantAcceptance?: boolean;
   /** Override the transcript port. Default: built from the manifest's state policy (`transcriptPortFor`), so a host passes nothing. */
@@ -336,6 +350,8 @@ export function workforceHostServices(parts: WorkforceHostParts): WorkforceHostS
     // A gate that blocked a call is policy telemetry: the Shield hears it beside the environment's own refusals.
     blocked: (detail) => parts.shield.report('agent.tool_not_allowed', undefined, { applicationId: parts.application.applicationId, ...detail }),
     ...(parts.fetchSource ? { fetchSource: parts.fetchSource } : {}),
+    ...(parts.memory ? { memory: parts.memory } : {}),
+    ...(parts.memoryScope ? { memoryScope: parts.memoryScope } : {}),
     ...(transcripts ? { transcripts } : {}),
   };
 }

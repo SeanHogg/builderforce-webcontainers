@@ -42,6 +42,8 @@ export interface LaunchInfoInput {
   aiRelay: boolean;
   /** Whether the host supplied a live-source read (`LocalLauncherOptions.fetchSource`). */
   sourceRelay?: boolean;
+  /** Whether the host supplied a platform API call (`LocalLauncherOptions.platformFetch`). */
+  platformRelay?: boolean;
   labels?: Partial<LauncherLabels>;
   /** The host's page plugins as `launch.json` lists them; absent or empty: none. */
   plugins?: readonly LaunchPluginInfo[];
@@ -88,6 +90,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     dotnet: input.dotnet.dir !== null ? { bundleUrl: `${hosts.relayOrigin}${DOTNET_BUNDLE_PREFIX}` } : { bundleUrl: null, reason: input.dotnet.reason },
     aiRelay: input.aiRelay,
     ...(input.sourceRelay ? { sourceRelay: true } : {}),
+    ...(input.platformRelay ? { platformRelay: true } : {}),
     ...(input.labels ? { labels: input.labels } : {}),
     ...(input.plugins && input.plugins.length > 0 ? { plugins: input.plugins.map((plugin) => ({ ...plugin })) } : {}),
   };
