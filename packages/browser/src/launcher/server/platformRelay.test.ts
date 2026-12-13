@@ -29,13 +29,22 @@ describe('parsePlatformRequest', () => {
   });
 
   it('regression: the launcher is never an open proxy — other paths, methods, traversal and non-text bodies are refused', () => {
-    expect(PLATFORM_RELAY_ROUTES.map((route) => route.prefix)).toEqual(['/api/workforce/memory']);
+    expect(PLATFORM_RELAY_ROUTES.map((route) => route.prefix)).toEqual(['/api/workforce/memory', '/api/workforce/canvas-tool']);
     expect(parsePlatformRequest({ path: '/api/billing/keys' })).toBe('That path is not relayed.');
     expect(parsePlatformRequest({ path: '/api/workforce/memory/../../billing' })).toBe('That path is not relayed.');
     expect(parsePlatformRequest({ path: '//evil.test/api/workforce/memory' })).toBe('That path is not relayed.');
     expect(parsePlatformRequest({ path: '/api/workforce/memory', method: 'PUT' })).toBe('That method is not relayed.');
     expect(parsePlatformRequest({ path: '/api/workforce/memory', method: 'POST', body: { a: 1 } })).toBe('body must be a JSON text.');
     expect(parsePlatformRequest(null)).toBe('The request is not a JSON object.');
+  });
+});
+
+describe('the canvas-tool route (WC-G022)', () => {
+  it('regression: a cloud workforce\'s canvas tool call is relayed by POST on the exact path; GET and the old per-board path are refused', () => {
+    const body = JSON.stringify({ sessionId: 's', tool: 'canvas.objects.add' });
+    expect(parsePlatformRequest({ path: '/api/workforce/canvas-tool', method: 'POST', body })).toEqual({ path: '/api/workforce/canvas-tool', method: 'POST', body });
+    expect(parsePlatformRequest({ path: '/api/workforce/canvas-tool', method: 'GET' })).toBe('That method is not relayed.');
+    expect(parsePlatformRequest({ path: '/api/creation-sessions/x/agent-canvas-tool', method: 'POST', body })).toBe('That path is not relayed.');
   });
 });
 

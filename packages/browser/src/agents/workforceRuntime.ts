@@ -78,6 +78,11 @@ export interface WorkforceHostServices {
    * host and per cloud run). Absent with `memory` present means no platform memory (the engine reports it, the host store serves).
    */
   memoryScope?: string;
+  /**
+   * The canvas board the agents' granted `canvas.*` tools run on (the engine's canvas port: schemas + call). Untyped here (the
+   * engine owns the shape); absent: those tools answer `unavailable`.
+   */
+  canvas?: unknown;
   /** Nothing runs until a person accepts what the workforce asks for (grant review). */
   awaitGrantAcceptance?: boolean;
   /** Present when `capabilities.state.transcripts` is `durable`: the engine appends each conversation turn here. Absent: transcripts stay in memory. */
@@ -320,6 +325,8 @@ export interface WorkforceHostParts {
   memory?: unknown;
   /** The platform project/session id qualifying the agents' platform memory (see {@link WorkforceHostServices.memoryScope}). */
   memoryScope?: string;
+  /** The agents' canvas port (see {@link WorkforceHostServices.canvas}); absent: the canvas tools answer `unavailable`. */
+  canvas?: unknown;
   /** Default true: nothing runs until a person accepts the grants. */
   awaitGrantAcceptance?: boolean;
   /** Override the transcript port. Default: built from the manifest's state policy (`transcriptPortFor`), so a host passes nothing. */
@@ -352,6 +359,7 @@ export function workforceHostServices(parts: WorkforceHostParts): WorkforceHostS
     ...(parts.fetchSource ? { fetchSource: parts.fetchSource } : {}),
     ...(parts.memory ? { memory: parts.memory } : {}),
     ...(parts.memoryScope ? { memoryScope: parts.memoryScope } : {}),
+    ...(parts.canvas ? { canvas: parts.canvas } : {}),
     ...(transcripts ? { transcripts } : {}),
   };
 }

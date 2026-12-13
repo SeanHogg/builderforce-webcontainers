@@ -24,6 +24,8 @@ export interface PlatformRelayRoute {
 /** The platform routes the launcher relays — DATA: a new platform service is added here, nowhere else. */
 export const PLATFORM_RELAY_ROUTES: readonly PlatformRelayRoute[] = [
   { prefix: '/api/workforce/memory', methods: ['GET', 'POST', 'DELETE'] },
+  // A workforce agent's granted `canvas.*` tool on a board's persisted graph (WC-G022): the board id is in the body, so the path stays exact.
+  { prefix: '/api/workforce/canvas-tool', methods: ['POST'] },
 ];
 const MAX_PATH_LENGTH = 2048;
 

@@ -5,6 +5,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.69
+
+- **A cloud workforce's agents can use the canvas tools (WC-G022).** `PLATFORM_RELAY_ROUTES` gains `/api/workforce/canvas-tool` (POST only, exact path: the board id travels in the body), so a launcher page can run an agent's granted `canvas.*` tool on a board's persisted graph through the host, which attaches the session. `workforceHostServices` (and `WorkforceHostParts`) gain an untyped `canvas` option that the engine passes to the workforce as its canvas port; without it the tools answer `unavailable`, as before.
+
 ## What's new in 2026.11.68
 
 - **Agents keep one memory per platform project, on every host (WC-G021).** A launcher plugin can now reach the platform's own services through the host: `createLocalLauncher({ platformFetch })` serves `POST /__bf/platform` behind the launch token, and the page calls it as `HostRelay.platformFetch(request)`. The host attaches the signed-in session, so it never enters the page. The launcher relays only the routes listed as data in `PLATFORM_RELAY_ROUTES` (today `/api/workforce/memory` with GET, POST and DELETE), with exact-path matching, no `//` or `..`, and a bounded JSON body; anything else is refused before the host's handler runs. `workforceHostServices` gains `memory` (the host's agent-memory client) and `memoryScope` (the platform project or session id that qualifies it, never the application id, which changes per host and per cloud run). With both present, an agent's memory is the platform's; without a scope it stays on the host store. Exported: `LauncherPlatformFetch`, `PLATFORM_RELAY_ROUTES`, `PlatformRelayRoute`.

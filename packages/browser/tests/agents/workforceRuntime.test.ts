@@ -245,4 +245,11 @@ describe('workforceHostServices', () => {
     services.blocked?.({ agentId: 'lead', tool: 'env.fs.write' });
     expect(shield.report).toHaveBeenCalledWith('agent.tool_not_allowed', undefined, { applicationId: 'app-1', agentId: 'lead', tool: 'env.fs.write' });
   });
+
+  it('regression: a host\'s canvas port (WC-G022) reaches the services the engine gets; none when the host has none', () => {
+    const parts = { manifest: { agents: { lead: {} } }, environment: 'dev', durable: false, runtime: { fs: { readText: () => undefined } }, application: { applicationId: 'app-1' }, shield: { report: vi.fn() } as never, environmentPort: () => ({}) as never, report: vi.fn() };
+    const canvas = { schemas: () => [], call: async () => ({ ok: true }) };
+    expect(workforceHostServices({ ...parts, canvas }).canvas).toBe(canvas);
+    expect(workforceHostServices(parts)).not.toHaveProperty('canvas');
+  });
 });
