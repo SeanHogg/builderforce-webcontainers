@@ -4,7 +4,7 @@
  * (`serve`, `toVirtualServer`). `sw.ts` only wires worker events to these.
  */
 import { REATTACH, isPortPath } from './protocol.js';
-import { stampPreviewResponse, type PreviewStamp } from './previewCsp.js';
+import { stampPreviewResponse, type PreviewStamp, type StampRequest } from './previewCsp.js';
 import type { BodySource, PreviewTarget, RoutedResponse, SwRouter } from './swRouter.js';
 
 /**
@@ -13,6 +13,10 @@ import type { BodySource, PreviewTarget, RoutedResponse, SwRouter } from './swRo
  * (`destination: 'iframe'`) is a navigation too, but its tab is the foreground one that holds the port: it keeps the short wait.
  */
 export const isTopLevelNavigation = (request: Pick<Request, 'mode' | 'destination'>): boolean => request.mode === 'navigate' && request.destination === 'document';
+
+/** What the stamp needs to know of a request: a top-level navigation, any other navigation (a frame), or a subresource. */
+export const requestKindOf = (request: Pick<Request, 'mode' | 'destination'>): StampRequest =>
+  isTopLevelNavigation(request) ? 'top-level' : request.mode === 'navigate' ? 'frame' : 'subresource';
 
 /** A page the worker can post to. */
 export interface AttacherPage {
@@ -69,7 +73,7 @@ export function createSwServe(router: ServeRouter, stamp: PreviewStamp) {
     // A virtual server's body is a stream fed as the server writes (SSE, chunked progress).
     if (NULL_BODY.has(r.status) && r.body instanceof ReadableStream) void r.body.cancel();
     // EVERY response — any type or none, any status, refusals included — carries the preview CSP (beside any the app set), nosniff and Origin-Agent-Cluster.
-    return new Response(NULL_BODY.has(r.status) ? null : r.body, { status: r.status, headers: stampPreviewResponse(r.headers, stamp) });
+    return new Response(NULL_BODY.has(r.status) ? null : r.body, { status: r.status, headers: stampPreviewResponse(r.headers, stamp, requestKindOf(request)) });
   }
 
   return { serve, toVirtualServer };

@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { primaryServiceOf } from '../../src/launcher/page/launchPlan.js';
-import { createPreviewSelection, defaultPreviewOf, intendedPreviewOf, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
+import { intendedPreviewOf, primaryServiceOf } from '../../src/app/previewChoice.js';
+import { createPreviewSelection, defaultPreviewOf, resolvePreviewTarget, type PreviewableService } from '../../src/launcher/page/previewTarget.js';
 
 const site = (id: string, extra: Partial<PreviewableService> = {}): PreviewableService => ({ id, type: 'application', role: 'frontend', state: 'running', port: 3000, url: `https://${id}.example/`, ...extra });
 

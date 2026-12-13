@@ -14,6 +14,9 @@
  * - `Origin-Agent-Cluster: ?1`: same-site sibling preview origins
  *   (`a.preview.example.com`, `b.preview.example.com`) never share an agent
  *   cluster, so `document.domain` cannot join them.
+ * - EMBEDDING: `Cross-Origin-Embedder-Policy` (the app's own when it sent one, else `credentialless`) and
+ *   `Cross-Origin-Resource-Policy: cross-origin` (always ours), so the cross-origin-isolated builder page can frame
+ *   the response. The dev server adds them to its own HTML; a virtual server's responses get them here.
  * - A `Set-Cookie` `Domain=` broader than the preview's exact host is removed
  *   (the cookie stays host-only), so one application cannot set a cookie its
  *   same-site siblings receive. (Browsers drop `Set-Cookie` on responses a
@@ -42,7 +45,13 @@
  * at least as strict as each — the app's stricter CSP survives, ours always applies.
  * The only thing removed is the app's framing controls, and only when ours replace them.
  */
+import { PREVIEW_EMBED_HEADERS } from '@seanhogg/builderforce-webcontainers-core';
 import { headerKeys, withoutHeader } from './shared/headers.js';
+
+const COEP = 'cross-origin-embedder-policy';
+const CORP = 'cross-origin-resource-policy';
+/** The only embedder policies an app's own value may keep: anything else (`unsafe-none`, a list) cannot be framed by an isolated host. */
+const EMBEDDER_POLICIES: ReadonlySet<string> = new Set(['require-corp', 'credentialless']);
 
 /** An egress source the host may declare: an https or wss origin, optionally `*.`-wildcarded, no path. */
 const EGRESS_SOURCE = /^(?:https|wss):\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/i;
@@ -240,8 +249,11 @@ export function withoutFrameAncestors(policyValue: string): string {
     .join(', ');
 }
 
-/** `headers` stamped (see the file comment). Duplicate spellings of a header are folded into one lowercase key. */
-export function stampPreviewResponse(headers: Record<string, string>, stamp: PreviewStamp): Record<string, string> {
+/** What kind of request a response answers: a `top-level` navigation (the preview in its own tab), a `frame` navigation (the studio's iframe) or a `subresource`. */
+export type StampRequest = 'top-level' | 'frame' | 'subresource';
+
+/** `headers` stamped (see the file comment) for a `request` of that kind (default `frame`). Duplicate spellings of a header are folded into one lowercase key. */
+export function stampPreviewResponse(headers: Record<string, string>, stamp: PreviewStamp, request: StampRequest = 'frame'): Record<string, string> {
   // Framing: with host-vouched ancestors the app's controls are replaced by ours; without, the app's are left as sent.
   // Only a response that actually carried framing controls (any X-Frame-Options, or a frame-ancestors in either CSP) has them replaced:
   // an app that sent none is stamped exactly as without ancestors, so a nested host the list does not name is never blocked by us.
@@ -261,8 +273,11 @@ export function stampPreviewResponse(headers: Record<string, string>, stamp: Pre
   const otherCsp = rewriteOther ? [withoutFrameAncestors(otherRaw), stamp.reportOnly ? ours : ''].filter(Boolean).join(', ') : '';
   const existingEndpoints = joined(headers, 'reporting-endpoints');
   const cookies = joined(headers, 'set-cookie');
+  const appCoep = joined(headers, COEP).toLowerCase();
+  const appCorp = joined(headers, CORP);
+  const topLevel = request === 'top-level';
   let out = headers;
-  const rewritten = [cspHeader, 'x-content-type-options', 'origin-agent-cluster', 'reporting-endpoints', 'set-cookie'];
+  const rewritten = [cspHeader, 'x-content-type-options', 'origin-agent-cluster', 'reporting-endpoints', 'set-cookie', CORP, ...(topLevel ? [] : [COEP])];
   if (framing) rewritten.push('x-frame-options');
   if (rewriteOther) rewritten.push(otherCspHeader);
   for (const name of rewritten) out = withoutHeader(out, name);
@@ -272,6 +287,13 @@ export function stampPreviewResponse(headers: Record<string, string>, stamp: Pre
   out[cspHeader] = [existingCsp, stamp.policy, stamp.reportOnly ? '' : ours].filter(Boolean).join(', ');
   out['x-content-type-options'] = 'nosniff';
   out['origin-agent-cluster'] = '?1';
+  // Embedding: the builder page is cross-origin isolated, and Chrome refuses to frame a document that carries no COEP of its own
+  // (every virtual Node/Python server's response). COEP: the app's own when it is exactly `require-corp` or `credentialless`, else ours
+  // (`unsafe-none`, a list or garbage would leave the document unframeable); a top-level navigation (the preview in its own tab) is left
+  // as the app sent it, since isolating that tab would break the third-party embeds the app loads. CORP: ours on a navigation (it exists
+  // to be framed), the app's own on any other response that sent one (its subresource policy stands), else ours.
+  if (!topLevel) out[COEP] = EMBEDDER_POLICIES.has(appCoep) ? appCoep : PREVIEW_EMBED_HEADERS[COEP];
+  out[CORP] = request !== 'subresource' || !appCorp ? PREVIEW_EMBED_HEADERS[CORP] : appCorp;
   if (stamp.reportUrl) {
     const endpoint = `${CSP_REPORT_GROUP}="${stamp.reportUrl}"`;
     out['reporting-endpoints'] = existingEndpoints ? `${existingEndpoints}, ${endpoint}` : endpoint;

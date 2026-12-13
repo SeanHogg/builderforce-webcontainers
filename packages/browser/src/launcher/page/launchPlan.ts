@@ -157,30 +157,3 @@ export function serviceFoldersOf(spec: ApplicationSpec): { id: string; folders: 
   const named = (path: string | undefined): path is string => !!path && path !== '/';
   return spec.services.filter((service) => service.type !== 'database').map((service) => ({ id: service.id, folders: [...new Set([service.root, ...(service.reads ?? [])].filter(named))] }));
 }
-
-/** A service as the preview chooses among them. */
-export interface PreviewCandidate {
-  id: string;
-  role?: string;
-  url?: string;
-  /** The manifest's `"preview": true` (`ServiceSnapshot.preview`). */
-  preview?: boolean;
-}
-
-/**
- * The service the preview frame shows by default: the one marked `preview: true`, else the first `frontend` with a URL
- * (the website), else the first service with one, in manifest order. The user's choice during a launch is not decided
- * here and is never remembered (`previewTarget.ts`).
- */
-export function primaryServiceOf<T extends PreviewCandidate>(services: readonly T[]): T | undefined {
-  const withUrl = services.filter((service) => service.url);
-  return preferredSiteOf(withUrl) ?? withUrl[0];
-}
-
-/**
- * The ONE preference rule for which service is the website, in manifest order: the one marked `preview: true`, else the
- * first `frontend` or `site`. Both `primaryServiceOf` (among the ones with a URL) and `intendedPreviewOf` (among all) use it.
- */
-export function preferredSiteOf<T extends Pick<PreviewCandidate, 'role' | 'preview'>>(services: readonly T[]): T | undefined {
-  return services.find((service) => service.preview) ?? services.find((service) => service.role === 'frontend' || service.role === 'site');
-}

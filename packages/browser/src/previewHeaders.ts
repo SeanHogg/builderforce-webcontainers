@@ -38,6 +38,7 @@
  */
 
 import { egressSources, frameAncestorSources, isEgressSource, isFrameAncestorSource, MAX_FRAME_ANCESTORS, previewDocumentDirectives, repeatsAKey } from './previewCsp.js';
+export { PREVIEW_EMBED_HEADERS } from '@seanhogg/builderforce-webcontainers-core';
 
 export type HeaderSet = Record<string, string>;
 

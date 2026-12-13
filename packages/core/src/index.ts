@@ -15,6 +15,7 @@ export type { ZipExportOptions, ZipImportLimits } from './archive.js';
 export { normalizePath, dirname, basename, join, extname, resolveFrom } from './paths.js';
 export { DevServer } from './devServer.js';
 export type { DevServerOptions, ServedFile } from './devServer.js';
+export { PREVIEW_EMBED_HEADERS } from './previewEmbedHeaders.js';
 export { detectProject, NUXT_DECLINED_REASON } from './detectProject.js';
 export type { DetectProjectOptions, ProjectKind, ProjectFramework, ProjectProfile } from './detectProject.js';
 export { readProjectConfig, parseLooseJson, parseDotenv, envFiles, pathAliasesFrom, aliasTargets } from './projectConfig.js';

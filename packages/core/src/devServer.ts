@@ -24,6 +24,7 @@ import { ModuleGraph } from './hot/moduleGraph.js';
 import { planUpdate } from './hot/planUpdate.js';
 import { componentNames, hookSignature, refreshFacts, refreshFooter, refreshRuntimePins, usesReactRefresh } from './hot/reactRefresh.js';
 import type { PreviewUpdate } from './hot/client.js';
+import { PREVIEW_EMBED_HEADERS } from './previewEmbedHeaders.js';
 
 export interface ServedFile {
   status: number;
@@ -70,10 +71,7 @@ const CSS_MIME = mimeFor('.css');
  * images still load, just without cookies. CORP `cross-origin` lets such a host
  * frame the preview when it is served from a separate origin (relay mode).
  */
-const DOCUMENT_HEADERS = {
-  'cross-origin-embedder-policy': 'credentialless',
-  'cross-origin-resource-policy': 'cross-origin',
-};
+const DOCUMENT_HEADERS = PREVIEW_EMBED_HEADERS;
 
 /** Whether any segment of `path` starts with a dot (`.well-known` excepted): a dotfile or dot-directory the preview never serves. */
 export function hasDotSegment(path: string): boolean {

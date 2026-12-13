@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PREVIEW_EMBED_HEADERS } from '@seanhogg/builderforce-webcontainers-core';
 import { CSP_REPORT_GROUP, cspReportUrlOf, egressSources, narrowCookieDomain, previewDocumentDirectives, previewDocumentPolicy, stampPreviewResponse, withoutFrameAncestors, frameAncestorSources, isFrameAncestorSource, MAX_FRAME_ANCESTORS } from '../src/previewCsp.js';
 import { headerKey, headerKeys, withoutHeader } from '../src/shared/headers.js';
 import { relayWorkerUrl } from '../src/relayWorker.js';
@@ -111,8 +112,50 @@ describe('the stamp on every service-worker response', () => {
       'content-security-policy': `default-src 'none', img-src 'none', ${policy}`,
       'x-content-type-options': 'nosniff',
       'origin-agent-cluster': '?1',
+      ...PREVIEW_EMBED_HEADERS,
     });
     expect(headerKeys(out, 'content-security-policy')).toHaveLength(1);
+  });
+
+  it('regression: every response carries COEP and CORP so the cross-origin-isolated builder page can frame it', () => {
+    for (const headers of <Array<Record<string, string>>>[{}, { 'content-type': 'application/json' }]) {
+      const out = stamped(headers);
+      expect(out['cross-origin-embedder-policy']).toBe('credentialless');
+      expect(out['cross-origin-resource-policy']).toBe('cross-origin');
+    }
+  });
+
+  it("keeps the app's own COEP (any spelling, folded to one key) and overrides its CORP on a navigation", () => {
+    const app = { 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' };
+    for (const kind of ['frame', 'top-level'] as const) {
+      const out = stampPreviewResponse({ ...app }, { policy, host: HOST }, kind);
+      expect(out['cross-origin-resource-policy']).toBe('cross-origin');
+      expect(headerKeys(out, 'cross-origin-resource-policy')).toHaveLength(1);
+    }
+    const framed = stamped({ ...app });
+    expect(framed['cross-origin-embedder-policy']).toBe('require-corp');
+    expect(headerKeys(framed, 'cross-origin-embedder-policy')).toHaveLength(1);
+  });
+
+  it("keeps the app's own CORP on a subresource, and sets ours when it sent none", () => {
+    const kept = stampPreviewResponse({ 'Cross-Origin-Resource-Policy': 'same-origin' }, { policy, host: HOST }, 'subresource');
+    expect(kept['cross-origin-resource-policy']).toBe('same-origin');
+    expect(headerKeys(kept, 'cross-origin-resource-policy')).toHaveLength(1);
+    expect(stampPreviewResponse({}, { policy, host: HOST }, 'subresource')['cross-origin-resource-policy']).toBe('cross-origin');
+  });
+
+  it('regression: an app COEP that is not exactly one of require-corp or credentialless (unsafe-none, a list, garbage) is replaced by credentialless', () => {
+    for (const value of ['unsafe-none', 'require-corp, credentialless', 'require-corp credentialless', 'nonsense', 'CREDENTIALLESS;report-to="x"']) {
+      expect(stamped({ 'cross-origin-embedder-policy': value })['cross-origin-embedder-policy']).toBe('credentialless');
+    }
+    expect(stamped({ 'Cross-Origin-Embedder-Policy': 'Credentialless' })['cross-origin-embedder-policy']).toBe('credentialless');
+  });
+
+  it("regression: a top-level navigation (the preview in its own tab) gets no COEP of ours and keeps the app's own, but still gets CORP", () => {
+    const out = stampPreviewResponse({}, { policy, host: HOST }, 'top-level');
+    expect(out['cross-origin-embedder-policy']).toBeUndefined();
+    expect(out['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(stampPreviewResponse({ 'cross-origin-embedder-policy': 'require-corp' }, { policy, host: HOST }, 'top-level')['cross-origin-embedder-policy']).toBe('require-corp');
   });
 
   it('names the report endpoint under its own group, after (so over) any the app defined', () => {

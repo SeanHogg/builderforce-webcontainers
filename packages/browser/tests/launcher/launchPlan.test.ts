@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LAUNCHER_LABELS } from '../../src/launcher/labels.js';
 import type { LaunchInfo } from '../../src/launcher/protocol.js';
-import { planLaunch, primaryServiceOf } from '../../src/launcher/page/launchPlan.js';
+import { planLaunch } from '../../src/launcher/page/launchPlan.js';
+import { primaryServiceOf } from '../../src/app/previewChoice.js';
 import { defaultEnvironment } from '../../src/launcher/page/usableManifest.js';
 
 const labels = DEFAULT_LAUNCHER_LABELS;

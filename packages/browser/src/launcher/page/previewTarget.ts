@@ -17,7 +17,7 @@
  * and the default shows, with the choice reported as `lost`.
  */
 import type { ServiceType } from '@seanhogg/builderforce-webcontainers-core/app';
-import { preferredSiteOf, primaryServiceOf } from './launchPlan.js';
+import { defaultPreviewOf as defaultPreviewBy, isPreferredSite } from '../../app/previewChoice.js';
 
 export interface PreviewableService {
   id: string;
@@ -50,15 +50,6 @@ export interface PreviewResolution<T> {
   lost?: string;
 }
 
-/**
- * The service the manifest means the preview to show, in manifest order: the one marked `preview: true`, else the first
- * `frontend` or `site`, else none. It looks at every service, serving or not (a database never), so a backend that serves
- * first cannot take the place of a site that is still compiling.
- */
-export function intendedPreviewOf<T extends PreviewableService>(services: readonly T[]): T | undefined {
-  return preferredSiteOf(services.filter((service) => service.type !== 'database'));
-}
-
 export type WaitingState = 'starting' | 'restarting' | 'stopped';
 
 /**
@@ -77,9 +68,7 @@ const isReady = (service: PreviewableService): boolean => isPreviewable(service)
  * site, the primary service among the running ones that serve a page.
  */
 export function defaultPreviewOf<T extends PreviewableService>(services: readonly T[]): T | undefined {
-  const intended = intendedPreviewOf(services);
-  if (intended) return isReady(intended) ? intended : undefined;
-  return primaryServiceOf(services.filter(isReady));
+  return defaultPreviewBy(services, isReady);
 }
 
 /** `url` (a preview URL, usually ending in `/`) with `path` under it: `…/__port/8788/` + `/health` is `…/__port/8788/health`. No path (or `/`) is `url` itself. */
@@ -102,7 +91,7 @@ function comingBack(service: PreviewableService, held: boolean): boolean {
  */
 export function isSite(service: PreviewableService): boolean {
   const onItsWay = service.type !== 'database' && service.port !== undefined && comingBack(service, false);
-  const isWebsite = service.role === 'frontend' || service.role === 'site' || service.preview === true;
+  const isWebsite = isPreferredSite(service);
   return (isPreviewable(service) || onItsWay) && isWebsite;
 }
 

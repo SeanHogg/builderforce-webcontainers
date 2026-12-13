@@ -9,6 +9,8 @@
  */
 export { startApplicationRuntime } from './app/startApplicationRuntime.js';
 export { ApplicationStartError, isStoppedByUser } from './app/types.js';
+export { defaultPreviewOf, intendedPreviewOf, isPreferredSite, preferredSiteOf, primaryServiceOf } from './app/previewChoice.js';
+export type { PreviewCandidate } from './app/previewChoice.js';
 export { bodyChunks, connectionSecretsUnfilled, narrowHostRelay } from './app/hostRelay.js';
 export type { AiCeiling, AiForwardRequest, HostRelay } from './app/hostRelay.js';
 export type { SpawnOptions } from './node/processIdentity.js';
