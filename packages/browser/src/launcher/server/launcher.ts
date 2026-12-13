@@ -108,6 +108,8 @@ export interface LocalLauncherOptions {
    * session host-side, for the allowlisted workforce paths only (`PLATFORM_RELAY_ROUTES`). Absent, the route is a 404.
    */
   platformFetch?: LauncherPlatformFetch;
+  /** Opt in to checkpoint and inbox requests only for this authenticated platform project. */
+  workforceStateApplicationId?: string;
   /**
    * The host's page plugins (`../plugin.ts`): each module is served from the page's origin and activated by the
    * page once the application is booted. A bad or duplicate id throws.
@@ -270,6 +272,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         forwardAi: options.forwardAi,
         fetchSource: options.fetchSource,
         platformFetch: options.platformFetch,
+        workforceStateApplicationId: options.workforceStateApplicationId,
         report: sink,
         environment,
         plugins: pluginFiles,

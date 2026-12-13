@@ -18,7 +18,7 @@ export type LauncherPlatformFetch = (request: PlatformFetchRequest, signal: Abor
 /** One platform route the launcher relays: the exact path (no query) and the methods it may be called with. */
 export interface PlatformRelayRoute {
   prefix: string;
-  methods: readonly ('GET' | 'POST' | 'DELETE')[];
+  methods: readonly ('GET' | 'POST' | 'PUT' | 'DELETE')[];
 }
 
 /** The platform routes the launcher relays — DATA: a new platform service is added here, nowhere else. */
@@ -27,6 +27,14 @@ export const PLATFORM_RELAY_ROUTES: readonly PlatformRelayRoute[] = [
   // A workforce agent's granted `canvas.*` tool on a board's persisted graph (WC-G022): the board id is in the body, so the path stays exact.
   { prefix: '/api/workforce/canvas-tool', methods: ['POST'] },
 ];
+export const WORKFORCE_STATE_RELAY_ROUTES: readonly PlatformRelayRoute[] = [
+  { prefix: '/api/workforce/checkpoint', methods: ['GET', 'PUT'] },
+  { prefix: '/api/workforce/inbox', methods: ['GET', 'POST'] },
+  { prefix: '/api/workforce/inbox/cursor', methods: ['PUT'] },
+];
+const scopedRoutes = [...PLATFORM_RELAY_ROUTES, ...WORKFORCE_STATE_RELAY_ROUTES];
+// A 2 MiB checkpoint is JSON text inside the launcher's JSON envelope.
+const MAX_STATE_ENVELOPE_BYTES = 5 * 1024 * 1024;
 const MAX_PATH_LENGTH = 2048;
 
 /** The request an envelope describes, or the reason it is refused. */
@@ -43,22 +51,45 @@ export function parsePlatformRequest(json: unknown, routes: readonly PlatformRel
   return { path, method: verb, ...(body !== undefined ? { body } : {}) };
 }
 
+/** The trusted launch selects the platform application. Only its state can use the additional relay routes. */
+export function parseLaunchPlatformRequest(envelope: unknown, applicationId?: string): PlatformFetchRequest | string {
+  const parsed = parsePlatformRequest(envelope, applicationId ? scopedRoutes : PLATFORM_RELAY_ROUTES);
+  if (typeof parsed === 'string') return parsed;
+  const { pathname: path, searchParams } = new URL(parsed.path, 'http://localhost');
+  if (!WORKFORCE_STATE_RELAY_ROUTES.some((route) => route.prefix === path)) return parsed;
+  const fromQuery = parsed.method === 'GET' || path === '/api/workforce/checkpoint';
+  if (fromQuery) {
+    const ids = searchParams.getAll('applicationId');
+    if (ids.length === 1 && ids[0] === applicationId) return parsed;
+  } else if (parsed.body) {
+    try {
+      if (JSON.parse(parsed.body)?.applicationId === applicationId) return parsed;
+    } catch (error) {
+      return `Invalid workforce state JSON: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  return 'The workforce request must name the application selected by the host.';
+}
+
 function refuse(req: IncomingMessage, res: ServerResponse, status: number, message: string): void {
   sendText(req, res, status, apiHeaders('text/plain; charset=utf-8'), message);
 }
 
-export async function servePlatformRelay(req: IncomingMessage, res: ServerResponse, platformFetch: LauncherPlatformFetch): Promise<void> {
+export async function servePlatformRelay(req: IncomingMessage, res: ServerResponse, platformFetch: LauncherPlatformFetch, applicationId?: string): Promise<void> {
   if (req.method !== 'POST') return sendText(req, res, 405, { ...apiHeaders('text/plain; charset=utf-8'), Allow: 'POST' }, 'Method not allowed.');
-  const raw = await readBoundedBody(req, MAX_PLATFORM_REQUEST_BYTES);
+  const raw = await readBoundedBody(req, applicationId ? MAX_STATE_ENVELOPE_BYTES : MAX_PLATFORM_REQUEST_BYTES);
   if (raw === null) return refuse(req, res, 413, 'The request is too large.');
   let parsed: PlatformFetchRequest | string;
   try {
-    parsed = parsePlatformRequest(JSON.parse(raw.toString('utf8')));
-  } catch {
-    parsed = 'The request is not valid JSON.';
+    parsed = parseLaunchPlatformRequest(JSON.parse(raw.toString('utf8')), applicationId);
+  } catch (error) {
+    parsed = `Invalid platform request JSON: ${error instanceof Error ? error.message : String(error)}`;
   }
   if (typeof parsed === 'string') return refuse(req, res, 400, parsed);
 
+  if (raw.length > MAX_PLATFORM_REQUEST_BYTES && !WORKFORCE_STATE_RELAY_ROUTES.some((route) => route.prefix === parsed.path.split('?')[0])) {
+    return refuse(req, res, 413, 'The request is too large.');
+  }
   const abort = new AbortController();
   res.on('close', () => abort.abort());
   try {

@@ -47,6 +47,7 @@ export interface PageRouteContext {
   fetchSource?: LauncherFetchSource;
   /** The host's platform API call; absent, `/__bf/platform` is a 404. */
   platformFetch?: LauncherPlatformFetch;
+  workforceStateApplicationId?: string;
   /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
   report?: ReportSink;
   /** The environment channel (`GET /__bf/commands`, `POST /__bf/environment`); absent, both are 404s. */
@@ -78,7 +79,7 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
     return context.fetchSource ? serveSourceRelay(req, res, context.fetchSource) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
   if (url.pathname === LAUNCH_PATHS.platform) {
-    return context.platformFetch ? servePlatformRelay(req, res, context.platformFetch) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
+    return context.platformFetch ? servePlatformRelay(req, res, context.platformFetch, context.workforceStateApplicationId) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
   if (url.pathname === LAUNCH_PATHS.report) {
     return context.report ? serveReport(req, res, context.report) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
