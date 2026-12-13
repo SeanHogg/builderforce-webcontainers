@@ -6,7 +6,8 @@
  * One record per agent under `transcript:<applicationId>:<agentId>`, bounded to {@link TRANSCRIPT_MAX_TURNS} turns (the oldest go).
  * Writes of one agent are serialised, and a store that refuses one is reported (never thrown into the agent's loop).
  */
-import { PERSISTED_FORMAT_VERSION, resolveStatePolicy, type AppManifest } from '@seanhogg/builderforce-webcontainers-core';
+import { PERSISTED_FORMAT_VERSION, resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
+import type { AppManifest } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { createSnapshotStore, type SnapshotStore } from '../snapshotStore.js';
 import { identityRedact, loadRecord, saveRecord, type PersistedRecord, type Redact } from '../recovery/persistedRecord.js';
 

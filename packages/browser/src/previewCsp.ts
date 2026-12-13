@@ -14,9 +14,10 @@
  * - `Origin-Agent-Cluster: ?1`: same-site sibling preview origins
  *   (`a.preview.example.com`, `b.preview.example.com`) never share an agent
  *   cluster, so `document.domain` cannot join them.
- * - EMBEDDING: `Cross-Origin-Embedder-Policy` (the app's own when it sent one, else `credentialless`) and
- *   `Cross-Origin-Resource-Policy: cross-origin` (always ours), so the cross-origin-isolated builder page can frame
- *   the response. The dev server adds them to its own HTML; a virtual server's responses get them here.
+ * - EMBEDDING: `Cross-Origin-Embedder-Policy` (the app's own when it is exactly `require-corp` or `credentialless`, else
+ *   `credentialless`; none of ours on a top-level navigation, the preview in its own tab) and `Cross-Origin-Resource-Policy`
+ *   (`cross-origin` on every navigation; a subresource keeps the app's own, else `cross-origin`), so the cross-origin-isolated
+ *   builder page can frame the response. The dev server adds them to its own HTML; a virtual server's responses get them here.
  * - A `Set-Cookie` `Domain=` broader than the preview's exact host is removed
  *   (the cookie stays host-only), so one application cannot set a cookie its
  *   same-site siblings receive. (Browsers drop `Set-Cookie` on responses a
