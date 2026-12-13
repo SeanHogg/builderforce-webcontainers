@@ -342,6 +342,7 @@ describe("the host's framing controls replace the app's on a stamped response", 
     expect(out).toEqual({
       'content-type': 'text/html',
       'content-security-policy': `default-src 'none'; img-src 'none', ${policy}`,
+      ...PREVIEW_EMBED_HEADERS,
       'x-content-type-options': 'nosniff',
       'origin-agent-cluster': '?1',
     });

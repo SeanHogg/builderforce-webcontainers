@@ -45,9 +45,10 @@ describe('isPreferredSite', () => {
 });
 
 describe('defaultPreviewOf', () => {
-  const api = { id: 'api', type: 'application', role: 'backend', url: 'a' };
-  const web = { id: 'web', type: 'application', role: 'frontend', url: 'w' };
-  const ready = (service: { url?: string }) => !!service.url;
+  type Candidate = { id: string; type: string; role?: string; url?: string };
+  const api: Candidate = { id: 'api', type: 'application', role: 'backend', url: 'a' };
+  const web: Candidate = { id: 'web', type: 'application', role: 'frontend', url: 'w' };
+  const ready = (service: Candidate) => !!service.url;
 
   it('regression: waits for the intended site instead of falling back to a backend that serves first', () => {
     expect(defaultPreviewOf([api, { ...web, url: undefined }], ready)).toBeUndefined();
@@ -55,6 +56,6 @@ describe('defaultPreviewOf', () => {
   });
 
   it('with no site intended, the first ready service', () => {
-    expect(defaultPreviewOf([{ id: 'q', type: 'application' }, api], ready)).toBe(api);
+    expect(defaultPreviewOf<Candidate>([{ id: 'q', type: 'application' }, api], ready)).toBe(api);
   });
 });
