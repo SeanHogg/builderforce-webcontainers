@@ -105,7 +105,7 @@ export interface LocalLauncherOptions {
   fetchSource?: LauncherFetchSource;
   /**
    * The host's platform API call (`POST /__bf/platform`, `HostRelay.platformFetch` on the page): attaches the signed-in
-   * session host-side, for the allowlisted workforce paths only (`PLATFORM_RELAY_PREFIXES`). Absent, the route is a 404.
+   * session host-side, for the allowlisted workforce paths only (`PLATFORM_RELAY_ROUTES`). Absent, the route is a 404.
    */
   platformFetch?: LauncherPlatformFetch;
   /**
