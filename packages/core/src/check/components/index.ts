@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import type { VirtualFileSystem } from '../../vfs.js';
 import { extname } from '../../paths.js';
 import type { CheckDiagnostic } from '../diagnostics.js';

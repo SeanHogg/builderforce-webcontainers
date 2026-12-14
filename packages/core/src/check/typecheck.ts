@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import { VirtualFileSystem, type FileTree } from '../vfs.js';
 import { readProjectConfig } from '../projectConfig.js';
 import { isBareSpecifier, resolveAlias, splitPackageSpecifier } from '../resolve.js';

@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import type { VirtualFileSystem } from '../vfs.js';
 import { aliasTargets, type PathAlias } from '../projectConfig.js';
 import { dirname, extname, join, normalizePath, resolveFrom } from '../paths.js';

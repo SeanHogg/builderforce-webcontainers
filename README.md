@@ -278,7 +278,8 @@ const { diagnostics } = await checker.check(runtime.fs);
 diagnostics.forEach((d) => console.log(formatDiagnostic(d)));
 ```
 
-The worker runs TypeScript (pinned, loaded from jsDelivr) over the project's
+Consumers can use TypeScript 7 or later for their own builds. The worker loads the
+pinned TypeScript 6.0.3 classic compiler from jsDelivr. It reads the project's
 tsconfig, following `references` and `extends` (`@vue/tsconfig`, `@tsconfig/svelte`
 are fetched). With no tsconfig it uses Vite's strict defaults with `jsx: react-jsx`.
 Dependency types come from esm.sh's `X-TypeScript-Types` and are cached in Cache
@@ -312,8 +313,15 @@ Plugins that are not installed are passed by URL in `moduleUrls` (`{ 'typescript
 `typescript-eslint`'s parser runs in a worker (it needs the `typescript` package) is not
 proven without a real browser.
 Bundlers pick up the worker (`new URL('./worker.js', import.meta.url)`); otherwise
-serve `dist/check/worker.js` and pass `workerUrl`. In Node, use
-`typecheckProject(ts, files, { fetch })` from `@seanhogg/builderforce-webcontainers-core/check`.
+serve `dist/check/worker.js` and pass `workerUrl`. To call the checker directly in
+Node, install `@typescript/typescript6` and pass its classic compiler.
+
+```ts
+import ts from '@typescript/typescript6';
+import { typecheckProject } from '@seanhogg/builderforce-webcontainers-core/check';
+
+const { diagnostics } = await typecheckProject(ts, files, { fetch });
+```
 
 ### Node.js, npm and a terminal
 

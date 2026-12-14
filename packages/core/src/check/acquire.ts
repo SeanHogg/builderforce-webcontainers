@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import { isBareSpecifier, splitPackageSpecifier } from '../resolve.js';
 import { dirname, join } from '../paths.js';
 import { parseLooseJson } from '../projectConfig.js';

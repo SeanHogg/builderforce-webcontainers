@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import ts from 'typescript';
 import { createChecker, checkInputs, DEFAULT_TYPESCRIPT_URL, TYPESCRIPT_VERSION } from '../src/check/index.js';
 import { CHECK, CHECK_ERROR, CHECK_RESULT, isCheckInput, type CheckRequest } from '../src/check/protocol.js';
 import { createCachedFetch } from '../src/check/cachedFetch.js';
@@ -38,9 +39,11 @@ describe('createChecker', () => {
   });
 
   it('rejects on a worker error reply, and every pending check on dispose', async () => {
-    const { worker } = fakeWorker();
-    const checker = createChecker({ createWorker: () => worker as unknown as Worker, typescriptUrl: 'https://x/ts.js' });
+    const { worker, posted } = fakeWorker();
+    const typescriptUrl = 'https://x/ts.js';
+    const checker = createChecker({ createWorker: () => worker as unknown as Worker, typescriptUrl });
     const failing = checker.check({});
+    expect(posted[0]?.typescriptUrl).toBe(typescriptUrl);
     worker.emit('message', { data: { type: CHECK_ERROR, id: 1, message: 'boom' } });
     await expect(failing).rejects.toThrow('boom');
     const pending = checker.check({});
@@ -50,6 +53,7 @@ describe('createChecker', () => {
   });
 
   it('pins TypeScript', () => {
+    expect(TYPESCRIPT_VERSION).toBe(ts.version);
     expect(DEFAULT_TYPESCRIPT_URL).toBe(`https://cdn.jsdelivr.net/npm/typescript@${TYPESCRIPT_VERSION}/lib/typescript.js`);
     expect(isCheckInput('/src/a.vue')).toBe(false);
     expect(checkInputs({ 'a.d.ts': 'declare const a: 1;' })).toEqual({ 'a.d.ts': 'declare const a: 1;' });

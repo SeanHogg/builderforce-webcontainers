@@ -1,7 +1,7 @@
 /**
  * `@seanhogg/builderforce-webcontainers-core/check` — type-checking a project in
- * memory. A separate entry point because it is typed against the `typescript`
- * package (an optional peer dependency), which the rest of the core never needs.
+ * memory. This entry point uses the classic compiler API declarations from
+ * `@typescript/typescript6` and takes a compiler supplied by the caller.
  */
 export { typecheckProject } from './typecheck.js';
 export type { TypecheckOptions, TypecheckResult } from './typecheck.js';

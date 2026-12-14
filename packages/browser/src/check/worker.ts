@@ -7,15 +7,16 @@
  * Worker globals are typed locally, as in sw.ts: `lib.webworker` cannot share a
  * compilation with the DOM lib the rest of the package needs.
  */
-import type * as TS from 'typescript';
 import { TypeStore, typecheckProject } from '@seanhogg/builderforce-webcontainers-core/check';
 import { createCachedFetch } from './cachedFetch.js';
 import { createComponentProviders } from './componentProviders.js';
 import { loadLintOptions } from './lintLoader.js';
 import { CHECK, CHECK_ERROR, CHECK_RESULT, type CheckReply, type CheckRequest } from './protocol.js';
 
+type CheckerCompiler = Parameters<typeof typecheckProject>[0];
+
 interface WorkerGlobalLike {
-  ts?: typeof TS;
+  ts?: CheckerCompiler;
   importScripts(url: string): void;
   postMessage(message: CheckReply): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
@@ -26,7 +27,7 @@ const store = new TypeStore();
 const fetchTypes = createCachedFetch();
 let loadedFrom: string | undefined;
 
-function typescript(url: string): typeof TS {
+function typescript(url: string): CheckerCompiler {
   if (!worker.ts || loadedFrom !== url) {
     worker.importScripts(url);
     loadedFrom = url;

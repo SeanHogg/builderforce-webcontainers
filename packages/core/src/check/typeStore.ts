@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import { ESM_SH_ORIGIN, isRegistryRange } from '../packageCdn.js';
 import { splitPackageSpecifier } from '../resolve.js';
 

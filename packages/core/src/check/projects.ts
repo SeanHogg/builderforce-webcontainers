@@ -1,4 +1,4 @@
-import type * as TS from 'typescript';
+import type * as TS from '@typescript/typescript6';
 import type { VirtualFileSystem } from '../vfs.js';
 import { globToRegExp } from '../glob.js';
 import { dirname, extname, join } from '../paths.js';

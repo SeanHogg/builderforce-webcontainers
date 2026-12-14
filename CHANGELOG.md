@@ -4,6 +4,10 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 `@seanhogg/builderforce-webcontainers-core`. Both packages share one version.
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
+## Unreleased
+
+- Consumers can build with TypeScript 7 or later. The core package resolves checker types through `@typescript/typescript6`, which Node callers can also pass to the checker. The browser worker continues to load the pinned TypeScript 6.0.3 compiler.
+
 ## What's new in 2026.11.70
 Launchers can opt into checkpoint and inbox requests for a host-selected platform project with `workforceStateApplicationId`. The state relay supports checkpoint-sized payloads.
 ## What's new in 2026.11.69
