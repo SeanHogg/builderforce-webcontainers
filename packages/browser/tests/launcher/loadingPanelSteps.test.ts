@@ -45,7 +45,8 @@ describe('loadingPanel by step', () => {
     expect(root.querySelectorAll('.bf-step-services tbody tr')).toHaveLength(2);
     const summary = root.querySelector<HTMLElement>('.bf-files-summary')!;
     expect(summary.hidden).toBe(false);
-    expect(summary.textContent).toMatch(/^16.171 files · 159 MB read$/);
+    // regression: one byte format (2026-12-16): `{size}` is formatBytes output.
+    expect(summary.textContent).toMatch(/^16.171 files · 159\.0 MB read$/);
     expect(root.querySelector('.bf-big strong')!.textContent).toBe(labels.stepTasksActive);
   });
 

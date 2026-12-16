@@ -33,6 +33,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DOTNET_BUNDLE, bundleDirOf } from '../src/runtimes/dotnet/dotnetBundle.ts';
+import { formatBytes } from '../../core/src/formatBytes.ts';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const hostDir = join(packageDir, 'dotnet-host');
@@ -228,7 +229,7 @@ mkdirSync(outRoot, { recursive: true });
 for (const tfm of DOTNET_BUNDLE.frameworks) {
   const built = buildFramework(tfm);
   const dir = join(outRoot, bundleDirOf(tfm));
-  console.log(`.NET runtime bundle ${tfm} (SDK ${sdkVersion}, runtime ${built.runtimeVersion}) in ${dir}: ${(size(dir) / 1048576).toFixed(1)} MiB`);
+  console.log(`.NET runtime bundle ${tfm} (SDK ${sdkVersion}, runtime ${built.runtimeVersion}) in ${dir}: ${formatBytes(size(dir))}`);
 }
 // frameworks.json (dotnetLoader.ts `resolveBundleBase`): framework → its directory relative to the root. The root's own manifest.json is net10.0's, so a runtime that predates the index loads the root as before.
 writeFileSync(join(outRoot, DOTNET_BUNDLE.index), `${JSON.stringify({ format: DOTNET_BUNDLE.indexFormat, frameworks: Object.fromEntries(DOTNET_BUNDLE.frameworks.map((framework) => [framework, bundleDirOf(framework)])) }, null, 2)}\n`);

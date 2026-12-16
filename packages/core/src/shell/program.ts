@@ -14,7 +14,8 @@ import { Shell, type JobInput, type ShellCommand, type ShellIO } from './exec.js
 import { LineEditor } from './lineEditor.js';
 import { BUILTINS, COREUTILS, SYSTEM_PROGRAMS } from './builtins.js';
 import { npmCommand, npxCommand } from './npm.js';
-import { pnpmCommand, yarnCommand } from './packageManagers.js';
+import { yarnCommand } from './packageManagers.js';
+import { pnpmCommand } from './pnpm.js';
 import { glob } from './expand.js';
 import { DEFAULT_SHELL_SETTINGS, takeInvocationOptions, type ShellSettings } from './options.js';
 

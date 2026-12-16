@@ -9,6 +9,13 @@ closed; nothing was estimated.
 
 ---
 
+## ✅ RESOLVED 2026-12-16: pnpm workspace installs and one byte format (2026.11.71)
+
+The code is written and unit-tested in source. It has not been built, run or reviewed yet.
+
+- **pnpm workspace installs.** `pnpm install` in a workspace installs each selected project from its importer block of the root lock (`installer/workspaceInstall.ts`), with projects found by `installer/pnpmWorkspace.ts`, `--filter` selectors from `installer/workspaceFilter.ts`, the frozen check from `installer/importerDrift.ts`, `workspace:`/`link:` dependencies from `installer/workspaceLinks.ts`, and `patchedDependencies` applied after unpacking (`installer/packagePatches.ts` reads the patches and keys patched copies by `patch_hash`; `installer/applyPatch.ts` parses and applies the unified diffs). The shell front end (`shell/pnpmArgs.ts`, `shell/pnpm.ts`) handles `--dir`/`-C`, repeatable `--filter`, `--frozen-lockfile`, `--ignore-scripts`, `--prod`, `run`, `exec` and the script shorthand, and names an unknown option. npm and `pnpm` share the install environment and report (`shell/installRun.ts`). A scoped service reads its copied workspace packages, the root `node_modules`, `pnpm-workspace.yaml` and the root lock without extra `reads`, and the directories of the workspace projects its `workspace:` dependencies name (`node/workspaceProjectLinks.ts`, `tests/fsScope-pnpmWorkspace.test.ts`). `install.ts` was split to stay small: local and workspace picks in `installer/localPicks.ts`, tarball unpacking in `installer/unpack.ts`.
+- **One byte format.** Core `formatBytes` and `byteSize` replace `megabytesOf` and every private size formatter in the launcher, the Node hand-over, the blob pack and the build and benchmark scripts. The launcher's size labels take formatted sizes (`factSize`, `{size}`, `{maxSize}`).
+
 ## ✅ RESOLVED 2026-11-29: ROADMAP items 1, 2, 7–14, 17, 18, 29 and 34
 
 The code is written and unit-tested in source. It has not yet been reviewed or released. Items 1 and 2 are not proven in a real browser yet.

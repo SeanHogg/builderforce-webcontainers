@@ -7,7 +7,6 @@
  */
 import { join } from '../paths.js';
 import { installPackages, type InstallOptions } from '../installer/install.js';
-import { readNpmConfig } from '../installer/npmrc.js';
 import { configValue } from '../installer/configValue.js';
 import type { PackageJson } from '../installer/spec.js';
 import { binDirectories, findExecutable } from '../system/commands.js';
@@ -15,10 +14,9 @@ import { findPackageScope } from '../node/resolve.js';
 import { parseFlags, type CommandContext } from './context.js';
 import type { JobInput, Shell } from './exec.js';
 import { devServerHandoff } from './devHandoff.js';
-import { hostNow } from '../node/hostClock.js';
-import { isBrokenPipe } from '../system/signals.js';
 import { binToRun, installedName } from './npxBin.js';
 import { installScriptOptions } from './npmInstallScripts.js';
+import { installEnvironment, reportInstall } from './installRun.js';
 
 export const NPM_VERSION = '10.8.2';
 
@@ -37,38 +35,7 @@ function readPackage(ctx: CommandContext, dir: string): PackageJson | undefined 
 }
 
 async function install(ctx: CommandContext, options: Partial<InstallOptions>, dir = projectDir(ctx)): Promise<number> {
-  const started = hostNow();
-  const progress = ctx.io.isTerminal;
-  try {
-    // User file first, then the project's: later files win, as with npm.
-    const npmrc = readNpmConfig(ctx.fs, [join(ctx.env.HOME ?? '/home/user', '.npmrc'), join(dir, '.npmrc')], ctx.env);
-    const result = await installPackages({
-      fs: ctx.fs,
-      fetch: (url, init) => ctx.system.fetch(url, init as RequestInit),
-      registry: ctx.env.npm_config_registry ?? npmrc.registry ?? ctx.system.registry,
-      npmrc,
-      cache: ctx.system.packageCache,
-      gunzip: ctx.system.gunzip,
-      scanner: ctx.system.scanner,
-      onScanIncomplete: ctx.system.onScanIncomplete,
-      cwd: dir,
-      signal: ctx.signal,
-      onProgress: progress ? (p) => p.phase === 'fetch' && ctx.io.stdout(`\r\x1b[Kfetching ${p.done}/${p.total} ${p.package ?? ''}`) : undefined,
-      ...options,
-    });
-    if (progress) ctx.io.stdout('\r\x1b[K');
-    for (const warning of result.warnings) ctx.io.stderr(`npm warn ${warning}\n`);
-    const seconds = ((hostNow() - started) / 1000).toFixed(1);
-    const parts = [result.added && `added ${result.added} package${result.added === 1 ? '' : 's'}`, result.removed && `removed ${result.removed} package${result.removed === 1 ? '' : 's'}`].filter(Boolean);
-    ctx.io.stdout(`\n${parts.length ? parts.join(', ') : 'up to date'}, audited ${result.total + 1} packages in ${seconds}s\n`);
-    return 0;
-  } catch (error) {
-    if (isBrokenPipe(error)) throw error; // its reader exited: SIGPIPE, not an install failure
-    if (progress) ctx.io.stdout('\r\x1b[K');
-    if (ctx.signal.aborted) return 130;
-    ctx.io.stderr(`npm error ${error instanceof Error ? error.message : String(error)}\n`);
-    return 1;
-  }
+  return reportInstall(ctx, 'npm', () => installPackages({ ...installEnvironment(ctx, dir), cwd: dir, ...options }));
 }
 
 async function runScript(ctx: CommandContext, shell: Shell, input: JobInput, name: string, extra: string[]): Promise<number> {

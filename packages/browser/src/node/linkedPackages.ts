@@ -1,5 +1,6 @@
 /**
- * The local packages a service links: its manifest's (`"x": "link:../packages/x"`, `"x": "file:../packages/x"`) and
+ * The local packages a service links: its manifest's (`"x": "link:../packages/x"`, `"x": "file:../packages/x"`, and in a
+ * pnpm workspace `"x": "workspace:*"`, resolved to that project's directory by shared/workspaceProjectLinks.ts, as the launcher server does) and
  * the packages its tsconfig `paths` point into (`"@a/x": ["../packages/a/src/index.ts"]`, which the Workers bundle
  * resolves and so reads: a target belongs to the nearest ancestor directory holding a `package.json`, strictly inside
  * the workspace, never the workspace or the service directory itself). An install or a bundle in the service's directory
@@ -16,16 +17,15 @@
  * `shared/localLinks.ts`, the same the launcher server uses to read the packages with their service.
  * A list the cap or a budget cuts short is reported through `onWarning`, never silently trimmed.
  */
-import { isInsideDir, join, normalizePath } from '@seanhogg/builderforce-webcontainers-core';
+import { isInsideDir, join, normalizePath, type WorkspaceReader } from '@seanhogg/builderforce-webcontainers-core';
+import { workspaceLinkResolver } from '../shared/workspaceProjectLinks.js';
 import {
   localLinkTargets, MAX_LINKED_PACKAGES, ownerCandidates, OWNER_WALK_PROBES_PER_ROOT, PROBES_PER_ROOT, pickTsconfig, readCappedJsonc, readCappedManifest,
   serviceTsconfigTargets, tsconfigParent,
 } from '../shared/localLinks.js';
 
-/** The slice of the file system this reads. */
-export interface ManifestReader {
-  readText(path: string): string | undefined;
-  isFile(path: string): boolean;
+/** The slice of the file system this reads (`entries`: to list a pnpm workspace's projects). */
+export interface ManifestReader extends WorkspaceReader {
   isDirectory(path: string): boolean;
 }
 
@@ -65,6 +65,7 @@ export function linkedPackageDirs(fs: ManifestReader, root: string, workspace: s
   let probes = PROBES_PER_ROOT * MAX_LINKED_PACKAGES; // distinct candidates examined, accepted or refused: the same budget the launcher server spends
   let walks = OWNER_WALK_PROBES_PER_ROOT * MAX_LINKED_PACKAGES; // directories looked at to find the owner of a tsconfig target: a budget of its own
   let truncated = false;
+  const workspaceLinks = workspaceLinkResolver(fs, onWarning);
   /** One candidate directory: false when the cap or the probe budget is spent (nothing further is probed). */
   const consider = (target: string): boolean => {
     if (seen.has(target)) return true;
@@ -82,7 +83,8 @@ export function linkedPackageDirs(fs: ManifestReader, root: string, workspace: s
   };
   for (let i = 0; i < queue.length && !truncated; i++) {
     const manifest = readManifest(fs, queue[i]!);
-    if (manifest) for (const target of localLinkTargets(manifest, queue[i]!)) if (!consider(target)) break;
+    // Its `link:`/`file:` targets, then the pnpm workspace projects its `workspace:` specs name (workspaceProjectLinks.ts).
+    if (manifest) for (const target of [...localLinkTargets(manifest, queue[i]!), ...workspaceLinks(queue[i]!)]) if (!consider(target)) break;
     if (i !== 0 || truncated) continue; // the tsconfig is the service's own: a linked package's is not followed
     const resolved = new Map<string, string | null>();
     const orphans: string[] = [];

@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LAUNCHER_LABELS as labels, formatLabel } from '../../src/launcher/labels.js';
 import type { FilesPlan, FilesProgress, LaunchStep } from '../../src/launcher/page/launchProgress.js';
-import { clockOf, filesPercent, headlineStepOf, loadingStatusOf, megabytesOf, minutesLeft } from '../../src/launcher/page/loadingMath.js';
+import { clockOf, filesPercent, headlineStepOf, loadingStatusOf, minutesLeft } from '../../src/launcher/page/loadingMath.js';
+import * as loadingMath from '../../src/launcher/page/loadingMath.js';
 import { NOT_READ_NAMES_SHOWN } from '../../src/launcher/page/view/filesSection.js';
 import { createLoadingPanel } from '../../src/launcher/page/view/loadingPanel.js';
 
@@ -63,11 +64,13 @@ describe('loadingMath', () => {
     expect(filesPercent(plan, progress(1, 999 * MB, 'api', 'a'))).toBe(100);
     expect(filesPercent(undefined, undefined)).toBe(0);
   });
-  it('clock and megabytes', () => {
+  it('clock', () => {
     expect(clockOf(48_000)).toBe('0:48');
     expect(clockOf(432_000)).toBe('7:12');
-    expect(megabytesOf(27 * MB)).toBe('27');
-    expect(megabytesOf(MB / 2)).toBe('0.5');
+  });
+  // regression: one byte format (2026-12-16). The page's private megabytesOf is gone; every size goes through core's formatBytes.
+  it('regression: loadingMath keeps no size formatter of its own', () => {
+    expect('megabytesOf' in loadingMath).toBe(false);
   });
   it('the headline is the active step, else the first pending, else the last', () => {
     expect(headlineStepOf(steps())?.id).toBe('files');
@@ -94,7 +97,8 @@ describe('loadingPanel', () => {
     expect(items[0]!.getAttribute('aria-current')).toBe('step');
     expect(items[0]!.querySelector('small')!.textContent).toBe('40 / 100');
     expect(root.querySelector('.bf-big strong')!.textContent).toBe(labels.stepFilesActive);
-    expect(root.querySelector('.bf-facts')!.textContent).toBe('40 of 100 files27 of 60 MBfrom C:\\code\\app');
+    // regression: one byte format (2026-12-16). The facts line's sizes are formatBytes output, unit included (`factSize`).
+    expect(root.querySelector('.bf-facts')!.textContent).toBe('40 of 100 files27.0 MB of 60.0 MBfrom C:\\code\\app');
     expect(root.querySelectorAll('.bf-facts b')).toHaveLength(5);
     const rows = Array.from(root.querySelectorAll('.bf-folders tbody tr'));
     expect(rows.map((row) => row.querySelector('td')!.textContent)).toEqual(['api/', 'web/']);

@@ -8,8 +8,10 @@
  * `expandLinkedRoots` turns the page's `first` roots into the same list with each root's linked
  * packages inserted straight after it (and theirs, transitively). Only `link:` and `file:` specs
  * that name a real directory inside the project count (no symlinked directory, no excluded or
- * git-ignored one: those neither use the cap nor are followed); `workspace:` specs are NOT followed
- * (they need the workspace manifest's package list, which is not resolved here), nor are tarballs.
+ * git-ignored one: those neither use the cap nor are followed); tarballs are not. A `workspace:` spec counts as
+ * the pnpm workspace project it names, resolved by `shared/workspaceProjectLinks.ts` over the project on disk
+ * (`projectWorkspaceReader.ts`): the SAME resolution the page's views use to let the service read it, so a service
+ * is never granted a directory this did not read, through the same acceptance.
  * A tsconfig `paths` target counts as the package that OWNS it (the nearest ancestor directory holding a
  * `package.json`, strictly inside the project, never the project root or the service itself), through the
  * same acceptance. Only the SERVICE's tsconfig is read, not a linked package's: the bundler applies only the
@@ -28,7 +30,9 @@ import {
   localLinkTargets, MAX_LINKED_PACKAGES, MAX_MANIFEST_BYTES, normalizeRoot, ownerCandidates, OWNER_WALK_PROBES_PER_ROOT, PROBES_PER_ROOT,
   readCappedJsonc, readCappedManifest, serviceTsconfigTargets, TSCONFIG_NAMES, tsconfigParent,
 } from '../../shared/localLinks.js';
+import { workspaceLinkResolver, type WorkspaceLinkResolver } from '../../shared/workspaceProjectLinks.js';
 import { isExcludedPath, isUnlinkedDirectory } from './projectFiles.js';
+import { projectWorkspaceReader } from './projectWorkspaceReader.js';
 import type { ProjectIgnore } from './projectIgnore.js';
 
 const decoder = new TextDecoder('utf-8');
@@ -49,6 +53,8 @@ interface Probes {
   tried: Set<string>;
   left: number;
   walkLeft: number;
+  /** The request's one `workspace:` resolver (project root at `/`). */
+  workspace: WorkspaceLinkResolver;
 }
 
 /** A project-relative path of `name` in folder `rel`. */
@@ -176,7 +182,9 @@ async function linksOf(root: string, rel: string, options: LinkedRootsOptions, p
   const manifest = await readManifest(root, rel, warn);
   if (manifest) {
     // `localLinkTargets` drops absolute paths, tarballs and `..` escapes; the project root itself is never a target.
-    for (const path of localLinkTargets(manifest, rel)) if (!(await consider(path))) break;
+    // Then the workspace projects its `workspace:` specs name (reader space: the project root is `/`).
+    const workspaceLinks = probes.workspace(`/${rel}`).map((dir) => dir.replace(/^\/+/, ''));
+    for (const path of [...localLinkTargets(manifest, rel), ...workspaceLinks]) if (!(await consider(path))) break;
   }
   if (service && rel !== '' && !truncated) {
     const resolved = new Map<string, string | null>();
@@ -206,13 +214,14 @@ export async function expandLinkedRoots(root: string, first: readonly string[], 
   // Every path probed once per request (a package an earlier service linked is already in `result`); the cap and the
   // probe budgets are each service's own, so the links of one service never use up another's.
   const tried = new Set<string>();
+  const workspace = workspaceLinkResolver(projectWorkspaceReader(root), options.onWarning);
   for (const raw of first) {
     const service = normalizeRoot(raw);
     if (service && !tried.has(service)) {
       tried.add(service);
       result.push(service);
     }
-    const probes: Probes = { tried, left: PROBES_PER_ROOT * maxExtra, walkLeft: OWNER_WALK_PROBES_PER_ROOT * maxExtra };
+    const probes: Probes = { tried, left: PROBES_PER_ROOT * maxExtra, walkLeft: OWNER_WALK_PROBES_PER_ROOT * maxExtra, workspace };
     let extra = 0;
     // The service's own links (package.json and tsconfig), then each linked package's package.json links, breadth-first.
     const queue = [service];

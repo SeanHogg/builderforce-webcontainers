@@ -419,7 +419,42 @@ and closing, for a host that lists running servers.
 * **pnpm and yarn.** `pnpm install|add|remove|run|dlx|<script>` and
   `yarn [install]|add|remove|run|dlx|<script>` drive the same installer and script
   runner as npm (`-D`/`--dev` saves to devDependencies), so a README's commands
-  work as written. The tree is npm-style; `pnpm-lock.yaml` and `yarn.lock` are not read.
+  work as written. The tree is npm-style; `yarn.lock` is not read.
+* **pnpm workspaces.** In a directory with a `pnpm-workspace.yaml` at or above it,
+  `pnpm install` installs each workspace project from its `importers.<path>` block
+  of the root `pnpm-lock.yaml` (peer-suffixed snapshots included), into the
+  project's own `node_modules`, with one shared package store. Projects are found
+  by the file's `packages` globs (`!` excludes, `**`). `--filter` (repeatable)
+  takes:
+  - `{./path}`: exactly the project in that directory, nothing below it (pnpm 10
+    behaves the same: `{./agent-runtime}` does not take `agent-runtime/extensions/*`);
+  - `{./path/**}`: the project in that directory and every project below it;
+  - a name or name glob (`@acme/*`; a bare `web` takes the one `@scope/web`);
+  - `name...` (with its workspace dependencies), `name^...` (its dependencies only),
+    `...name` (with its dependents), `...^name` (its dependents only);
+  - `!selector` to leave out what it selects.
+
+  Without a filter every project installs. `--frozen-lockfile` fails, naming each
+  dependency, when a package.json and its lock block disagree (the lock's
+  `overrides` and, with `settings.autoInstallPeers`, a project's own undeclared
+  peers counted as dependencies, as pnpm does). It is never dropped: a lone
+  project with a `pnpm-lock.yaml` installs as a workspace of one, and one
+  without a lock fails, naming the flag. A `workspace:` dependency, or a `link:`
+  version in the lock, is copied from the sibling project, never fetched; a
+  scoped service can also read the linked project's directory, as it can a
+  `link:` target. `--ignore-scripts`
+  skips lifecycle scripts; otherwise only `onlyBuiltDependencies` run theirs.
+  `--prod` skips devDependencies. `patchedDependencies` (from
+  `pnpm-workspace.yaml`, else the lock) are applied to each matching package
+  after it is unpacked (an exact `name@version` key wins over a `name@range`,
+  which wins over a bare `name`): git-style unified diffs as `pnpm patch-commit`
+  writes them, with modified, added, deleted and renamed files. A hunk that does not
+  apply fails the install, naming the patch, the file and the hunk. A patched
+  copy is `name@version(patch_hash=…)`, so it is never kept in place of the
+  published one, or the other way round.
+  `--dir <d>`, `--dir=<d>` and `-C <d>` work before or after the subcommand, for
+  `install`, `run <script>`, `exec` and the `pnpm <script>` shorthand. An
+  unknown option is an error that names it.
 * **Shell (`bfsh`).** Line editing, history, Tab completion, Ctrl-C/Ctrl-D; quotes,
   `$VAR`, `$(…)`, globs, `&&`/`||`/`;`/`&`, pipes and redirects; `if`/`elif`/`else`,
   `while`/`until`, `for`, `case`, functions with `local` and `return`, `{ …; }` and
@@ -894,6 +929,14 @@ delete that file. `attribution: false` always wins over the marker. Don't build
 on the command.
 
 ## Upgrade notes
+
+### Upgrading to 2026.11.71 (launcher size labels)
+
+- Sizes are now formatted by core's `formatBytes` (B, KB, MB, GB, TB), and labels receive the formatted size, unit included. A host that overrides launcher labels must rename:
+  - `factMegabytes` (`{done} of {total} MB`) → `factSize`, with `{done}` and `{total}` now formatted sizes: `'{done} of {total}'`.
+  - `{mb}` → `{size}` in `filesReadSummary`, `launchLogPlan` and `launchLogRead`, and drop any ` MB` after it.
+  - `{maxMegabytes}` → `{maxSize}` in `projectCapped`, and drop the ` MB` after it.
+- Until then an overridden `factMegabytes` is ignored (the English default shows) and a `{mb}` or `{maxMegabytes}` shows literally.
 
 ### Upgrading to 2026.11.65 (launcher plugin schedule)
 

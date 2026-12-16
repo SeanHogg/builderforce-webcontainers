@@ -11,7 +11,7 @@
  * optional allowlist) opts in (installScripts.ts). A package that needs a native
  * addon is mapped to its WebAssembly twin (nativeAddons.ts) or reported.
  */
-import { gunzipWithFallback, type Gunzip } from './gunzip.js';
+import type { Gunzip } from './gunzip.js';
 import type { VirtualFileSystem } from '../vfs.js';
 import { join } from '../paths.js';
 import { RegistryClient, type FetchLike, type PackageCache, type PackageManifest, type Packument } from './registry.js';
@@ -21,11 +21,17 @@ import { childLocation, parentLocation, resolveTree, type ResolvedPackage } from
 import { buildLockfile, lockMatchesPackage, pickLocked, type Lockfile } from './lockfile.js';
 import { loadLockSources, pinRootSpec } from './lockSources.js';
 import { maxSatisfying, satisfies, validRange, valid } from './semver.js';
-import { untar } from './tar.js';
 import { linkBins } from './bins.js';
-import { refuses, type CodeScanner, type ScanIncompletePolicy } from '../system/codeScanner.js';
+import type { CodeScanner, ScanIncompletePolicy } from '../system/codeScanner.js';
 import { handleNativeNeed, nativeNeedOf, type NativeMode, type NativeReason } from './nativeAddons.js';
 import { markInstallScripts, runInstallScripts, type ScriptMode, type ScriptRunner } from './installScripts.js';
+import { copyLocalPackage, localPicks } from './localPicks.js';
+import { InstallBlockedError, unpackTarball, type UnpackContext } from './unpack.js';
+import type { WorkspaceInstallContext } from './workspaceLinks.js';
+import { applyPackagePatch, patchedId, patchesForTree, readAppliedPatches, writeAppliedPatches } from './packagePatches.js';
+
+// Unpacking moved to unpack.ts; these stay importable from here.
+export { InstallBlockedError, unpackTarball, type UnpackContext };
 
 export interface InstallProgress {
   phase: 'resolve' | 'fetch' | 'script' | 'done';
@@ -75,23 +81,12 @@ export interface InstallOptions {
   onScriptOutput?(id: string, stream: 'stdout' | 'stderr', data: string): void;
   /** A package that needs a native addon and has no WebAssembly twin: `warn` (default) or throw `NativeAddonError`. */
   nativeAddons?: NativeMode;
-}
-
-/** A package the code scanner refused (or, under `onScanIncomplete: 'refuse'`, could not finish scanning). Nothing of it was written. */
-export class InstallBlockedError extends Error {
-  constructor(
-    readonly packageName: string,
-    readonly version: string,
-    readonly ruleIds: readonly string[],
-    readonly reason: 'malicious' | 'scan-incomplete' = 'malicious',
-  ) {
-    super(
-      reason === 'malicious'
-        ? `Installing ${packageName}@${version} was refused: the code scanner blocked it (${ruleIds.join(', ') || 'no rule id'}).`
-        : `Installing ${packageName}@${version} was refused: the code scan could not finish.`,
-    );
-    this.name = 'InstallBlockedError';
-  }
+  /**
+   * This install is one project (importer) of a pnpm workspace (`installWorkspace` sets it): the lock is the
+   * workspace root's importer block, `workspace:` dependencies link to the workspace's projects, and a package the
+   * workspace patches (`patchedDependencies`) is patched after it is unpacked.
+   */
+  workspace?: WorkspaceInstallContext;
 }
 
 export interface InstallResult {
@@ -105,21 +100,6 @@ export interface InstallResult {
   bins: Record<string, string>;
   lockfile: Lockfile;
   warnings: string[];
-}
-
-const fatalDecoder = new TextDecoder('utf-8', { fatal: true });
-const BINARY_EXT = /\.(?:png|jpe?g|gif|webp|ico|bmp|wasm|node|gz|tgz|zip|br|woff2?|ttf|otf|eot|pdf|mp[34]|webm|ogg|wav|bin|dat)$/i;
-
-/** Store text as strings (what the module loader reads), binaries as bytes. */
-function decodeIfText(path: string, data: Uint8Array): string | Uint8Array {
-  if (BINARY_EXT.test(path)) return data.slice();
-  const head = data.subarray(0, 8000);
-  if (head.includes(0)) return data.slice();
-  try {
-    return fatalDecoder.decode(data);
-  } catch {
-    return data.slice();
-  }
 }
 
 /** Highest version allowed by `range` (or a dist-tag), preferring `latest` as npm does. */
@@ -216,7 +196,8 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     writeJson(fs, pkgPath, pkg);
   }
 
-  const { lock, locked, rootVersions, writeLock } = loadLockSources(fs, base, client.registry, options.npmrc, options.ci);
+  const { workspace } = options;
+  const { lock, locked, rootVersions, rootLinks, writeLock } = loadLockSources(fs, base, client.registry, options.npmrc, options.ci, workspace);
   if (options.ci) {
     if (!lock) throw new Error('npm ci needs a package-lock.json (lockfileVersion 2 or 3).');
     if (!lockMatchesPackage(lock, pkg)) throw new Error('package.json and package-lock.json are out of sync. Run npm install to update the lockfile.');
@@ -224,31 +205,12 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   }
 
   const picks = new Map<string, Promise<PackageManifest>>();
-  /** A `link:` / `file:` directory: its package.json is read from disk, relative to the package that declares it. */
-  const pickLocal = (spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
-    const label = `"${spec.name}@link:${spec.local}"`;
-    const from = owner ? owner.manifest.localDir : base;
-    if (!from) return Promise.reject(new Error(`${label}: a registry package cannot depend on a local directory.`));
-    const dir = join(from, spec.local!);
-    if (dir === base) return Promise.reject(new Error(`${label}: points back at the project itself.`));
-    const local = readJson<PackageJson>(fs, join(dir, 'package.json'));
-    if (!local) return Promise.reject(new Error(`${label}: no package.json at ${dir}.`));
-    return Promise.resolve({
-      name: spec.name,
-      version: local.version ?? '0.0.0',
-      dependencies: local.dependencies,
-      optionalDependencies: local.optionalDependencies,
-      peerDependencies: local.peerDependencies,
-      peerDependenciesMeta: local.peerDependenciesMeta as PackageManifest['peerDependenciesMeta'],
-      bin: local.bin,
-      os: local.os as string[] | undefined,
-      cpu: local.cpu as string[] | undefined,
-      engines: local.engines as Record<string, string> | undefined,
-      dist: { tarball: spec.local! },
-      localDir: dir,
-    });
-  };
+  const { pickLocal, pickWorkspace } = localPicks(fs, base, workspace);
+  /** A dependency missing from the lock fails instead of reaching the registry: `npm ci`, `pnpm install --frozen-lockfile`. */
+  const lockedOnly = options.ci ? 'package-lock.json. Run npm install to update it.' : workspace?.frozen ? 'pnpm-lock.yaml (--frozen-lockfile).' : undefined;
   const pick = (declared: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> => {
+    const lockedLink = owner ? undefined : rootLinks.get(declared.name);
+    if (lockedLink !== undefined || declared.workspace !== undefined) return pickWorkspace(declared, lockedLink);
     if (declared.local) return pickLocal(declared, owner);
     const spec = owner ? declared : pinRootSpec(declared, rootVersions); // the root gets exactly what the lock chose
     const key = `${spec.registryName}@${spec.range}`;
@@ -256,7 +218,7 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
     if (!pending) {
       const hit = pickLocked(locked, spec.registryName, spec.range);
       if (hit) pending = Promise.resolve(hit);
-      else if (options.ci) pending = Promise.reject(new Error(`${key} is missing from package-lock.json. Run npm install to update it.`));
+      else if (lockedOnly) pending = Promise.reject(new Error(`${key} is missing from ${lockedOnly}`));
       else pending = client.packument(spec.registryName).then((p) => {
         const manifest = p.versions[chooseVersion(p, spec.range)]!;
         return { ...manifest, name: manifest.name ?? spec.registryName };
@@ -271,20 +233,24 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   const tree = await resolveTree({
     root: pkg,
     pick,
-    prefetch: (spec) => void (pickLocked(locked, spec.registryName, spec.range) || options.ci || client.packument(spec.registryName).catch(() => undefined)),
+    // A workspace project (or a dependency the lock links) is never on the registry; a locked-only install never asks it.
+    prefetch: (spec) => void (spec.workspace !== undefined || rootLinks.has(spec.name) || pickLocked(locked, spec.registryName, spec.range) || lockedOnly || client.packument(spec.registryName).catch(() => undefined)),
     production: options.production,
     warn: (message) => warnings.push(message),
     onResolved: ({ name, version }) => progress({ phase: 'resolve', package: `${name}@${version}`, done: ++resolved, total: resolved }),
   });
   signal?.throwIfAborted();
+  // A patched copy is `name@version(patch_hash=…)`: never kept in place of the unpatched one, nor the other way round.
+  const patches = patchesForTree(tree.values(), workspace?.patches);
+  const applied = readAppliedPatches(fs, base);
 
-  // Prune: anything not in the tree, or there at another version, goes (shallow first).
+  // Prune: anything not in the tree, or there at another version (or with another patch), goes (shallow first).
   let removed = 0;
   for (const [location, id] of [...installedPackages(fs, base)].sort(([a], [b]) => a.length - b.length)) {
     const dir = join(base, location);
     if (!fs.exists(dir)) continue; // went with an enclosing package
     const want = tree.get(location);
-    if (!want || id !== `${want.manifest.name}@${want.manifest.version}`) {
+    if (!want || patchedId(id, applied.get(location)) !== patchedId(`${want.manifest.name}@${want.manifest.version}`, patches.get(location)?.hash)) {
       fs.rm(dir);
       removed++;
     }
@@ -294,8 +260,9 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   const missing = [...tree.values()].filter((node) => node.manifest.localDir || !fs.isFile(join(base, node.location, 'package.json')));
   let fetched = 0;
   const shipped = new Map<string, string[]>();
-  await pool(missing, options.concurrency ?? 8, async (node) => {
+  const installOne = async (node: ResolvedPackage): Promise<void> => {
     signal?.throwIfAborted();
+    applied.delete(node.location); // replaced below: unpatched until a patch is applied to it
     if (node.manifest.localDir) {
       // The project's own source, not a registry download: the code scanner does not gate it.
       copyLocalPackage(fs, node.manifest.localDir, join(base, node.location));
@@ -311,9 +278,19 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
       version: node.manifest.version,
       warn: (message) => warnings.push(message),
     });
+    const patch = patches.get(node.location);
+    if (patch) {
+      applyPackagePatch(fs, join(base, node.location), patch);
+      applied.set(node.location, patch.hash);
+    }
     shipped.set(node.location, paths);
     progress({ phase: 'fetch', package: `${node.name}@${node.manifest.version}`, done: ++fetched, total: missing.length });
-  });
+  };
+  try {
+    await pool(missing, options.concurrency ?? 8, installOne);
+  } finally {
+    writeAppliedPatches(fs, base, applied); // even after a failure: the record follows what is on disk
+  }
 
   const runScripts = options.scripts === 'run' && !!options.scriptRunner;
   if (options.scripts === 'run' && !options.scriptRunner) warnings.push(`scripts: 'run' needs a scriptRunner; install scripts were skipped`);
@@ -345,73 +322,6 @@ export async function installPackages(options: InstallOptions): Promise<InstallR
   if (writeLock) writeJson(fs, join(base, 'package-lock.json'), lockfile); // a pnpm project's lock is pnpm-lock.yaml: no package-lock.json beside it
   progress({ phase: 'done', done: tree.size, total: tree.size });
   return { added: missing.length, removed, total: tree.size, bins, lockfile, warnings };
-}
-
-/** What `unpackTarball` needs to gate a package on the code scanner. */
-export interface UnpackContext {
-  scanner?: CodeScanner;
-  onScanIncomplete: ScanIncompletePolicy;
-  /** Default: fflate. */
-  gunzip?: Gunzip;
-  signal?: AbortSignal;
-  name: string;
-  version: string;
-  warn(message: string): void;
-}
-
-/** Ask the scanner about a package's text files; throw before anything is written when it must not install. */
-async function gate(files: readonly { path: string; content: string | Uint8Array }[], ctx: UnpackContext): Promise<void> {
-  const subjects = files.filter((file) => typeof file.content === 'string').map((file) => ({ ...file, packageName: ctx.name, packageVersion: ctx.version }));
-  const verdicts = await ctx.scanner!.scan('install', subjects, ctx.signal);
-  const blocked = verdicts.filter(refuses);
-  if (blocked.length) throw new InstallBlockedError(ctx.name, ctx.version, [...new Set(blocked.flatMap((v) => v.ruleIds))]);
-  // A verdict missing for a file is as incomplete as one that says so: never read as clean.
-  if (verdicts.length < subjects.length || verdicts.some((v) => !v.complete)) {
-    if (ctx.onScanIncomplete === 'refuse') throw new InstallBlockedError(ctx.name, ctx.version, [], 'scan-incomplete');
-    ctx.warn(`the code scan of ${ctx.name}@${ctx.version} could not finish`);
-  }
-}
-
-/** gunzip + untar into `dir`, stripping the archive's top folder (`package/`). With a scanner, nothing is written until it clears the package. */
-export async function unpackTarball(fs: VirtualFileSystem, dir: string, tgz: Uint8Array, ctx?: UnpackContext): Promise<string[]> {
-  const entries = untar(await gunzipWithFallback(ctx?.gunzip, tgz, ctx ? `${ctx.name}@${ctx.version}` : dir, ctx?.signal));
-  ctx?.signal?.throwIfAborted(); // aborted while inflating: nothing is scanned or written
-  const files: { path: string; content: string | Uint8Array }[] = [];
-  let manifest: Uint8Array | undefined;
-  for (const entry of entries) {
-    if (entry.type !== 'file') continue;
-    const relative = entry.path.split('/').slice(1).join('/');
-    if (!relative || relative.split('/').includes('..')) continue;
-    // package.json goes last: its presence is what marks the package as installed.
-    if (relative === 'package.json') manifest = entry.data;
-    else files.push({ path: relative, content: decodeIfText(relative, entry.data) });
-  }
-  if (!manifest) throw new Error(`The tarball for ${dir} has no package.json.`);
-  const manifestFile = { path: 'package.json', content: decodeIfText('package.json', manifest) };
-  if (ctx?.scanner) await gate([...files, manifestFile], ctx);
-  for (const file of files) fs.writeFile(join(dir, file.path), file.content);
-  fs.writeFile(join(dir, manifestFile.path), manifestFile.content);
-  return [...files.map((file) => file.path), manifestFile.path]; // what the package ships (native-addon detection)
-}
-
-const LOCAL_SKIPPED = new Set(['node_modules', '.git']);
-
-/**
- * Copy a local directory dependency into `dest`, as npm's `install-links` does: the package's own
- * dependencies resolve through the normal tree. What an earlier copy left is replaced, but the
- * `node_modules` the tree placed inside `dest` stays. package.json goes last, as in `unpackTarball`.
- */
-function copyLocalPackage(fs: VirtualFileSystem, src: string, dest: string): void {
-  for (const name of fs.readdir(dest)) if (name !== 'node_modules') fs.rm(join(dest, name));
-  const walk = (from: string, to: string, top: boolean) => {
-    for (const { name, kind } of fs.entries(from)) {
-      if (LOCAL_SKIPPED.has(name) || (top && name === 'package.json')) continue;
-      if (kind === 'directory') walk(join(from, name), join(to, name), false);
-      else fs.writeFile(join(to, name), fs.readFile(join(from, name)) ?? '');
-    }
-  };
-  walk(src, dest, true);
-  fs.writeFile(join(dest, 'package.json'), fs.readFile(join(src, 'package.json')) ?? '{}');
 }
 
 /** Rebuild every `.bin` directory from the tree; returns the top-level bins. */

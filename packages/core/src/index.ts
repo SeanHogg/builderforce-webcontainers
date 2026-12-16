@@ -57,6 +57,9 @@ export type { VueCompilerSfcLike, VueDescriptor } from './vueCompiler.js';
 export { createSvelteCompiler } from './svelteCompiler.js';
 export type { SvelteCompilerLike } from './svelteCompiler.js';
 export { contentHash } from './hash.js';
+/** THE byte-count formatter: every byte size the runtime shows goes through it. */
+export { formatBytes, byteSize, BYTE_SIZE_UNITS } from './formatBytes.js';
+export type { ByteSize, ByteSizeUnit } from './formatBytes.js';
 /** Synchronous digests (md5, sha1, sha2): the browser runtime derives per-application preview origins with sha256. */
 export { hashAlgorithm } from './node/hashes.js';
 export { aggregateResources, CpuMeter, createUsageSampler, probeAgentMemory, probeHeap, realmCpuMs, realmUsage } from './node/resourceUsage.js';

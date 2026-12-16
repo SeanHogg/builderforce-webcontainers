@@ -5,10 +5,11 @@
  * "Copy diagnostics" prints under "Launch timings": the plan's totals and each step's start and duration.
  * No DOM and no clock of its own: `now` and `write` are given, so every line is tested with a fake clock.
  */
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, type LauncherLabels } from '../labels.js';
 import type { ServiceSnapshot } from '../../app/types.js';
 import type { FilesPlan, FilesProgress, LaunchStep, LaunchStepId, PlannedService } from './launchProgress.js';
-import { clockOf, filesPercent, formatCount, megabytesOf, stepName, type LoadingOutcome } from './loadingMath.js';
+import { clockOf, filesPercent, formatCount, stepName, type LoadingOutcome } from './loadingMath.js';
 
 /** The log's service id: the Logs panel and the diagnostics print it as `[launcher]`. */
 export const LAUNCH_LOG_ID = 'launcher';
@@ -63,7 +64,7 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
   return {
     plan(plan: FilesPlan): void {
       timings.plan = { files: plan.totalFiles, bytes: plan.totalBytes, folders: plan.folders.length };
-      line(formatLabel(labels.launchLogPlan, { files: formatCount(plan.totalFiles), mb: megabytesOf(plan.totalBytes), folders: formatCount(plan.folders.length) }));
+      line(formatLabel(labels.launchLogPlan, { files: formatCount(plan.totalFiles), size: formatBytes(plan.totalBytes), folders: formatCount(plan.folders.length) }));
     },
     /** One line each time another 10% of the read is passed (a jump over several gives one line, at the latest). */
     progress(plan: FilesPlan | undefined, progress: FilesProgress): void {
@@ -75,7 +76,7 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
           pct,
           done: formatCount(progress.files),
           total: formatCount(plan.totalFiles),
-          mb: megabytesOf(progress.bytes),
+          size: formatBytes(progress.bytes),
           folder: folderOf(progress.folder),
         }),
       );

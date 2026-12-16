@@ -114,7 +114,7 @@ export interface ShellLabels {
   declinedServices: string;
   dotnetDeclined: string;
   skippedFile: string;
-  /** The project-wide cap was reached. `{count}`, `{maxFiles}`, `{maxMegabytes}`. */
+  /** The project-wide cap was reached. `{count}`, `{maxFiles}`, `{maxSize}` (formatted by `formatBytes`, unit included). */
   projectCapped: string;
   liveSyncStopped: string;
   missingToken: string;
@@ -203,7 +203,7 @@ export const SHELL_LABELS: Readonly<ShellLabels> = {
   declinedServices: 'Some services cannot run in the browser, so nothing was started.',
   dotnetDeclined: 'The .NET runtime bundle is not available: {reason}',
   skippedFile: 'Not loaded (over a size cap, or outside the project): {path}',
-  projectCapped: '{count} more files not loaded: the project is over the launcher limit of {maxFiles} files or {maxMegabytes} MB. Launch the app folder itself rather than a parent folder.',
+  projectCapped: '{count} more files not loaded: the project is over the launcher limit of {maxFiles} files or {maxSize}. Launch the app folder itself rather than a parent folder.',
   liveSyncStopped: 'Live sync stopped: {message}',
   missingToken: 'This launch link has no token. Open the exact link the launcher printed.',
   launchEnded: 'This launch has ended: the launcher was restarted. Open the new link bfwc-launch printed.',

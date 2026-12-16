@@ -3,9 +3,10 @@
  * the file being read and what is not read. Presentational; `update` changes text, widths and classes in place,
  * and the folder table is rebuilt only when the plan changes, never per progress tick.
  */
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import type { FilesPlan, FilesProgress, PlannedFolder } from '../launchProgress.js';
-import { folderCountsOf, formatCount, megabytesOf } from '../loadingMath.js';
+import { folderCountsOf, formatCount } from '../loadingMath.js';
 import { el, replaceChildren, type Child } from './dom.js';
 
 /** How many skipped names the "Not read" line spells out before "and N more". */
@@ -43,9 +44,9 @@ export interface FilesSectionProps {
 
 export function createFilesSection(labels: LauncherLabels) {
   const factFiles = factOf(labels.factFiles);
-  const factMb = factOf(labels.factMegabytes);
+  const factSize = factOf(labels.factSize);
   const factFrom = factOf(labels.factFrom);
-  const facts = el('div', { className: 'bf-facts', attrs: { hidden: '' } }, [factFiles.node, factMb.node, factFrom.node]);
+  const facts = el('div', { className: 'bf-facts', attrs: { hidden: '' } }, [factFiles.node, factSize.node, factFrom.node]);
   const folderBody = el('tbody');
   const folders = el('table', { className: 'bf-folders', attrs: { 'aria-label': labels.foldersTable, hidden: '' } }, [
     el('thead', {}, [
@@ -118,8 +119,8 @@ export function createFilesSection(labels: LauncherLabels) {
       if (plan) {
         setText(factFiles.bolds.done, number(progress?.files ?? 0));
         setText(factFiles.bolds.total, number(plan.totalFiles));
-        setText(factMb.bolds.done, megabytesOf(progress?.bytes ?? 0));
-        setText(factMb.bolds.total, megabytesOf(plan.totalBytes));
+        setText(factSize.bolds.done, formatBytes(progress?.bytes ?? 0));
+        setText(factSize.bolds.total, formatBytes(plan.totalBytes));
         setText(factFrom.bolds.root, plan.root);
       }
       now.hidden = !progress;

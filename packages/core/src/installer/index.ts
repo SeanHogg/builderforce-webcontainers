@@ -15,6 +15,16 @@ export { resolveTree, childLocation, parentLocation, PLATFORM } from './tree.js'
 export type { ResolvedPackage, ResolveTreeOptions } from './tree.js';
 export { parseLockfile, buildLockfile, lockMatchesPackage } from './lockfile.js';
 export type { Lockfile, LockEntry } from './lockfile.js';
+export { installWorkspace, OutdatedLockfileError } from './workspaceInstall.js';
+export type { WorkspaceInstallOptions, WorkspaceInstallResult } from './workspaceInstall.js';
+export { parsePnpmWorkspace, findWorkspaceRoot, workspaceProjects, PNPM_WORKSPACE_FILE } from './pnpmWorkspace.js';
+export type { PnpmWorkspaceConfig, WorkspaceProject, WorkspaceReader } from './pnpmWorkspace.js';
+export { selectProjects, parseSelector, workspaceDependencies } from './workspaceFilter.js';
+export type { ProjectSelector, Selection } from './workspaceFilter.js';
+export { applyPatch, applyFilePatch, parsePatch, PatchError } from './applyPatch.js';
+export type { FilePatch, Hunk, HunkLine } from './applyPatch.js';
+export { patchHash, loadPackagePatches } from './packagePatches.js';
+export type { PackagePatch } from './packagePatches.js';
 export { parseInstallSpec, parseDependency } from './spec.js';
 export type { ParsedSpec, PackageJson } from './spec.js';
 export { normalizeBin, readBinLink, binShim, linkBins } from './bins.js';

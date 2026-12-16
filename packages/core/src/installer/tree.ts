@@ -117,7 +117,7 @@ function dependenciesOf(m: PackageJson | PackageManifest, isRoot: boolean, produ
 
 /** A native-binary package's wasm twin when one fits the range (`wasmBuilds.ts`), else the package itself. */
 async function pickPreferringWasm(options: ResolveTreeOptions, spec: ParsedSpec, owner?: ResolvedPackage): Promise<PackageManifest> {
-  const twin = spec.local ? undefined : wasmBuildOf(spec);
+  const twin = spec.local || spec.workspace !== undefined ? undefined : wasmBuildOf(spec); // a local or workspace project is used as it is
   if (twin) {
     try {
       return await options.pick(twin, owner);

@@ -17,11 +17,12 @@ async function setup(files: Record<string, string>, cwd = '/app') {
 const lib = (extra: object = {}) => JSON.stringify({ name: 'lib', version: '1.2.3', dependencies: { leaf: '^1.0.0' }, ...extra });
 
 describe('link: and file: directory dependencies', () => {
-  it('parses a directory, and still declines a tarball, git and workspace spec', () => {
+  it('parses a directory, and still declines a tarball and git spec', () => {
     expect(parseDependency('lib', 'link:../lib')).toMatchObject({ name: 'lib', local: '../lib' });
     expect(parseDependency('lib', 'file:../lib')).toMatchObject({ local: '../lib' });
     expect(() => parseDependency('lib', 'file:../lib.tgz')).toThrow(/only registry packages/);
-    expect(() => parseDependency('lib', 'workspace:*')).toThrow(/only registry packages/);
+    // regression: pnpm workspaces (2026-12-16). A `workspace:` spec is a workspace project to link, no longer declined.
+    expect(parseDependency('lib', 'workspace:*')).toMatchObject({ name: 'lib', registryName: 'lib', workspace: '*' });
     expect(() => parseDependency('lib', 'git+https://x/y.git')).toThrow(/only registry packages/);
   });
 

@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { dirStats, timeCommand } from './lib/timing.mjs';
+import { formatBytes } from '../../packages/core/src/formatBytes.ts';
 
 const SCHEMA_VERSION = 1;
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -192,7 +193,7 @@ async function main() {
     const d = await measureDist(pkg);
     dist[pkg.name] = d;
     console.log(
-      `  ${pkg.name.padEnd(8)} ${d.fileCount} files  ${(d.totalBytes / 1024).toFixed(1)} KiB  (${d.path})`
+      `  ${pkg.name.padEnd(8)} ${d.fileCount} files  ${formatBytes(d.totalBytes)}  (${d.path})`
     );
   }
 

@@ -61,7 +61,7 @@ describe('sibling services of one application', () => {
       [`${WS}/api/package.json`]: manifest({ x: 'link:../packages/x' }),
       [`${WS}/packages/x/package.json`]: manifest({}),
     });
-    const fs = { readText: (path: string) => (reads.push(path), base.readText(path)), isFile: (path: string) => base.isFile(path), isDirectory: (path: string) => base.isDirectory(path) };
+    const fs = { readText: (path: string) => (reads.push(path), base.readText(path)), isFile: (path: string) => base.isFile(path), isDirectory: (path: string) => base.isDirectory(path), entries: (path: string) => base.entries(path) };
     expect(linkedPackageDirs(fs, `${WS}/frontend`, WS, (dir) => dir !== `${WS}/api`)).toEqual([]);
     expect(reads).toEqual([`${WS}/frontend/package.json`]);
   });

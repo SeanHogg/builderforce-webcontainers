@@ -25,6 +25,14 @@ export const wantsInstallScripts = (ctx: Pick<CommandContext, 'env'>, { flags, v
 export function installScriptOptions(ctx: CommandContext, shell: Shell, input: JobInput, given: ScriptFlags): Partial<InstallOptions> {
   if (!wantsInstallScripts(ctx, given)) return {};
   const allow = (given.values['scripts-allow'] ?? ctx.env.npm_config_scripts_allow ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  return { scripts: 'run', ...installScriptRunner(ctx, shell, input), scriptAllowlist: allow.length ? allow : undefined };
+}
+
+/**
+ * How an install script runs (`bfsh -c <script>` in the package directory with npm's lifecycle environment) and where
+ * its output goes. The ONE runner: `npm install` and `pnpm install` (which chooses its own allowlist) both use it.
+ */
+export function installScriptRunner(ctx: CommandContext, shell: Shell, input: JobInput): Pick<InstallOptions, 'scriptRunner' | 'onScriptOutput'> {
   const scriptRunner: ScriptRunner = ({ package: id, stage, command, cwd, onOutput }) => {
     const [name = '', version = ''] = id.split(/(?<=.)@/);
     const child = shell.fork({
@@ -45,9 +53,7 @@ export function installScriptOptions(ctx: CommandContext, shell: Shell, input: J
     return child.exec(command, { stdout: (chunk) => onOutput('stdout', text(chunk)), stderr: (chunk) => onOutput('stderr', text(chunk)), isTerminal: false }, input, ctx.signal);
   };
   return {
-    scripts: 'run',
     scriptRunner,
-    scriptAllowlist: allow.length ? allow : undefined,
     onScriptOutput: (id, stream, data) => (stream === 'stdout' ? ctx.io.stdout(data) : ctx.io.stderr(data)),
   };
 }

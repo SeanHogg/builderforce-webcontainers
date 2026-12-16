@@ -310,6 +310,7 @@ describe('scan lines in streamProjectTree', () => {
     let clock = 0;
     await linesOf(root, undefined, undefined, [], undefined, undefined, undefined, { now: () => (clock += 1000), onLog: (line) => logs.push(line) });
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/^\[bfwc-launch\] files plan: 4 files, 0\.0 MB in 3 folders; walk\+select took \d+\.\d s$/);
+    // regression: one byte format (2026-12-16): a few small files read in bytes, never `0.0 MB`.
+    expect(logs[0]).toMatch(/^\[bfwc-launch\] files plan: 4 files, 7 B in 3 folders; walk\+select took \d+\.\d s$/);
   });
 });

@@ -61,8 +61,10 @@ function resolveLink(from: string, spec: string): string | null {
 /**
  * The directories `manifest` (a parsed `package.json`, any value) links from the posix directory `fromDir`, in manifest
  * order (dependencies, devDependencies, optionalDependencies), possibly repeated, never `fromDir` itself.
- * `workspace:` specs, tarballs (`.tgz`/`.tar.gz`/`.tar`), absolute paths, non-string specs and links that climb above a
- * relative `fromDir` are dropped.
+ * Tarballs (`.tgz`/`.tar.gz`/`.tar`), absolute paths, non-string specs and links that climb above a relative `fromDir`
+ * are dropped. A `workspace:` spec is not a path: it names a project of the pnpm workspace, which only a reader of the
+ * workspace's project list can resolve, so it is left to `workspaceProjectLinks.ts`, which the launcher server and the
+ * page's views both use.
  */
 export function localLinkTargets(manifest: unknown, fromDir: string): string[] {
   if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return [];

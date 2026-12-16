@@ -12,7 +12,7 @@
  * Host side: {@link hostPackHolder} (a Blob when the page can have Workers, else the
  * default ArrayBuffer). Worker side: {@link openPackContents}.
  */
-import { bufferAppender, bufferHolder, packContentsOffset, type HeldPack, type PackAppender, type PackContents, type PackHolder, type PackPartsAppender, type PackPartsHolder } from '@seanhogg/builderforce-webcontainers-core';
+import { bufferAppender, bufferHolder, formatBytes, packContentsOffset, type HeldPack, type PackAppender, type PackContents, type PackHolder, type PackPartsAppender, type PackPartsHolder } from '@seanhogg/builderforce-webcontainers-core';
 import { BlobContentStore } from './contentStore.js';
 import { storePackAppender, storePackHolder, storePartsAppender, storePartsHolder } from './storedPack.js';
 
@@ -20,8 +20,6 @@ import { storePackAppender, storePackHolder, storePartsAppender, storePartsHolde
 export interface SyncBlobReader {
   readAsArrayBuffer(blob: Blob): ArrayBuffer;
 }
-
-const MB = 1024 * 1024;
 
 /** One window of the Blob is read at a time: big enough that neighbouring small files (a package's) share a read, small enough to stay cheap. */
 export const WINDOW_BYTES = 2 * 1024 * 1024;
@@ -74,7 +72,7 @@ export class BlobPackContents implements PackContents {
     } catch (cause) {
       // The browser's own error ("The requested file could not be read, typically due to permission problems") names no cause.
       const reason = cause instanceof Error ? cause.message : String(cause);
-      throw new Error(`The project files could not be read: the browser could not store the project files (${(this.byteLength / MB).toFixed(1)} MB) in its file store, so this process cannot open them. Free browser storage or reduce the project size. (${reason})`, { cause });
+      throw new Error(`The project files could not be read: the browser could not store the project files (${formatBytes(this.byteLength)}) in its file store, so this process cannot open them. Free browser storage or reduce the project size. (${reason})`, { cause });
     }
   }
 

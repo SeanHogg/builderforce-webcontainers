@@ -62,12 +62,6 @@ export function clockOf(elapsedMs: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** Megabytes with no decimals (one for under 10), for the facts line. */
-export function megabytesOf(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return mb < 10 ? mb.toFixed(1) : String(Math.round(mb));
-}
-
 /** The step the headline names: the active one, else the first not done, else the last. */
 export function headlineStepOf(steps: readonly LaunchStep[]): LaunchStep | undefined {
   return steps.find((step) => step.state === 'active' || step.state === 'failed') ?? steps.find((step) => step.state === 'pending') ?? steps[steps.length - 1];

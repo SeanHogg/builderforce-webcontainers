@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatBytes } from '../../core/src/formatBytes.ts';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = join(packageDir, 'rust-fixtures');
@@ -29,6 +30,6 @@ mkdirSync(out, { recursive: true });
 for (const name of ['todo_service.wasm', 'hello.wasm']) {
   const built = join(fixtures, 'target', TARGET, 'release', name);
   copyFileSync(built, join(out, name));
-  console.log(`${name}: ${(statSync(built).size / 1024).toFixed(1)} KiB`);
+  console.log(`${name}: ${formatBytes(statSync(built).size)}`);
 }
 console.log(`built in ${((Date.now() - started) / 1000).toFixed(1)}s → ${out}`);

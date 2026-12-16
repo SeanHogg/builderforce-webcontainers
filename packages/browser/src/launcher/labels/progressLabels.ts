@@ -29,7 +29,8 @@ export interface ProgressLabels {
   filesRead: string;
   /** Facts line. `{done}` and `{total}` (numbers are shown bold). */
   factFiles: string;
-  factMegabytes: string;
+  /** Facts line. `{done}` and `{total}` are sizes already formatted by core's `formatBytes` (`12.4 MB`), shown bold. */
+  factSize: string;
   /** `{root}`: the project directory. */
   factFrom: string;
   /** Folder table: group name, column heads, and the root's own files. */
@@ -40,7 +41,7 @@ export interface ProgressLabels {
   folderRoot: string;
   /** Folder row count. `{done}`, `{total}`. */
   folderCount: string;
-  /** After the files step: the one line left of the read. `{files}`, `{mb}`. */
+  /** After the files step: the one line left of the read. `{files}`, `{size}` (formatted by `formatBytes`, unit included). */
   filesReadSummary: string;
   /** The services table the centre shows after the files step: its name and column heads. */
   serviceStepTable: string;
@@ -93,9 +94,9 @@ export interface ProgressLabels {
   stateStopping: string;
   stateStopped: string;
   stateFailed: string;
-  /** Launch log lines (the Logs panel, `[launcher]`). `{files}`, `{mb}`, `{folders}`. */
+  /** Launch log lines (the Logs panel, `[launcher]`). `{files}`, `{size}` (formatted, unit included), `{folders}`. */
   launchLogPlan: string;
-  /** `{pct}`, `{done}`, `{total}`, `{mb}`, `{folder}`. */
+  /** `{pct}`, `{done}`, `{total}`, `{size}` (formatted, unit included), `{folder}`. */
   launchLogRead: string;
   /** `{time}`. */
   launchLogFilesRead: string;
@@ -147,7 +148,7 @@ export const PROGRESS_LABELS: Readonly<ProgressLabels> = {
   timeLeft: 'about {minutes} min left',
   filesRead: 'Files read',
   factFiles: '{done} of {total} files',
-  factMegabytes: '{done} of {total} MB',
+  factSize: '{done} of {total}',
   factFrom: 'from {root}',
   foldersTable: 'Files by folder',
   folderColumn: 'Folder',
@@ -155,7 +156,7 @@ export const PROGRESS_LABELS: Readonly<ProgressLabels> = {
   filesColumn: 'Files',
   folderRoot: '(project root)',
   folderCount: '{done} / {total}',
-  filesReadSummary: '{files} files · {mb} MB read',
+  filesReadSummary: '{files} files · {size} read',
   serviceStepTable: 'Services in this step',
   serviceColumn: 'Service',
   stateColumn: 'State',
@@ -189,8 +190,8 @@ export const PROGRESS_LABELS: Readonly<ProgressLabels> = {
   stateStopping: 'stopping',
   stateStopped: 'stopped',
   stateFailed: 'failed',
-  launchLogPlan: 'plan: {files} files, {mb} MB in {folders} folders',
-  launchLogRead: 'read {pct}% · {done} / {total} files · {mb} MB · now {folder}',
+  launchLogPlan: 'plan: {files} files, {size} in {folders} folders',
+  launchLogRead: 'read {pct}% · {done} / {total} files · {size} · now {folder}',
   launchLogFilesRead: 'files read in {time}',
   launchLogStepStarted: 'step {name} started',
   launchLogStepDone: 'step {name} done in {time}',

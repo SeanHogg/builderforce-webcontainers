@@ -29,7 +29,8 @@ describe('launchLog', () => {
     const { log, lines, at } = make();
     at(5000);
     log.plan(plan);
-    expect(lines).toEqual(['0:05 plan: 16,171 files, 159 MB in 11 folders'.replace('16,171', new Intl.NumberFormat(undefined).format(16171))]);
+    // regression: one byte format (2026-12-16): `{size}` is formatBytes output.
+    expect(lines).toEqual(['0:05 plan: 16,171 files, 159.0 MB in 11 folders'.replace('16,171', new Intl.NumberFormat(undefined).format(16171))]);
   });
 
   it('regression: read progress logs every 10%, once per milestone, with a jump giving one line', () => {
@@ -42,7 +43,7 @@ describe('launchLog', () => {
     log.progress(plan, { files: 6468, bytes: 63 * MB, folder: 'api', path: 'api/a' });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('read 30%');
-    expect(lines[0]).toContain('63 MB');
+    expect(lines[0]).toContain('63.0 MB'); // regression: one byte format (2026-12-16)
     expect(lines[0]).toContain('now api/');
     log.progress(plan, { files: 6500, bytes: 63.5 * MB, folder: 'api', path: 'api/b' });
     expect(lines).toHaveLength(1);
@@ -147,7 +148,7 @@ describe('diagnostics: Launch timings', () => {
       timings: { plan: { files: 100, bytes: 20 * MB, folders: 3 }, steps: [{ id: 'files', startMs: 0, durationMs: 83_000 }, { id: 'build', startMs: 83_000 }], totalMs: 90_000 },
     });
     expect(report).toContain('## Launch timings');
-    expect(report).toContain('Plan: 100 files, 20 MB, 3 folders');
+    expect(report).toContain('Plan: 100 files, 20.0 MB, 3 folders'); // regression: one byte format (2026-12-16)
     expect(report).toContain('- files: start 0:00, took 1:23');
     expect(report).toContain('- build: start 1:23, running');
     expect(report).toContain('Total: 1:30');

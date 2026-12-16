@@ -28,7 +28,7 @@ import { activatePlugins } from './pluginHost.js';
 import { followManifest } from './manifestFollow.js';
 import { messageOf } from '../../app/asyncHelpers.js';
 import { createEnvironmentToolPort } from '../../agents/environmentToolPort.js';
-import { resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
+import { formatBytes, resolveStatePolicy } from '@seanhogg/builderforce-webcontainers-core';
 import { openEnvironmentChannel } from './environmentChannel.js';
 import { launchSchedule } from './launchSchedule.js';
 import type { LogPanel } from './view/logPanel.js';
@@ -127,7 +127,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   loading.filesRead();
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {
-    const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxMegabytes: PROJECT_LIMITS.maxTotalBytes / (1024 * 1024) };
+    const limits = { maxFiles: PROJECT_LIMITS.maxFiles, maxSize: formatBytes(PROJECT_LIMITS.maxTotalBytes) };
     view.problems.add({ severity: 'warning', kind: 'skipped', text: formatLabel(labels.projectCapped, { count: snapshot.capped, ...limits }) });
   }
 

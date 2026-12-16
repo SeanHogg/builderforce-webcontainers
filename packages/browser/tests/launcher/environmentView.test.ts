@@ -104,7 +104,8 @@ describe('regression: Copy diagnostics text is what the page always wrote', () =
     expect(text).toContain('Start error: Could not start: api failed\n\n## Runtime resources\nProcesses: 1\nSummary: builderforce.json has errors.\n\n## Services (2)');
     expect(at('## Launch timings')).toBeGreaterThan(at('## Issues and declines'));
     expect(at('## Launch timings')).toBeLessThan(at('## Logs'));
-    expect(text).toContain('## Launch timings\nPlan: 2 files, 20 MB, 1 folders\n- files: start 0:00, took 0:01\nTotal: 0:02\n\n## Logs');
+    // regression: one byte format (2026-12-16): the plan's size is formatBytes output.
+    expect(text).toContain('## Launch timings\nPlan: 2 files, 20.0 MB, 1 folders\n- files: start 0:00, took 0:01\nTotal: 0:02\n\n## Logs');
   });
 
   it('regression: with nothing yet it says so, and redacts credentials on every line', () => {

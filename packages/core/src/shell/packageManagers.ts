@@ -2,8 +2,9 @@
  * `pnpm` and `yarn`, as front ends to the same installer and script runner
  * `npm` uses: their commands are translated to npm's, so `pnpm add -D x`,
  * `yarn dev` or `pnpm dlx create-vite` behave as a project's README expects.
- * The tree is npm-style (hoisted `node_modules`, `package-lock.json`);
- * `pnpm-lock.yaml` and `yarn.lock` are not read.
+ * The tree is npm-style (hoisted `node_modules`); `yarn.lock` is not read.
+ * `pnpm` reads its own command line first (pnpm.ts: `--dir`, workspace installs
+ * with `--filter`, `run`/`exec` in a directory) and hands the rest to {@link runTranslated}.
  */
 import { join } from '../paths.js';
 import { findPackageScope } from '../node/resolve.js';
@@ -55,21 +56,19 @@ export function translate(manager: Manager, args: string[], ctx: CommandContext)
   return { error: `${manager}: no script or command named "${sub}"` };
 }
 
-function frontEnd(manager: Manager) {
-  return async (ctx: CommandContext, shell: Shell, input: JobInput): Promise<number> => {
-    const plan = translate(manager, ctx.args, ctx);
-    if ('version' in plan) {
-      ctx.io.stdout(`${plan.version}\n`);
-      return 0;
-    }
-    if ('error' in plan) {
-      ctx.io.stderr(`${plan.error}\n`);
-      return 1;
-    }
-    const next = { ...ctx, args: plan.args, name: plan.tool };
-    return plan.tool === 'npm' ? npmCommand(next, shell, input) : npxCommand(next, shell, input);
-  };
+/** Run `ctx.args` as `manager` (in `ctx.cwd`) through its npm translation. */
+export async function runTranslated(manager: Manager, ctx: CommandContext, shell: Shell, input: JobInput): Promise<number> {
+  const plan = translate(manager, ctx.args, ctx);
+  if ('version' in plan) {
+    ctx.io.stdout(`${plan.version}\n`);
+    return 0;
+  }
+  if ('error' in plan) {
+    ctx.io.stderr(`${plan.error}\n`);
+    return 1;
+  }
+  const next = { ...ctx, args: plan.args, name: plan.tool };
+  return plan.tool === 'npm' ? npmCommand(next, shell, input) : npxCommand(next, shell, input);
 }
 
-export const pnpmCommand = frontEnd('pnpm');
-export const yarnCommand = frontEnd('yarn');
+export const yarnCommand = (ctx: CommandContext, shell: Shell, input: JobInput): Promise<number> => runTranslated('yarn', ctx, shell, input);

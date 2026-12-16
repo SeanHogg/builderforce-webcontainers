@@ -2,6 +2,7 @@
  * What the files read says while it walks and probes the tree, before the plan exists (`scan` lines, filesStream.ts), and
  * the one log line it leaves about how long that took. Throttled: a scan line goes out at most every {@link SCAN_INTERVAL_MS}.
  */
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import type { FilesScanLine } from '../filesStream.js';
 import type { FilesPlan, FilesScan } from '../page/launchProgress.js';
 
@@ -32,6 +33,5 @@ export function createScanReporter(now: () => number = Date.now): ScanReporter {
 
 /** The launcher's log line for a plan: its size, and how long the walk and the selection took. */
 export function planLogLine(plan: FilesPlan, elapsedMs: number, cached = false): string {
-  const megabytes = (plan.totalBytes / (1024 * 1024)).toFixed(1);
-  return `[bfwc-launch] files plan: ${plan.totalFiles} files, ${megabytes} MB in ${plan.folders.length} folders; walk+select took ${(elapsedMs / 1000).toFixed(1)} s${cached ? ' (kept from an earlier request)' : ''}`;
+  return `[bfwc-launch] files plan: ${plan.totalFiles} files, ${formatBytes(plan.totalBytes)} in ${plan.folders.length} folders; walk+select took ${(elapsedMs / 1000).toFixed(1)} s${cached ? ' (kept from an earlier request)' : ''}`;
 }

@@ -7,10 +7,11 @@
  * Presentational: it renders from {@link LoadingPanelProps} and nothing else. `update(props)` changes text,
  * widths and classes in place; the step strip is rebuilt only when the step list changes.
  */
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import type { FilesPlan, FilesProgress, LaunchStep } from '../launchProgress.js';
 import { outcomeText } from '../launchLog.js';
-import { clockOf, filesPercent, formatCount, headlineStepOf, megabytesOf, minutesLeft, stepHeadline, stepName, type LoadingOutcome } from '../loadingMath.js';
+import { clockOf, filesPercent, formatCount, headlineStepOf, minutesLeft, stepHeadline, stepName, type LoadingOutcome } from '../loadingMath.js';
 import { stepPercent, type ServiceStepRow } from '../serviceStepRows.js';
 import { createFilesSection } from './filesSection.js';
 import { createServiceStepSection } from './serviceStepSection.js';
@@ -87,7 +88,7 @@ export function createLoadingPanel(labels: LauncherLabels) {
     summary.hidden = !plan;
     if (!plan) return;
     const read = filesDone ? { files: Math.max(progress?.files ?? 0, plan.totalFiles), bytes: Math.max(progress?.bytes ?? 0, plan.totalBytes) } : { files: progress?.files ?? 0, bytes: progress?.bytes ?? 0 };
-    setText(summary, formatLabel(labels.filesReadSummary, { files: formatCount(read.files), mb: megabytesOf(read.bytes) }));
+    setText(summary, formatLabel(labels.filesReadSummary, { files: formatCount(read.files), size: formatBytes(read.bytes) }));
   }
 
   return {

@@ -21,13 +21,14 @@ import {
   type DiagnosticsSection,
   type EnvironmentReportLabels,
 } from '@seanhogg/builderforce-webcontainers-core/app/view';
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import type { PreviewRuntime } from '../../runtimeOptions.js';
 import type { ServiceSnapshot } from '../../app/types.js';
 import { scrubCredentials } from '../../security/securityEvent.js';
 import { projectLauncherEnvironment } from './environmentProjection.js';
 import type { LaunchTimings } from './launchLog.js';
 import type { LaunchHeader, PlanMessage } from './launchPlan.js';
-import { clockOf, megabytesOf } from './loadingMath.js';
+import { clockOf } from './loadingMath.js';
 import type { LogLine } from './logBuffer.js';
 
 /** The report's words: English, whatever language the page speaks. */
@@ -103,7 +104,7 @@ export interface DiagnosticsState {
 function timingsSection(timings: LaunchTimings): DiagnosticsSection {
   const { plan, steps, services = [], totalMs } = timings;
   const lines = [
-    plan ? `Plan: ${plan.files} files, ${megabytesOf(plan.bytes)} MB, ${plan.folders} folders` : 'Plan: (not received)',
+    plan ? `Plan: ${plan.files} files, ${formatBytes(plan.bytes)}, ${plan.folders} folders` : 'Plan: (not received)',
     ...steps.map((step) => `- ${step.id}: start ${clockOf(step.startMs)}, ${step.durationMs === undefined ? 'running' : `took ${clockOf(step.durationMs)}`}`),
     ...services.map((service) => `- service ${service.id}: ${service.event} at ${clockOf(service.atMs)}`),
   ];
