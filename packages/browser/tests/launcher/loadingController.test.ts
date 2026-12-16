@@ -4,6 +4,7 @@
  * A fake view, an injected clock and an injected scheduler: nothing here waits for a real frame.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatBytes } from '@seanhogg/builderforce-webcontainers-core';
 import type { ServiceSnapshot } from '../../src/app/types.js';
 import { DEFAULT_LAUNCHER_LABELS as labels } from '../../src/launcher/labels.js';
 import type { FilesPlan, PlannedService } from '../../src/launcher/page/launchProgress.js';
@@ -150,7 +151,8 @@ describe('loadingController', () => {
     const { controller, view, logLines } = setup();
     controller.onPlan(plan);
     expect(view.logs.append.mock.calls[0]![0]).toMatchObject({ serviceId: 'launcher', source: 'runtime' });
-    expect(logLines().some((text) => text.includes('plan: 100 files, 100 MB in 1 folders'))).toBe(true);
+    // regression: one byte format (2026-12-16): the size is formatBytes(plan.totalBytes), `100.0 MB`.
+    expect(logLines().some((text) => text.includes(`plan: 100 files, ${formatBytes(plan.totalBytes)} in 1 folders`))).toBe(true);
   });
 });
 
