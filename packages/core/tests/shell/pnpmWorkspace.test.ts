@@ -29,7 +29,8 @@ describe('pnpm in a workspace', () => {
     const { kernel } = await workspaceKernel();
     const { output, code } = await sh(kernel, 'pnpm --dir api run hello && pnpm -C api hello && pnpm run --dir=api hello');
     expect(code).toBe(0);
-    expect(output.match(/hello from api/g)).toHaveLength(3);
+    // regression: count the script's own output lines only; each run also prints its header `> echo hello from api`.
+    expect(output.match(/^hello from api\r?$/gm)).toHaveLength(3);
   });
 
   it('finds the workspace from a project directory', async () => {
