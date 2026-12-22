@@ -106,7 +106,7 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   const channel = openEnvironmentChannel({ client, signal: environmentStop.signal, report: (text) => report({ kind: 'error', subject: 'environment', text }) });
   // Plugins hear manifest edits from the ONE change stream below (manifestFollow.ts): no second watcher; none at all without plugins.
   const runningEnvironment = plan.header.environment ?? defaultEnvironment(plan.manifest);
-  const manifests = followManifest(info, plan.manifest, { client, report, page: { addEventListener }, environment: runningEnvironment });
+  const manifests = followManifest(info, plan.manifest, { client, report, page: window, environment: runningEnvironment });
   // Watching starts before the read: an edit made while the project is read reaches the runtime once its files are written.
   const sync = followLiveSync(client, {
     ...(manifests ? { observed: manifests.observed } : {}),
