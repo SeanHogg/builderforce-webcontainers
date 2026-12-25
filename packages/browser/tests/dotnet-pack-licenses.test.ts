@@ -9,11 +9,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// @ts-expect-error a plain build script, without types
+import { missingTexts } from '../scripts/lib/dotnetLicenses.mjs';
 import { DOTNET_BUNDLE, bundleDirOf } from '../src/runtimes/dotnet/dotnetBundle.js';
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
 const RUNTIMES: Record<string, string> = { 'net10.0': '10.0.16', 'net11.0': '11.0.1' };
 const ROSLYN = '5.12.0';
+const EMSCRIPTEN: Record<string, string> = { '10.0.16': '3.1.56', '11.0.1': '6.0.3' };
 const NPGSQL = DOTNET_BUNDLE.packages['npgsql']!.version;
 const OUT = 'browser/dotnet-host/out';
 
@@ -24,6 +27,9 @@ const write = (path: string, text: string) => {
   writeFileSync(at(path), text);
 };
 const read = (path: string) => readFileSync(at(path), 'utf8');
+const wasmProps = (version: string) => `nuget/microsoft.netcore.app.runtime.mono.browser-wasm/${version}/runtimes/browser-wasm/native/src/wasm-props.json`;
+const writeEmscripten = (version: string, emscripten: string) => write(wasmProps(version), JSON.stringify({ items: { EmccProperties: [{ identity: 'RuntimeEmccVersion', value: emscripten }] } }));
+const writeRoslynLock = (version: string) => write('browser/dotnet-host/packages.lock.json', JSON.stringify({ dependencies: Object.fromEntries(DOTNET_BUNDLE.frameworks.map((framework) => [framework, { 'Microsoft.CodeAnalysis.CSharp': { resolved: version } }])) }));
 const pack = () =>
   execFileSync(process.execPath, [join(packageDir, 'scripts/pack-dotnet-runtime.mjs'), '--package', at('browser')], {
     env: { ...process.env, NUGET_PACKAGES: at('nuget') },
@@ -45,9 +51,10 @@ beforeEach(() => {
     write(`nuget/microsoft.netcore.app.runtime.mono.browser-wasm/${version}/THIRD-PARTY-NOTICES.TXT`, `runtime notices ${version}`);
     write(`nuget/microsoft.aspnetcore.app.ref/${version}/LICENSE.txt`, `aspnetcore licence ${version}`);
     write(`nuget/microsoft.aspnetcore.app.ref/${version}/THIRD-PARTY-NOTICES.TXT`, `aspnetcore notices ${version}`);
+    writeEmscripten(version, EMSCRIPTEN[version]!);
   }
   write(`nuget/microsoft.codeanalysis.csharp/${ROSLYN}/ThirdPartyNotices.rtf`, 'roslyn notices');
-  write('browser/dotnet-host/packages.lock.json', JSON.stringify({ dependencies: Object.fromEntries(DOTNET_BUNDLE.frameworks.map((framework) => [framework, { 'Microsoft.CodeAnalysis.CSharp': { resolved: ROSLYN } }])) }));
+  writeRoslynLock(ROSLYN);
   write(`browser/dotnet-host/.work/npgsql-${NPGSQL}-0123456789ab/LICENSE`, 'npgsql licence');
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -61,6 +68,8 @@ describe('the .NET bundle package', () => {
       [`roslyn-${ROSLYN}-LICENSE.txt`]: readFileSync(join(packageDir, 'dotnet-host/licenses/roslyn-LICENSE.txt'), 'utf8'),
       [`roslyn-${ROSLYN}-ThirdPartyNotices.rtf`]: 'roslyn notices',
     };
+    // regression: dotnet.native.js holds Emscripten's JavaScript runtime, and no text named it.
+    for (const version of Object.values(EMSCRIPTEN)) texts[`emscripten-${version}-LICENSE.txt`] = readFileSync(join(packageDir, 'dotnet-host/licenses/emscripten-LICENSE.txt'), 'utf8');
     for (const version of Object.values(RUNTIMES)) {
       texts[`dotnet-runtime-${version}-LICENSE.txt`] = `runtime licence ${version}\r\n`;
       texts[`dotnet-runtime-${version}-THIRD-PARTY-NOTICES.txt`] = `runtime notices ${version}`;
@@ -79,6 +88,44 @@ describe('the .NET bundle package', () => {
   ])('regression: refuses to pack without %s', (missing, message) => {
     rmSync(at(missing), { recursive: true });
     expect(pack).toThrow(message);
+  });
+
+  it('regression: refuses a Roslyn or Emscripten version the kept text was not compared with', () => {
+    // regression: the kept Roslyn text was written under whatever version the lock file named.
+    writeEmscripten('11.0.1', '99.0.0');
+    expect(pack).toThrow(/compared with emscripten .* and the bundle has 99\.0\.0/);
+    writeEmscripten('11.0.1', '6.0.3');
+    write('nuget/microsoft.codeanalysis.csharp/99.0.0/ThirdPartyNotices.rtf', 'roslyn notices');
+    writeRoslynLock('99.0.0');
+    expect(pack).toThrow(/compared with roslyn .* and the bundle has 99\.0\.0/);
+  });
+
+  it('regression: the package check names each missing text, instead of counting files', () => {
+    pack();
+    const pins = { runtimes: RUNTIMES, lock: JSON.parse(read('browser/dotnet-host/packages.lock.json')), npgsql: DOTNET_BUNDLE.packages['npgsql']! };
+    const packed = ['LICENSE', ...readdirSync(at(`${OUT}/licenses`)).map((name) => `licenses/${name}`)];
+    expect(missingTexts(packed, pins)).toEqual([]);
+    for (const name of [`licenses/roslyn-${ROSLYN}-LICENSE.txt`, 'licenses/aspnetcore-11.0.1-LICENSE.txt', 'LICENSE']) {
+      // As many files as before, one of them another.
+      expect(missingTexts(packed.map((path) => (path === name ? 'licenses/other.txt' : path)), pins)).toEqual([name]);
+    }
+    expect(missingTexts(packed.filter((path) => !path.includes('emscripten')), pins)).toHaveLength(1);
+  });
+
+  it('regression: the kept Emscripten licence is the upstream text', () => {
+    // Tags 3.1.56 and 6.0.3 of emscripten-core/emscripten have the same LICENSE.
+    const text = readFileSync(join(packageDir, 'dotnet-host/licenses/emscripten-LICENSE.txt'), 'utf8').replaceAll('\r\n', '\n');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86');
+  });
+
+  it('regression: a release packs and checks the .NET bundle before it publishes anything', () => {
+    // regression: core and browser were on npm and the tag was pushed before the .NET licence check ran.
+    const workflow = readFileSync(join(packageDir, '../../.github/workflows/release.yml'), 'utf8').replaceAll('\r\n', '\n');
+    const job = (name: string) => new RegExp(`^  ${name}:\\n((?:    .*\\n|\\s*\\n|  #.*\\n)*)`, 'm').exec(workflow)![1]!;
+    expect(job('dotnet-gate')).toContain('pnpm check:dotnet-package');
+    expect(job('dotnet-gate')).not.toContain('npm publish');
+    expect(job('publish')).toMatch(/^    needs: \[detect, dotnet-gate\]$/m);
+    expect(job('publish-dotnet-runtime')).toContain("needs.dotnet-gate.result != 'failure'");
   });
 
   it('regression: the kept Roslyn licence is the text of the version the host references', () => {

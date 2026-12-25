@@ -99,7 +99,7 @@ writeFileSync(join(out, 'README.md'), [
   `startPreviewRuntime({ dotnet: { bundleUrl: 'https://<preview origin>/dotnet/${browser.version}/' } });`,
   '```',
   '',
-  `It carries Mono and ASP.NET Core (MIT), Roslyn (MIT) and a patched Npgsql (PostgreSQL License), each under its own license. Their license and notice texts are in \`${LICENSES_DIR}/\`; keep them, and \`LICENSE\`, with any copy you serve:`,
+  `It carries Mono and ASP.NET Core (MIT), Emscripten's JavaScript runtime (MIT), Roslyn (MIT) and a patched Npgsql (PostgreSQL License), each under its own license. Their license and notice texts are in \`${LICENSES_DIR}/\`; keep them, and \`LICENSE\`, with any copy you serve:`,
   '',
   ...texts.map(({ component, name }) => `- ${component}: \`${LICENSES_DIR}/${name}\``),
   '',

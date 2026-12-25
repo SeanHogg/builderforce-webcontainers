@@ -49,8 +49,42 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "version=$(node -p "require('./packages/browser/package.json').version")" >> "$GITHUB_OUTPUT"
 
-  publish:
+  # npm takes a version once and the tag stays, so whether the .NET bundle can be packed with every licence text is
+  # settled before anything is published. The bundle that ships is built again, from the tag.
+  dotnet-gate:
+    name: The .NET bundle packs
     needs: detect
+    if: ${{ needs.detect.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - uses: ./.github/actions/dotnet-bundle
+
+      - name: Pack and check the licence texts
+        working-directory: packages/browser
+        run: |
+          pnpm pack:dotnet
+          pnpm check:dotnet-package
+
+  publish:
+    needs: [detect, dotnet-gate]
     # Skipped on a .NET backfill dispatch (detect is skipped) and when every version is already on npm.
     if: ${{ needs.detect.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
@@ -124,10 +158,10 @@ jobs:
   # already has is skipped — npm never takes a version twice, so a version's bytes never change.
   publish-dotnet-runtime:
     name: Publish the .NET runtime bundle
-    needs: [detect, publish]
+    needs: [detect, dotnet-gate, publish]
     # A push runs after the packages publish and the tag exists; a backfill dispatch skips detect/publish.
     # When nothing needed publishing, the npm check in "Which version" skips an already-published bundle.
-    if: ${{ always() && (needs.detect.result == 'success' || needs.detect.result == 'skipped') && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    if: ${{ always() && (needs.detect.result == 'success' || needs.detect.result == 'skipped') && needs.dotnet-gate.result != 'failure' && needs.dotnet-gate.result != 'cancelled' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
