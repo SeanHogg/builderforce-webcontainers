@@ -93,6 +93,19 @@ jobs:
           path: packages/browser/dotnet-host/out
           if-no-files-found: error
 
+      # What a release publishes from this bundle, with the licence texts of the packages it was really built from.
+      - name: Pack the npm package
+        working-directory: packages/browser
+        run: |
+          pnpm pack:dotnet
+          npm pack --dry-run --json ./dotnet-host/out > "$RUNNER_TEMP/pack.json"
+          node -e "
+            const files = require(process.argv[1])[0].files.map((file) => file.path);
+            const texts = files.filter((path) => path.startsWith('licenses/'));
+            console.log(texts.join('\n'));
+            if (!files.includes('LICENSE') || texts.length < 11) throw new Error('The .NET package lacks licence texts.');
+          " "$RUNNER_TEMP/pack.json"
+
   # The Rust runtime's fixtures (PRD 31 §W9 phase 6d) are prebuilt wasm32-wasip1 modules, not part of the npm
   # package: build them with the pinned toolchain (rust-fixtures/rust-toolchain.toml) and prove the runtime on them.
   rust-runtime:
