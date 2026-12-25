@@ -37,6 +37,11 @@ jobs:
       - name: ${{ matrix.script }}
         run: pnpm ${{ matrix.script }}
 
+      # Every publishable package carries the root LICENSE, word for word.
+      - name: License files
+        if: matrix.script == 'test'
+        run: node scripts/check-license-files.mjs && node --test scripts/check-license-files.test.mjs
+
       # The validation harness's own unit tests (scenario discovery, verdicts, console dispatch): no browser needed.
       - name: Validation harness unit tests
         if: matrix.script == 'test'
