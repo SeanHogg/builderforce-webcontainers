@@ -1317,3 +1317,7 @@ preview 2 component:
   `./assets`) as `<scope>/rust-worker.js` beside `process-worker.js`
   (`node.rustWorkerUrl` otherwise); the preview origin's CSP must allow
   `'wasm-unsafe-eval'`.
+
+## Licence
+
+MIT © 2026 Sean Hogg. You may use, change and sell this code. Any copy, or substantial part of it, must keep the copyright notice and permission notice in [LICENSE](./LICENSE).
