@@ -4,6 +4,11 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 `@seanhogg/builderforce-webcontainers-core`. Both packages share one version.
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
+## What's new in 2026.11.73
+
+- **The .NET runtime package carries its licence texts.** It now ships our `LICENSE` and the licence and notice texts of the software it contains, such as Mono, ASP.NET Core, Roslyn and Emscripten. Packing stops when a text is missing, or when a kept text was not compared with the version being packed.
+- Every published package carries the root `LICENSE` word for word, and CI checks it. The README says that a copy must keep the copyright and permission notice.
+
 ## What's new in 2026.11.72
 
 - The launcher now registers the manifest watcher's pagehide listener on the browser window. This fixes an illegal invocation that prevented projects with plugins from starting.
