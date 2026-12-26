@@ -41,13 +41,13 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const isOwn = (name) => name?.startsWith('@seanhogg/') ?? false;
 const manifestOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 
-/** The folder of the npm package, or of the linked package of ours, a file is from; `null` for the source of `root`. */
+/** The folder of the npm package, or of the linked package, a file is from; `null` for the source of `root`. */
 function packageDirOf(file, root) {
   const installed = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(file.replaceAll('\\', '/'))?.[0];
   if (installed) return installed;
   let dir = dirname(file);
   while (!existsSync(join(dir, 'package.json')) && dirname(dir) !== dir) dir = dirname(dir);
-  return resolve(dir) !== resolve(root) && existsSync(join(dir, 'package.json')) && isOwn(manifestOf(dir).name) ? dir : null;
+  return resolve(dir) !== resolve(root) && existsSync(join(dir, 'package.json')) ? dir : null;
 }
 
 /** Whether the source map beside `file` names only sources of the package in `dir`. */
@@ -64,7 +64,10 @@ function isOwnSource(file, dir) {
 function ownSection(dir, files) {
   const { name, version } = manifestOf(dir);
   const label = `${name} ${version}`;
-  if (existsSync(join(dir, NOTICES_FILE))) return { section: { label, lines: [`${label}: the notices of what it contains`], texts: [readText(join(dir, NOTICES_FILE))] } };
+  if (existsSync(join(dir, NOTICES_FILE))) {
+    const text = readText(join(dir, NOTICES_FILE));
+    return text ? { section: { label, lines: [`${label}: the notices of what it contains`], texts: [text] } } : { problem: `${label}: its ${NOTICES_FILE} is empty` };
+  }
   const unproven = files.filter((file) => !isOwnSource(file, dir));
   return unproven.length === 0 ? {} : { problem: `${label} carries no ${NOTICES_FILE}, and no source map shows that these are our own source: ${unproven.map((file) => relative(dir, file).replaceAll('\\', '/')).join(', ')}` };
 }
@@ -117,8 +120,11 @@ export function noticesText(files, { root = packageDir, supplied = SUPPLIED, con
   const byDir = Map.groupBy(files, (file) => packageDirOf(file, root));
   byDir.delete(null);
   const own = [...byDir].filter(([dir]) => isOwn(manifestOf(dir).name));
-  const dirs = [...byDir.keys()].filter((dir) => !own.some(([other]) => other === dir));
+  const others = [...byDir.keys()].filter((dir) => !own.some(([other]) => other === dir));
+  const dirs = others.filter((dir) => /(^|\/)node_modules\//.test(dir.replaceAll('\\', '/')));
+  const linked = others.filter((dir) => !dirs.includes(dir));
   const results = [
+    ...linked.map((dir) => ({ problem: `${manifestOf(dir).name ?? dir} is bundled from ${dir}, which is no installed package and not one of ours: read what it is` })),
     ...dirs.map((dir) => packageSection(dir, { supplied, texts })),
     ...containedSections(dirs, { contained, texts }),
     ...own.map(([dir, bundled]) => ownSection(dir, bundled)),

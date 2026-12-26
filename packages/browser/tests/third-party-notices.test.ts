@@ -73,6 +73,15 @@ describe('the third-party notices', () => {
     expect(text([own])).toContain('Copyright Inside');
   });
 
+  it('regression: a linked folder that is not ours, and an empty notices file of ours, stop the build', () => {
+    // regression: such a folder counted as our own source, and an empty file as notices.
+    put('linked/package.json', JSON.stringify({ name: 'foreign', version: '1.0.0' }));
+    expect(() => text([join(root, 'linked/lib/index.js')])).toThrow(/foreign is bundled from .*linked, which is no installed package and not one of ours/);
+    const own = library('@seanhogg/own', '1.0.0', 'ours');
+    put('node_modules/@seanhogg/own/THIRD_PARTY_NOTICES', ' \n');
+    expect(() => text([own])).toThrow(/@seanhogg\/own 1\.0\.0: its THIRD_PARTY_NOTICES is empty/);
+  });
+
   it('regression: the core package names the Node.js code ported into it, and the bundles repeat that', () => {
     const notices = text([join(packageDir, '../core/dist/node/utilParseArgs.js')], { root: packageDir });
     expect(notices).toMatch(/@seanhogg\/builderforce-webcontainers-core [\s\S]*Copyright Node\.js contributors\. All rights reserved\./);

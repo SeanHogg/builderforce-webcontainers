@@ -1,11 +1,11 @@
 /** What a published tarball has to carry (check-packed-licenses.mjs), and that the release checks it first. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { packedProblems } from "./check-packed-licenses.mjs";
+import { packedProblems, packInto } from "./check-packed-licenses.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "packed-licenses-test-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -31,7 +31,37 @@ test("regression: a tarball without a licence file, with an empty one or with an
 test("regression: the release checks both tarballs before it publishes", () => {
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
   const job = workflow.slice(workflow.indexOf("\n  publish:"));
-  const at = [job.indexOf("run: pnpm build"), job.indexOf("node scripts/check-packed-licenses.mjs packages/core packages/browser"), job.indexOf("pnpm publish --access public")];
+  const at = [job.indexOf("run: pnpm build"), job.indexOf('node scripts/check-packed-licenses.mjs --keep "$RUNNER_TEMP/packed" packages/core packages/browser'), job.indexOf('npm publish "${tgz[0]}" --access public --ignore-scripts')];
   assert.ok(at.every((index) => index > 0), at.join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  // regression: the publish packed the folder again, so the checked tarball was not the published one.
+  assert.match(job, /tgz=\("\$RUNNER_TEMP\/packed\/\$\(basename "\$dir"\)"\/\*\.tgz\)/);
+  assert.doesNotMatch(job, /^\s*[^#\s].*pnpm publish/m);
+  assert.match(job, /for dir in packages\/core packages\/browser; do/);
+  assert.match(job, /is already on npm/);
+});
+
+test("regression: each package's tarball is kept in its own directory, and a workspace range is refused", () => {
+  // regression: the tarballs were thrown away, and the core one's name also matches the browser package's pattern.
+  const names = { core: "@s/web-core", browser: "@s/web" };
+  for (const [folder, name] of Object.entries(names)) {
+    const dir = join(root, "packages", folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+    packInto(dir, join(root, "kept", folder), (cwd) => writeFileSync(join(cwd, `${name.slice(1).replace("/", "-")}-1.0.0.tgz`), folder));
+    assert.deepEqual(readdirSync(join(root, "kept", folder)), [`${name.slice(1).replace("/", "-")}-1.0.0.tgz`]);
+    assert.deepEqual(readdirSync(dir), ["package.json"]);
+  }
+  const files = { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "Node.js\n" };
+  assert.match(pack("ranged", { ...files, "package.json": JSON.stringify({ dependencies: { a: "workspace:^" } }) }).join(), /still has a workspace: range/);
+});
+
+test("regression: a real pnpm packs, also on Windows and in a folder whose path has a space", () => {
+  // regression: pnpm was started without a shell, and Windows cannot start its script that way.
+  const dir = join(root, "with space & more");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@s/real", version: "1.0.0" }));
+  for (const file of ["LICENSE", "THIRD_PARTY_NOTICES"]) writeFileSync(join(dir, file), "text\n");
+  packInto(dir, join(root, "out of it"));
+  assert.deepEqual(packedProblems(join(root, "out of it"), dir), []);
 });
