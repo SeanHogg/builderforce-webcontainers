@@ -102,14 +102,18 @@ describe('the .NET bundle package', () => {
 
   it('regression: the package check names each missing text, instead of counting files', () => {
     pack();
-    const pins = { runtimes: RUNTIMES, lock: JSON.parse(read('browser/dotnet-host/packages.lock.json')), npgsql: DOTNET_BUNDLE.packages['npgsql']! };
+    const pins = { runtimes: RUNTIMES, lock: JSON.parse(read('browser/dotnet-host/packages.lock.json')), npgsql: DOTNET_BUNDLE.packages['npgsql']!, nugetRoot: at('nuget') };
     const packed = ['LICENSE', ...readdirSync(at(`${OUT}/licenses`)).map((name) => `licenses/${name}`)];
     expect(missingTexts(packed, pins)).toEqual([]);
     for (const name of [`licenses/roslyn-${ROSLYN}-LICENSE.txt`, 'licenses/aspnetcore-11.0.1-LICENSE.txt', 'LICENSE']) {
       // As many files as before, one of them another.
       expect(missingTexts(packed.map((path) => (path === name ? 'licenses/other.txt' : path)), pins)).toEqual([name]);
     }
-    expect(missingTexts(packed.filter((path) => !path.includes('emscripten')), pins)).toHaveLength(1);
+    // regression: any Emscripten text counted, so losing one of the two went unseen.
+    for (const version of Object.values(EMSCRIPTEN)) {
+      const name = `licenses/emscripten-${version}-LICENSE.txt`;
+      expect(missingTexts(packed.filter((path) => path !== name), pins)).toEqual([name]);
+    }
   });
 
   it('regression: the kept Emscripten licence is the upstream text', () => {
@@ -126,6 +130,31 @@ describe('the .NET bundle package', () => {
     expect(job('dotnet-gate')).not.toContain('npm publish');
     expect(job('publish')).toMatch(/^    needs: \[detect, dotnet-gate\]$/m);
     expect(job('publish-dotnet-runtime')).toContain("needs.dotnet-gate.result != 'failure'");
+    // `always()` would publish after a failed gate: without a status function a job needs all its `needs` to succeed.
+    expect(/^    if: (.*)$/m.exec(job('publish'))![1]).toBe("${{ needs.detect.outputs.publish == 'true' }}");
+    // The bytes that ship are checked after they are packed and before npm gets them.
+    const steps = ['pack-dotnet-runtime.mjs --package release-src', 'check-dotnet-package.mjs --package release-src', 'npm publish release-src'].map((step) => job('publish-dotnet-runtime').indexOf(step));
+    expect(steps[0]).toBeGreaterThan(0);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+
+  it.each([
+    ['a due release with a passed gate', 'success', 'true', 'success', 'success', true],
+    ['nothing due', 'success', 'false', 'skipped', 'skipped', true],
+    ['a backfill', 'skipped', '', 'skipped', 'skipped', true],
+    ['a failed gate', 'success', 'true', 'failure', 'skipped', false],
+    ['a cancelled gate', 'success', 'true', 'cancelled', 'skipped', false],
+    ['a cancelled gate with nothing due', 'success', 'false', 'cancelled', 'skipped', false],
+    ['a skipped gate with a release due', 'success', 'true', 'skipped', 'skipped', false],
+    ['a failed publish', 'success', 'true', 'success', 'failure', false],
+  ])('regression: the .NET bundle after %s', (_case, detect, due, gate, publish, runs) => {
+    // regression: a skipped gate let the bundle out although a release was due.
+    const workflow = readFileSync(join(packageDir, '../../.github/workflows/release.yml'), 'utf8');
+    const [, condition] = /always\(\) && (.*) \}\}/.exec(workflow.slice(workflow.indexOf('  publish-dotnet-runtime:')))!;
+    const results: Record<string, string> = { detect, 'dotnet-gate': gate, publish };
+    const met = condition!.replace(/needs\.([\w-]+)\.result/g, (_, job: string) => JSON.stringify(results[job])).replaceAll('needs.detect.outputs.publish', JSON.stringify(due));
+    expect(met).toMatch(/^[\s"'()=!&|\w-]+$/);
+    expect(Function(`return ${met}`)()).toBe(runs);
   });
 
   it('regression: the kept Roslyn licence is the text of the version the host references', () => {

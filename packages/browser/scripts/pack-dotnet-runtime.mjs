@@ -16,11 +16,10 @@
 // (lib/dotnetLicenses.mjs) beside manifest.json. `npm publish <out>` ships it.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DOTNET_BUNDLE, bundleDirOf } from '../src/runtimes/dotnet/dotnetBundle.ts';
-import { LICENSES_DIR, upstreamTexts, writeLicenses } from './lib/dotnetLicenses.mjs';
+import { LICENSES_DIR, NUGET_ROOT, upstreamTexts, writeLicenses } from './lib/dotnetLicenses.mjs';
 
 const option = (name) => {
   const at = process.argv.indexOf(name);
@@ -64,7 +63,7 @@ const sdkVersion = manifests[DOTNET_BUNDLE.targetFramework].sdkVersion;
 const texts = upstreamTexts({
   runtimeVersions: Object.fromEntries(frameworks.map((framework) => [framework, manifests[framework].runtimeVersion])),
   hostDir: join(packageDir, 'dotnet-host'),
-  nugetRoot: process.env.NUGET_PACKAGES ?? join(homedir(), '.nuget', 'packages'),
+  nugetRoot: NUGET_ROOT,
   npgsql: DOTNET_BUNDLE.packages.npgsql,
 });
 writeLicenses(out, join(ownPackageDir, 'LICENSE'), texts);

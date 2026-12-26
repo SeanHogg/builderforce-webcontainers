@@ -160,8 +160,9 @@ jobs:
     name: Publish the .NET runtime bundle
     needs: [detect, dotnet-gate, publish]
     # A push runs after the packages publish and the tag exists; a backfill dispatch skips detect/publish.
+    # A due publish needs the gate's success by name: a skipped gate would mean nobody checked the licence texts.
     # When nothing needed publishing, the npm check in "Which version" skips an already-published bundle.
-    if: ${{ always() && (needs.detect.result == 'success' || needs.detect.result == 'skipped') && needs.dotnet-gate.result != 'failure' && needs.dotnet-gate.result != 'cancelled' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    if: ${{ always() && (needs.detect.result == 'success' || needs.detect.result == 'skipped') && needs.dotnet-gate.result != 'failure' && needs.dotnet-gate.result != 'cancelled' && (needs.dotnet-gate.result == 'success' || needs.detect.outputs.publish != 'true') && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -228,6 +229,8 @@ jobs:
         if: steps.version.outputs.published != 'true'
         run: |
           node packages/browser/scripts/pack-dotnet-runtime.mjs --package release-src/packages/browser
+          # The gate checked its own build; these are the bytes that ship, and a backfill had no gate.
+          node packages/browser/scripts/check-dotnet-package.mjs --package release-src/packages/browser
           # npm refuses a prerelease without a dist-tag; never let one become `latest`.
           tag=latest
           case "${{ steps.version.outputs.version }}" in *-*) tag=next ;; esac

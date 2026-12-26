@@ -3,6 +3,7 @@
 // packages at the versions the build used and the Npgsql clone at its pinned commit — so they cannot drift from it.
 // Two texts are in none of those: dotnet-host/licenses keeps them, each for the versions it was compared with.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +14,9 @@ export const LICENSES_DIR = 'licenses';
 
 const KEPT_DIR = join(packageDir, 'dotnet-host', 'licenses');
 const RUNTIME_PACK = 'microsoft.netcore.app.runtime.mono.browser-wasm';
+
+/** Where the build restored its NuGet packages. */
+export const NUGET_ROOT = process.env.NUGET_PACKAGES ?? join(homedir(), '.nuget', 'packages');
 
 /** One runtime pack per framework: `file` is looked up without regard to case (the packs spell it differently). */
 const RUNTIME_TEXTS = [
@@ -30,7 +34,7 @@ const ROSLYN = 'Microsoft.CodeAnalysis.CSharp';
  * version: compare the text at its source commit (Roslyn: the package's nuspec names it; Emscripten: the tag), then add it.
  */
 export const KEPT_TEXTS = {
-  roslyn: { file: 'roslyn-LICENSE.txt', versions: ['5.0.0', '5.12.0'] },
+  roslyn: { file: 'roslyn-LICENSE.txt', versions: ['5.12.0'] },
   emscripten: { file: 'emscripten-LICENSE.txt', versions: ['3.1.56', '6.0.3'] },
 };
 
@@ -41,13 +45,13 @@ function keptText(slug, version) {
   return file;
 }
 
-/** The Emscripten that built a runtime pack: its JavaScript runtime is in the pack's dotnet.native.js. */
-function emscriptenVersion(packDir) {
-  const props = join(packDir, 'runtimes/browser-wasm/native/src/wasm-props.json');
+/** The Emscripten that built the runtime pack of `version`: its JavaScript runtime is in the pack's dotnet.native.js. */
+export function emscriptenVersion(nugetRoot, version) {
+  const props = join(nugetRoot, RUNTIME_PACK, version, 'runtimes/browser-wasm/native/src/wasm-props.json');
   const items = existsSync(props) ? JSON.parse(readFileSync(props, 'utf8')).items : {};
-  const version = items.EmccProperties?.find(({ identity }) => identity === 'RuntimeEmccVersion')?.value;
-  if (!version) throw new Error(`${props} names no RuntimeEmccVersion.`);
-  return version;
+  const emscripten = items.EmccProperties?.find(({ identity }) => identity === 'RuntimeEmccVersion')?.value;
+  if (!emscripten) throw new Error(`${props} names no RuntimeEmccVersion.`);
+  return emscripten;
 }
 
 /**
@@ -69,7 +73,7 @@ export function upstreamTexts({ runtimeVersions, hostDir, nugetRoot, npgsql }) {
     // The package has no plain licence file, only this notice; the repository's own text is kept in dotnet-host/licenses.
     add(`Roslyn ${roslyn}`, `roslyn-${roslyn}-ThirdPartyNotices.rtf`, join(nugetRoot, ROSLYN.toLowerCase(), roslyn), 'ThirdPartyNotices.rtf');
     add(`Roslyn ${roslyn}`, `roslyn-${roslyn}-LICENSE.txt`, KEPT_DIR, keptText('roslyn', roslyn));
-    const emscripten = emscriptenVersion(join(nugetRoot, RUNTIME_PACK, version));
+    const emscripten = emscriptenVersion(nugetRoot, version);
     add(`Emscripten ${emscripten} (in dotnet.native.js)`, `emscripten-${emscripten}-LICENSE.txt`, KEPT_DIR, keptText('emscripten', emscripten));
   }
   const work = join(hostDir, '.work');
@@ -81,19 +85,18 @@ export function upstreamTexts({ runtimeVersions, hostDir, nugetRoot, npgsql }) {
 
 /**
  * What a packed .NET bundle lacks. `files`: the paths npm packs. The names come from the pins (runtimes.json,
- * packages.lock.json, dotnetBundle.ts) and not from the pack script, so a text it stopped writing is missing here.
+ * packages.lock.json, dotnetBundle.ts) and the runtime packs they name (`nugetRoot`), not from the pack script, so a
+ * text it stopped writing is missing here.
  */
-export function missingTexts(files, { runtimes, lock, npgsql }) {
+export function missingTexts(files, { runtimes, lock, npgsql, nugetRoot }) {
   const expected = ['LICENSE', `${LICENSES_DIR}/npgsql-${npgsql.version}-LICENSE.txt`];
   for (const [framework, version] of Object.entries(runtimes)) {
     for (const { slug, file } of RUNTIME_TEXTS) expected.push(`${LICENSES_DIR}/${slug}-${version}-${file}`);
     const roslyn = lock.dependencies[framework][ROSLYN].resolved;
     expected.push(`${LICENSES_DIR}/roslyn-${roslyn}-LICENSE.txt`, `${LICENSES_DIR}/roslyn-${roslyn}-ThirdPartyNotices.rtf`);
+    expected.push(`${LICENSES_DIR}/emscripten-${emscriptenVersion(nugetRoot, version)}-LICENSE.txt`);
   }
-  const missing = [...new Set(expected)].filter((name) => !files.includes(name));
-  // Its version is only in the runtime packs, so any text of it counts.
-  if (!files.some((name) => name.startsWith(`${LICENSES_DIR}/emscripten-`))) missing.push(`${LICENSES_DIR}/emscripten-<version>-LICENSE.txt`);
-  return missing;
+  return [...new Set(expected)].filter((name) => !files.includes(name));
 }
 
 /** Write LICENSE (`ownLicense`: its path) and every upstream text into the package at `out`; an earlier pack's are replaced. */
