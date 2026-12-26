@@ -2,7 +2,7 @@
 // their licences ask for the copyright notice and the licence text in every copy. What is inside comes from esbuild's
 // metafiles, never from a list; build-notices.mjs writes the file after both bundling scripts have recorded theirs.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const NOTICES_FILE = 'THIRD_PARTY_NOTICES';
@@ -41,13 +41,25 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const isOwn = (name) => name?.startsWith('@seanhogg/') ?? false;
 const manifestOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 
-/** The folder of the npm package, or of the linked package, a file is from; `null` for the source of `root`. */
+/** Whether `path` is `root` or lies in it. */
+function isInside(path, root) {
+  const from = relative(root, path);
+  return !isAbsolute(from) && !/^\.\.($|[\\/])/.test(from);
+}
+
+/**
+ * The folder of the npm package, or of the linked package, a file is from; `null` for the source of `root`, and
+ * `undefined` for a file outside it that no package.json claims. For a file of ours nothing above `root` is read.
+ */
 function packageDirOf(file, root) {
   const installed = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(file.replaceAll('\\', '/'))?.[0];
   if (installed) return installed;
-  let dir = dirname(file);
-  while (!existsSync(join(dir, 'package.json')) && dirname(dir) !== dir) dir = dirname(dir);
-  return resolve(dir) !== resolve(root) && existsSync(join(dir, 'package.json')) ? dir : null;
+  const ours = isInside(file, root);
+  for (let dir = dirname(file); !ours || relative(root, dir) !== ''; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'package.json'))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
+  return null;
 }
 
 /** Whether the source map beside `file` names only sources of the package in `dir`. */
@@ -118,12 +130,15 @@ function containedSections(dirs, { contained, texts }) {
  */
 export function noticesText(files, { root = packageDir, supplied = SUPPLIED, contained = CONTAINED, vendored = VENDORED, texts = join(packageDir, 'scripts/licenses') } = {}) {
   const byDir = Map.groupBy(files, (file) => packageDirOf(file, root));
+  const unclaimed = byDir.get(undefined) ?? [];
   byDir.delete(null);
+  byDir.delete(undefined);
   const own = [...byDir].filter(([dir]) => isOwn(manifestOf(dir).name));
   const others = [...byDir.keys()].filter((dir) => !own.some(([other]) => other === dir));
   const dirs = others.filter((dir) => /(^|\/)node_modules\//.test(dir.replaceAll('\\', '/')));
   const linked = others.filter((dir) => !dirs.includes(dir));
   const results = [
+    ...unclaimed.map((file) => ({ problem: `${file} is bundled from outside ${root}, and no package.json says what it is: read whose it is` })),
     ...linked.map((dir) => ({ problem: `${manifestOf(dir).name ?? dir} is bundled from ${dir}, which is no installed package and not one of ours: read what it is` })),
     ...dirs.map((dir) => packageSection(dir, { supplied, texts })),
     ...containedSections(dirs, { contained, texts }),

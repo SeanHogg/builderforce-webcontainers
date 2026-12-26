@@ -22,7 +22,7 @@ const library = (name: string, version: string, licence: string | null, license 
   if (licence !== null) put(`node_modules/${name}/LICENSE`, licence);
   return join(root, `node_modules/${name}/lib/index.js`);
 };
-const text = (files: string[], options = {}): string => noticesText(files, { vendored: [], ...options });
+const text = (files: string[], options = {}): string => noticesText(files, { root, vendored: [], ...options });
 
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'bfwc-notices-')); });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -80,6 +80,25 @@ describe('the third-party notices', () => {
     const own = library('@seanhogg/own', '1.0.0', 'ours');
     put('node_modules/@seanhogg/own/THIRD_PARTY_NOTICES', ' \n');
     expect(() => text([own])).toThrow(/@seanhogg\/own 1\.0\.0: its THIRD_PARTY_NOTICES is empty/);
+  });
+
+  it('regression: a file outside the package that no package.json claims stops the build by name', () => {
+    // regression: an import of ../../../some-download/lib.js counted as our own source and shipped without a notice.
+    const own = join(root, 'package');
+    put('package/src/index.ts', '');
+    put('some-download/lib.js', '');
+    expect(() => text([join(root, 'some-download/lib.js')], { root: own })).toThrow(/some-download.lib\.js is bundled from outside .*package, and no package\.json says what it is/);
+    // A folder whose name only starts like the package's is outside it too.
+    put('package-copy/lib.js', '');
+    expect(() => text([join(root, 'package-copy/lib.js')], { root: own })).toThrow(/package-copy.lib\.js is bundled from outside/);
+    expect(() => text([join(own, 'src/index.ts')], { root: own })).not.toThrow();
+  });
+
+  it('regression: a package.json above the package is not read for our own source', () => {
+    // regression: the walk went up to the drive, so a stray manifest in the home folder made our source somebody else's.
+    put('package.json', JSON.stringify({ name: 'stray', version: '1.0.0' }));
+    put('package/src/deep/index.ts', '');
+    expect(() => text([join(root, 'package/src/deep/index.ts')], { root: join(root, 'package') })).not.toThrow();
   });
 
   it('regression: the core package names the Node.js code ported into it, and the bundles repeat that', () => {
