@@ -8,6 +8,7 @@
 // Run after build-sw.mjs (the server also needs dist/assets.js).
 import { build } from 'esbuild';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { recordBundles } from './lib/thirdPartyNotices.mjs';
 
 await mkdir('dist/launcher', { recursive: true });
 const page = await build({
@@ -18,7 +19,9 @@ const page = await build({
   target: 'es2022',
   minify: true,
   write: false,
+  metafile: true,
 });
+recordBundles('launcher', [page.metafile]);
 await writeFile('dist/launcher/page.js', page.outputFiles[0].text);
 await copyFile('src/launcher/page/index.html', 'dist/launcher/index.html');
 await copyFile('src/launcher/page/launcher.css', 'dist/launcher/launcher.css');

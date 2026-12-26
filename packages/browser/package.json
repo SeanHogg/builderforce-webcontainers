@@ -83,11 +83,12 @@
     "src",
     "README.md",
     "LICENSE",
+    "THIRD_PARTY_NOTICES",
     "rust-fixtures/bfwc-wasi/Cargo.toml",
     "rust-fixtures/bfwc-wasi/src"
   ],
   "scripts": {
-    "build": "node ./node_modules/typescript-7/bin/tsc -p tsconfig.build.json && node scripts/build-sw.mjs && node scripts/build-launcher.mjs",
+    "build": "node ./node_modules/typescript-7/bin/tsc -p tsconfig.build.json && node scripts/build-sw.mjs && node scripts/build-launcher.mjs && node scripts/build-notices.mjs",
     "build:dotnet": "node scripts/build-dotnet-runtime.mjs",
     "pack:dotnet": "node scripts/pack-dotnet-runtime.mjs",
     "check:dotnet-package": "node scripts/check-dotnet-package.mjs",

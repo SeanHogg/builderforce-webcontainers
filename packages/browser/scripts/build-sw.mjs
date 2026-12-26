@@ -13,9 +13,12 @@
 // without copying files.
 import { build } from 'esbuild';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { recordBundles } from './lib/thirdPartyNotices.mjs';
+
 await mkdir('dist/database/valkey/vendor', { recursive: true });
 await copyFile('src/database/valkey/vendor/engine.js', 'dist/database/valkey/vendor/engine.js');
 
+const metafiles = [];
 async function bundle(entry) {
   const result = await build({
     entryPoints: [entry],
@@ -24,7 +27,9 @@ async function bundle(entry) {
     target: 'es2020',
     minify: true,
     write: false,
+    metafile: true,
   });
+  metafiles.push(result.metafile);
   return result.outputFiles[0].text;
 }
 
@@ -84,6 +89,8 @@ await mkdir('dist/runtimes/rust', { recursive: true });
 const rustWorker = await bundle('src/runtimes/rust/worker.ts');
 await writeFile('dist/runtimes/rust/worker.js', rustWorker);
 await writeFile('dist/rust-worker.js', rustWorker);
+
+recordBundles('workers', metafiles);
 
 await writeFile('dist/sw.js', serviceWorker);
 await writeFile('dist/relay.html', relayHtml);

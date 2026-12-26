@@ -1320,4 +1320,4 @@ preview 2 component:
 
 ## Licence
 
-MIT © 2026 Sean Hogg. You may use, change and sell this code. Any copy, or substantial part of it, must keep the copyright notice and permission notice in [LICENSE](./LICENSE).
+MIT © 2026 Sean Hogg. You may use, change and sell this code. Any copy, or substantial part of it, must keep the copyright notice and permission notice in [LICENSE](./LICENSE). The npm packages inside the workers and the launcher page keep their own licences, listed in `THIRD_PARTY_NOTICES` of the published package.
