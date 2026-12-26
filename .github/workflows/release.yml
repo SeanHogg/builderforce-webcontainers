@@ -118,6 +118,10 @@ jobs:
           wait "$tests" || status=1
           exit "$status"
 
+      # npm takes a version once: a tarball without its licence texts has to stop here.
+      - name: Check the licence files in both tarballs
+        run: node scripts/check-packed-licenses.mjs packages/core packages/browser
+
       # Publishes @seanhogg/builderforce-webcontainers-core, then @seanhogg/builderforce-webcontainers.
       # pnpm resolves `workspace:^` to a real range at pack time. Idempotent: a version
       # npm already has is skipped, so re-running a half-failed release is safe.

@@ -40,7 +40,7 @@ jobs:
       # Every publishable package carries the root LICENSE, word for word.
       - name: License files
         if: matrix.script == 'test'
-        run: node scripts/check-license-files.mjs && node --test scripts/check-license-files.test.mjs
+        run: node scripts/check-license-files.mjs && node scripts/check-packed-licenses.mjs packages/core packages/browser && node --test scripts/check-license-files.test.mjs scripts/check-packed-licenses.test.mjs
 
       # The validation harness's own unit tests (scenario discovery, verdicts, console dispatch): no browser needed.
       - name: Validation harness unit tests
