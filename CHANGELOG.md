@@ -4,6 +4,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 `@seanhogg/builderforce-webcontainers-core`. Both packages share one version.
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
+## What's new in 2026.11.74
+
+- **Both packages carry the licence texts of the software they bundle.** `THIRD_PARTY_NOTICES` names each npm package the build put into the bundles, its workers and the launcher page, with its version, copyright line and licence text. It also covers the Go code inside `esbuild-wasm` and the Node.js `parseArgs` code in core. The build stops when a bundled file has no known owner or a licence text is missing.
+- **The checked package file is the published one.** The release packs each package once, checks that file for `LICENSE` and `THIRD_PARTY_NOTICES`, and publishes the same file.
+- `probe-image-size` is updated.
+
 ## What's new in 2026.11.73
 
 - **The .NET runtime package carries its licence texts.** It now ships our `LICENSE` and the licence and notice texts of the software it contains, such as Mono, ASP.NET Core, Roslyn and Emscripten. Packing stops when a text is missing, or when a kept text was not compared with the version being packed.
