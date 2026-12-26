@@ -3,6 +3,7 @@
  * (type, short, multiple, default), `strict`, `allowPositionals`, `allowNegative`,
  * `tokens` and the `--` terminator. Tokenising, storing and defaults are separate
  * passes, as there, so `tokens: true` reports exactly what was seen.
+ * Copyright Node.js contributors; the licence is in THIRD_PARTY_NOTICES.
  */
 import { codedError, invalidArgType } from './nodeErrors.js';
 

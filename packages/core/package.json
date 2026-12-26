@@ -33,7 +33,8 @@
     "dist",
     "src",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES"
   ],
   "scripts": {
     "build": "node ./node_modules/typescript-7/bin/tsc -p tsconfig.build.json",

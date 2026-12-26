@@ -1,8 +1,8 @@
 // The third-party notices of this package: its workers and the launcher page are bundles with npm packages inside, and
 // their licences ask for the copyright notice and the licence text in every copy. What is inside comes from esbuild's
 // metafiles, never from a list; build-notices.mjs writes the file after both bundling scripts have recorded theirs.
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const NOTICES_FILE = 'THIRD_PARTY_NOTICES';
@@ -20,19 +20,53 @@ export const SUPPLIED = {
   'drizzle-orm': { version: '0.45.4', file: 'drizzle-orm-LICENSE.txt', url: 'https://github.com/drizzle-team/drizzle-orm/blob/0.45.4/LICENSE' },
 };
 
+/** What a package carries inside without its licence file saying so, for the one version it was read in. */
+export const CONTAINED = {
+  // Its browser build starts with Go's wasm_exec.js; esbuild.wasm names the Go version it was compiled with.
+  'esbuild-wasm': { version: '0.24.2', label: 'Go 1.23.1', file: 'go-LICENSE.txt', url: 'https://github.com/golang/go/blob/go1.23.1/LICENSE' },
+};
+
 /** Code that lies in src/ with its own licence files. */
 export const VENDORED = [
   { name: 'vado', url: 'https://github.com/vaishnav-mk/vado', dir: 'src/database/valkey/vendor', files: ['LICENSE-vado', 'NOTICE-vado', 'LICENSE-valkey'] },
 ];
 
-const LICENCE_FILE = /^(licen[cs]e|copying|notice|third.?party)/i;
+/** The package's own licence. A NOTICE or a list of others' licences goes in as well, but is none. */
+const LICENCE_FILE = /^(licen[cs]e|copying)(?!.*(notice|third.?party))/i;
+const NOTICE_FILE = /^(licen[cs]e|copying|notice|third.?party)/i;
 const RULE = '-'.repeat(78);
 const readText = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The folder of the npm package a file is from, `null` for our own source. */
-function packageDirOf(file) {
-  return /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(file.replaceAll('\\', '/'))?.[0] ?? null;
+const isOwn = (name) => name?.startsWith('@seanhogg/') ?? false;
+const manifestOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+
+/** The folder of the npm package, or of the linked package of ours, a file is from; `null` for the source of `root`. */
+function packageDirOf(file, root) {
+  const installed = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(file.replaceAll('\\', '/'))?.[0];
+  if (installed) return installed;
+  let dir = dirname(file);
+  while (!existsSync(join(dir, 'package.json')) && dirname(dir) !== dir) dir = dirname(dir);
+  return resolve(dir) !== resolve(root) && existsSync(join(dir, 'package.json')) && isOwn(manifestOf(dir).name) ? dir : null;
+}
+
+/** Whether the source map beside `file` names only sources of the package in `dir`. */
+function isOwnSource(file, dir) {
+  if (!existsSync(`${file}.map`)) return false;
+  const { sources, sourceRoot } = JSON.parse(readFileSync(`${file}.map`, 'utf8'));
+  return sources.length > 0 && sources.every((source) => {
+    const path = relative(dir, resolve(dirname(file), sourceRoot ?? '', source)).replaceAll('\\', '/');
+    return !/^\.\.\/|^[a-z]:|^\/|(^|\/)node_modules\/|(^|\/)vendor\//i.test(path);
+  });
+}
+
+/** A package of ours: the notices it carries, else its source maps have to show that the bundled files are our own source. */
+function ownSection(dir, files) {
+  const { name, version } = manifestOf(dir);
+  const label = `${name} ${version}`;
+  if (existsSync(join(dir, NOTICES_FILE))) return { section: { label, lines: [`${label}: the notices of what it contains`], texts: [readText(join(dir, NOTICES_FILE))] } };
+  const unproven = files.filter((file) => !isOwnSource(file, dir));
+  return unproven.length === 0 ? {} : { problem: `${label} carries no ${NOTICES_FILE}, and no source map shows that these are our own source: ${unproven.map((file) => relative(dir, file).replaceAll('\\', '/')).join(', ')}` };
 }
 
 /** Keep the files `bundler` put into its outputs, for {@link recordedFiles}. */
@@ -53,12 +87,12 @@ export function recordedFiles(dir = RECORDS) {
 
 /** One npm package's section, or the reason it has none. */
 function packageSection(dir, { supplied, texts }) {
-  const { name, version, license, repository } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const { name, version, license, repository } = manifestOf(dir);
   const label = `${name} ${version}`;
-  const names = readdirSync(dir).filter((file) => LICENCE_FILE.test(file) && !/\.[cm]?[jt]s$/.test(file)).sort(byText);
+  const names = readdirSync(dir).filter((file) => NOTICE_FILE.test(file) && !/\.[cm]?[jt]s$/.test(file)).sort(byText);
   const section = { label, lines: [`${label}: ${(repository?.url ?? repository ?? `https://www.npmjs.com/package/${name}`).replace(/^git\+/, '').replace(/\.git$/, '')}`], texts: names.map((file) => readText(join(dir, file))).filter(Boolean) };
   if (!ACCEPTED.includes(license)) return { problem: `${label} declares ${JSON.stringify(license)}, which nobody accepted (ACCEPTED in scripts/lib/thirdPartyNotices.mjs)` };
-  if (section.texts.length > 0) return { section };
+  if (names.some((file) => LICENCE_FILE.test(file) && readText(join(dir, file)))) return { section };
   const entry = supplied[name];
   if (entry?.version !== version) return { problem: `${label} carries no licence file${entry ? `, and SUPPLIED has the text of ${entry.version}: compare it again` : ': add its upstream text to SUPPLIED in scripts/lib/thirdPartyNotices.mjs'}` };
   section.lines.push(`  The package has no licence file. This is ${entry.url}`);
@@ -66,17 +100,33 @@ function packageSection(dir, { supplied, texts }) {
   return { section };
 }
 
+/** The sections of what the bundled npm packages carry inside, by the CONTAINED table. */
+function containedSections(dirs, { contained, texts }) {
+  return dirs.map(manifestOf).filter(({ name }) => Object.hasOwn(contained, name)).map(({ name, version }) => {
+    const { version: read, label, file, url } = contained[name];
+    if (read !== version) return { problem: `${name} is ${version}; CONTAINED in scripts/lib/thirdPartyNotices.mjs says what ${read} carries inside: look again` };
+    return { section: { label, lines: [`${label}: ${url}`, `  Inside ${name} ${version}.`], texts: [readText(join(texts, file))] } };
+  });
+}
+
 /**
  * The notices of the bundled `files` (absolute paths). Throws naming every package without a usable licence. A text
  * several packages carry stands once, under the list of those packages.
  */
-export function noticesText(files, { root = packageDir, supplied = SUPPLIED, vendored = VENDORED, texts = join(packageDir, 'scripts/licenses') } = {}) {
-  const dirs = [...new Set(files.map(packageDirOf).filter((dir) => dir !== null && !/\/node_modules\/@seanhogg\//.test(dir)))];
-  const results = dirs.map((dir) => packageSection(dir, { supplied, texts }));
+export function noticesText(files, { root = packageDir, supplied = SUPPLIED, contained = CONTAINED, vendored = VENDORED, texts = join(packageDir, 'scripts/licenses') } = {}) {
+  const byDir = Map.groupBy(files, (file) => packageDirOf(file, root));
+  byDir.delete(null);
+  const own = [...byDir].filter(([dir]) => isOwn(manifestOf(dir).name));
+  const dirs = [...byDir.keys()].filter((dir) => !own.some(([other]) => other === dir));
+  const results = [
+    ...dirs.map((dir) => packageSection(dir, { supplied, texts })),
+    ...containedSections(dirs, { contained, texts }),
+    ...own.map(([dir, bundled]) => ownSection(dir, bundled)),
+  ];
   const problems = results.flatMap(({ problem }) => problem ?? []);
   if (problems.length > 0) throw new Error(`${NOTICES_FILE}:\n  ${problems.sort().join('\n  ')}`);
   const sections = [
-    ...results.map(({ section }) => section),
+    ...results.flatMap(({ section }) => section ?? []),
     ...vendored.map(({ name, url, dir, files: own }) => ({ label: name, lines: [`${name}: ${url}`, `  In ${dir}, and in the process worker.`], texts: own.map((file) => readText(join(root, dir, file))) })),
   ].sort((a, b) => byText(a.label, b.label));
   const byLicence = new Map();

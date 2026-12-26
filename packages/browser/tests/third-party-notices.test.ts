@@ -1,4 +1,5 @@
 /** The package names the npm packages inside its bundles, with their licence texts (scripts/lib/thirdPartyNotices.mjs). */
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error a plain build script, without types
-import { BUNDLERS, NOTICES_FILE, SUPPLIED, VENDORED, noticesText, recordBundles, recordedFiles } from '../scripts/lib/thirdPartyNotices.mjs';
+import { BUNDLERS, CONTAINED, NOTICES_FILE, SUPPLIED, VENDORED, noticesText, recordBundles, recordedFiles } from '../scripts/lib/thirdPartyNotices.mjs';
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
 const source = (file: string) => readFileSync(join(packageDir, file), 'utf8').replaceAll('\r\n', '\n');
@@ -28,7 +29,9 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('the third-party notices', () => {
   it('regression: name each bundled package and version once with its text, and leave our own out', () => {
-    const files = [library('a', '1.0.0', 'MIT, Copyright A\r\n'), library('@s/b', '2.0.0', 'MIT, Copyright A\n'), library('@seanhogg/own', '1.0.0', 'ours'), join(root, 'src/index.ts')];
+    const own = library('@seanhogg/own', '1.0.0', 'ours');
+    put('node_modules/@seanhogg/own/lib/index.js.map', JSON.stringify({ sources: ['../src/index.ts'] }));
+    const files = [library('a', '1.0.0', 'MIT, Copyright A\r\n'), library('@s/b', '2.0.0', 'MIT, Copyright A\n'), own, join(root, 'src/index.ts')];
     const notices = text(files);
     expect(notices).toMatch(/^-{78}\n@s\/b 2\.0\.0, a 1\.0\.0\n-{78}$/m);
     expect(notices.match(/Copyright A/g)).toHaveLength(1);
@@ -42,6 +45,43 @@ describe('the third-party notices', () => {
     const options = { texts: join(root, 'texts'), supplied: { bare: { version: '1.0.0', file: 'bare.txt', url: 'https://up' } } };
     expect(text([bare], options)).toContain('This is https://up\n\nCopyright Bare');
     expect(() => text([library('bare', '1.1.0', null)], options)).toThrow(/has the text of 1\.0\.0: compare it again/);
+  });
+
+  it('regression: a package with only a NOTICE or a list of others\' licences counts as unlicensed', () => {
+    const bare = library('noticed', '1.0.0', null);
+    put('node_modules/noticed/NOTICE', 'Copyright N');
+    put('node_modules/noticed/LICENSE-THIRD-PARTY', 'MIT, Copyright T');
+    expect(() => text([bare])).toThrow(/noticed 1\.0\.0 carries no licence file/);
+    put('node_modules/noticed/LICENSE', 'MIT, Copyright L');
+    for (const part of ['Copyright N', 'Copyright T', 'Copyright L']) expect(text([bare])).toContain(part);
+  });
+
+  it('regression: esbuild-wasm brings the licence of Go, for the version it was read in', () => {
+    // regression: its LICENSE.md is esbuild's own; the Go loader inside it was named nowhere.
+    const [name, { version }] = Object.entries<{ version: string }>(CONTAINED)[0]!;
+    expect(text([library(name, version, 'MIT, Copyright E')])).toMatch(/^Go 1\.23\.1\n-{78}\n[\s\S]*Copyright \(c\) 2009 The Go Authors/m);
+    expect(() => text([library(name, '9.0.0', 'MIT')])).toThrow(/is 9\.0\.0; CONTAINED .* says what 0\.24\.2 carries inside/);
+  });
+
+  it('regression: a package of ours brings its notices, or its source maps show only our own source', () => {
+    // regression: every @seanhogg package was skipped without a word.
+    const own = library('@seanhogg/own', '1.0.0', 'ours');
+    expect(() => text([own])).toThrow(/@seanhogg\/own 1\.0\.0 carries no THIRD_PARTY_NOTICES, and no source map shows .*: lib\/index\.js/);
+    put('node_modules/@seanhogg/own/lib/index.js.map', JSON.stringify({ sources: ['../src/index.ts', '../../../x/index.js'] }));
+    expect(() => text([own])).toThrow(/no source map shows/);
+    put('node_modules/@seanhogg/own/THIRD_PARTY_NOTICES', 'Copyright Inside');
+    expect(text([own])).toContain('Copyright Inside');
+  });
+
+  it('regression: the core package names the Node.js code ported into it, and the bundles repeat that', () => {
+    const notices = text([join(packageDir, '../core/dist/node/utilParseArgs.js')], { root: packageDir });
+    expect(notices).toMatch(/@seanhogg\/builderforce-webcontainers-core [\s\S]*Copyright Node\.js contributors\. All rights reserved\./);
+    expect(JSON.parse(source('../core/package.json')).files).toContain(NOTICES_FILE);
+    // Every file that says it was ported is named there.
+    const own = source('../core/THIRD_PARTY_NOTICES');
+    const ported = execFileSync('git', ['grep', '-l', '-i', '-w', 'ported from', '--', '../core/src', 'src'], { cwd: packageDir, encoding: 'utf8' }).trim().split('\n');
+    expect(ported).toContain('../core/src/node/utilParseArgs.ts');
+    for (const file of ported) expect(own).toContain(file.replace('../core/', ''));
   });
 
   it('regression: every bundling script has to record, and a record is read once', () => {
@@ -68,6 +108,7 @@ describe('the third-party notices', () => {
   it('regression: the kept texts are the upstream ones, and the vendored engine brings its three', () => {
     const hash = createHash('sha256').update(source(`scripts/licenses/${SUPPLIED['drizzle-orm'].file}`)).digest('hex');
     expect(hash).toBe('c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4');
+    expect(createHash('sha256').update(source('scripts/licenses/go-LICENSE.txt')).digest('hex')).toBe('2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067');
     const notices: string = noticesText([]);
     for (const { files } of VENDORED) expect(files).toEqual(['LICENSE-vado', 'NOTICE-vado', 'LICENSE-valkey']);
     expect(notices).toContain('Copyright (c) 2024-present, Valkey');
