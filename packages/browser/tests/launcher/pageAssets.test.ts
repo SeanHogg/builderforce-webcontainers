@@ -53,6 +53,24 @@ async function request(method: string, path: string, assets: LauncherAssets): Pr
 }
 
 describe('launcher page assets', () => {
+  it('serves only generated module chunks with the page script headers', async () => {
+    const dist = fakeDist();
+    const chunks = join(dist, 'launcher', 'chunks');
+    mkdirSync(chunks);
+    writeFileSync(join(chunks, 'AB12CD34.js'), 'export const value = 1;');
+    writeFileSync(join(chunks, 'AB12CD34.js.map'), 'source map');
+    writeFileSync(join(chunks, 'other.js'), 'private');
+    const assets = await loadLauncherAssets(dist);
+    const chunk = await request('GET', '/launcher/chunks/AB12CD34.js', assets);
+    expect(chunk.status).toBe(200);
+    expect(chunk.body).toEqual(Buffer.from('export const value = 1;'));
+    expect(chunk.headers['Content-Type']).toBe('text/javascript; charset=utf-8');
+    expect((await request('HEAD', '/launcher/chunks/AB12CD34.js', assets)).body).toBeUndefined();
+    for (const name of ['AB12CD34.js.map', 'other.js', 'UNKNOWN1.js', 'constructor']) {
+      expect((await request('GET', '/launcher/chunks/' + name, assets)).status).toBe(404);
+    }
+  });
+
   it('regression: the brand mark is a binary page file served as image/png', () => {
     expect(PAGE_FILES['brand-mark.png']).toEqual({ type: 'image/png', binary: true, optional: true });
     expect(PAGE_FILES['page.js']!.binary).toBeUndefined();

@@ -126,6 +126,8 @@ individual samples and medians.
   download and project execution are outside this interval. The Node and
   checker workers are timed. The script also reports raw and locally gzipped
   sizes for the launcher, relay, service worker and other runtime workers.
+  `launcherInitialJs` includes the entry and all statically imported modules,
+  counting shared chunks once and excluding on-demand imports.
 - The snapshot uses the browser's Blob store and a UTF-8-backed project
   containing 10,000 text files. File creation happens before the timer.
   `cachedBytes` is the VFS decoded cache's accounting at two bytes per UTF-16

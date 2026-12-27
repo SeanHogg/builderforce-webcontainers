@@ -22,7 +22,6 @@ import { createLogReporter, type LogReporter } from './logReporter.js';
 import { runSetupSteps } from './setupSteps.js';
 import { probeOrigins } from './originProbe.js';
 import { followLiveSync, type LiveSync } from './liveSync.js';
-import { runtimeDeps } from './runtimeDeps.js';
 import { createLauncherView, type LauncherView } from './view/launcherView.js';
 import { activatePlugins } from './pluginHost.js';
 import { followManifest } from './manifestFollow.js';
@@ -123,7 +122,12 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
   // An edit made between `launch.json` and the stream opening was never streamed: read the manifest once more now it is open.
   void manifests?.reread();
   const read = projectReadOf(plan.spec, info.setup?.length ?? 0);
-  const snapshot = await releasingOnFailure(sync, client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan, loading.scan));
+  // Static sites and blocked launches never need the runtime. Overlap its
+  // download with the project read and release the watcher if either fails.
+  const [snapshot, { runtimeDeps }] = await releasingOnFailure(sync, Promise.all([
+    client.files(read.first, { only: read.only }, loading.onProgress, loading.onPlan, loading.scan),
+    import('./runtimeDeps.js'),
+  ]));
   loading.filesRead();
   view.problems.add(...snapshot.skipped.map((path) => ({ severity: 'warning' as const, kind: 'skipped' as const, subject: path, text: formatLabel(labels.skippedFile, { path }) })));
   if (snapshot.capped > 0) {

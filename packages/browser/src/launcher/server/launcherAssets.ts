@@ -2,14 +2,14 @@
  * What the launcher serves from this package's build: the preview origin's files
  * (`dist/assets.js` — the service worker, the relay page and the process Workers,
  * exactly what an embedder's preview host serves) and the launcher page
- * (`dist/launcher/{index.html,page.js,launcher.css}`).
+ * (`dist/launcher/{index.html,page.js,chunks/,launcher.css}`).
  *
  * Found beside this module once built (`dist/launcher/server/` → `dist/`), or — run
  * from source, as the tests do — in the package's `dist/` (`src/launcher/server/` →
  * `../../../dist/`). `distDir` overrides both.
  */
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PreviewScript } from './previewHeaders.js';
@@ -17,7 +17,7 @@ import type { PreviewScript } from './previewHeaders.js';
 export interface LauncherAssets {
   relayHtml: string;
   scripts: Readonly<Record<PreviewScript, string>>;
-  /** The launcher page's files by name under `/launcher/` (`index.html`, `page.js`, `launcher.css`, `brand-mark.png`): text as strings, binary files as their exact bytes. */
+  /** The launcher page's files by name under `/launcher/`, including generated module chunks. */
   page: Readonly<Record<string, string | Buffer>>;
 }
 
@@ -66,6 +66,17 @@ export async function loadLauncherAssets(distDir: string | undefined = findDistD
     const path = join(distDir, 'launcher', name);
     if (file.optional && !existsSync(path)) continue;
     page[name] = file.binary ? await readFile(path) : await readFile(path, 'utf8');
+  }
+  // Older launchers are a single page.js. Only expose generated modules,
+  // never the server code or source maps beside the launcher.
+  const chunks = join(distDir, 'launcher', 'chunks');
+  if (existsSync(chunks)) {
+    for (const file of await readdir(chunks, { withFileTypes: true })) {
+      if (file.isFile() && /^[A-Z0-9]{8}\.js$/.test(file.name)) {
+        // Serve the same bytes on each request without re-encoding the module.
+        page[`chunks/${file.name}`] = await readFile(join(chunks, file.name));
+      }
+    }
   }
   return {
     relayHtml: assets.relayHtml,

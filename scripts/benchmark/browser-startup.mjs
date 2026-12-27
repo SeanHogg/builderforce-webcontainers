@@ -9,6 +9,29 @@ import { gzipSync } from 'node:zlib';
 
 const root = new URL('../../packages/browser/', import.meta.url);
 const { build } = createRequire(new URL('package.json', root))('esbuild');
+const { init, parse } = createRequire(new URL('../core/package.json', root))('es-module-lexer');
+
+// Count the whole static import graph. The entry file alone misses shared chunks.
+async function launcherSize(directory) {
+  await init;
+  const files = new Set();
+  let bytes = 0;
+  let gzipBytes = 0;
+  async function visit(url) {
+    if (files.has(url.href)) return;
+    files.add(url.href);
+    const source = await readFile(url, 'utf8');
+    bytes += Buffer.byteLength(source);
+    gzipBytes += gzipSync(source).length;
+    const [imports] = parse(source);
+    for (const { d, n } of imports) {
+      if (d === -1 && n?.startsWith('.')) await visit(new URL(n, url));
+    }
+  }
+  await visit(new URL('dist/launcher/page.js', directory));
+  return { bytes, gzipBytes, files: files.size };
+}
+
 async function prepare(browser, directory) {
   const page = await browser.newPage();
   const fixture = await build({
@@ -34,8 +57,8 @@ async function prepare(browser, directory) {
     bundle: true, minify: true, write: false,
   });
   await page.addScriptTag({ content: fixture.outputFiles[0].text });
-  const results = {};
-  for (const file of [...workers, 'dist/launcher/page.js', 'dist/sw.js', 'dist/relay.html', ...runtimeWorkers]) {
+  const results = { launcherInitialJs: await launcherSize(directory) };
+  for (const file of [...workers, 'dist/sw.js', 'dist/relay.html', ...runtimeWorkers]) {
     const source = await readFile(new URL(file, directory), 'utf8');
     results[file] = { bytes: Buffer.byteLength(source), gzipBytes: gzipSync(source).length };
     if (workers.includes(file)) {

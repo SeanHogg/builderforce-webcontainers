@@ -4,19 +4,29 @@
  * (php-wasm), .NET, Rust and Cloudflare Workers. Python and PHP load from their default CDN sources;
  * .NET from the bundle the launcher serves (`launch.json` › `dotnet`).
  */
-import { esmShCdnFactory, withPinnedDependencies } from '@seanhogg/builderforce-webcontainers-core';
+import { createEsbuildTransformer, esmShCdnFactory, withPinnedDependencies } from '@seanhogg/builderforce-webcontainers-core';
 import {
   createDotnetProvider, createNodeProvider, createPgliteProvider, createValkeyProvider, createPhpProvider, createPythonProvider, createRustProvider, createWorkersProvider, startApplicationRuntime,
   type PhpHostOptions,
 } from '../../app.js';
 import { startPreviewRuntime } from '../../host.js';
+import { loadEsbuildWasm } from '../../esbuildWasm.js';
 import { previewOriginTemplate } from '../../previewOrigin.js';
 import type { BootDeps } from './bootApplication.js';
 
 const PHP_OPTIONS: PhpHostOptions = {};
 
 export const runtimeDeps: BootDeps = {
-  startPreviewRuntime,
+  // A process serving its own HTTP responses may never need the dev-server
+  // compiler. loadEsbuildWasm shares initialization and retries failed loads.
+  startPreviewRuntime: (options) => startPreviewRuntime({
+    ...options,
+    transformer: options.transformer ?? createEsbuildTransformer({
+      async transform(code, settings) {
+        return (await loadEsbuildWasm()).transform(code, settings);
+      },
+    }),
+  }),
   previewOriginTemplate,
   startApplicationRuntime,
   phpOptions: PHP_OPTIONS,
