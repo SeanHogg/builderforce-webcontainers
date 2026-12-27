@@ -18,7 +18,13 @@
  * last pack using them is dropped.
  */
 
+import type { FilePart } from '@seanhogg/builderforce-webcontainers-core';
+
 const MB = 1024 * 1024;
+
+// Passing thousands of tiny views through the browser's Blob constructor is
+// expensive. Coalesce small directory runs only, never a project-sized copy.
+const MAX_BATCH = 256 * 1024;
 
 /** The store starts a new generation once it holds more than this many times the largest pack composed from it (plus {@link ROLL_SLACK_BYTES}). */
 export const ROLL_FACTOR = 2;
@@ -53,10 +59,28 @@ export class BlobContentStore {
 
   /** The Blob holding `files` back to back, stored first when no group of equal contents is. Never a slice of another Blob. */
   group(files: readonly Uint8Array[]): Blob {
-    const key = files.map(contentKey).join('|');
+    return this.intern(files.map(contentKey).join('|'), files);
+  }
+
+  /** Use the same per-file keys whether the directory is copied in one batch or file by file. */
+  groupParts(files: readonly FilePart[], length: number): Blob {
+    if (files.length < 4 || length > MAX_BATCH) return this.group(files.map(fixedBytes));
+    const batch = new Uint8Array(length);
+    const keys: string[] = [];
+    let at = 0;
+    for (const file of files) {
+      if (file.copyTo) file.copyTo(batch, at);
+      else batch.set(file.bytes(), at);
+      keys.push(contentKey(batch.subarray(at, at + file.length)));
+      at += file.length;
+    }
+    return this.intern(keys.join('|'), [batch]);
+  }
+
+  private intern(key: string, parts: readonly Uint8Array[]): Blob {
     const known = this.groups.get(key);
     if (known) return known;
-    const blob = new Blob(files as unknown as BlobPart[]);
+    const blob = new Blob(parts as unknown as BlobPart[]);
     this.groups.set(key, blob);
     this.stored += blob.size;
     return blob;
@@ -75,4 +99,11 @@ export class BlobContentStore {
     this.largest = 0;
     this.generation++;
   }
+}
+
+/** Snapshot shared or resizable buffers before hashing and storing them. */
+function fixedBytes(file: FilePart): Uint8Array {
+  const bytes = file.bytes();
+  const buffer = bytes.buffer;
+  return buffer instanceof ArrayBuffer && !('resizable' in buffer && buffer.resizable) ? bytes : new Uint8Array(bytes);
 }

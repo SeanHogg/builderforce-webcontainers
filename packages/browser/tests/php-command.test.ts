@@ -168,6 +168,8 @@ describe('Composer versions and constraints', () => {
   it('parses versions and their stabilities', () => {
     expect(parseVersion('v1.2.3')).toMatchObject({ parts: [1, 2, 3, 0], stability: 'stable' });
     expect(parseVersion('1.2.3.0-beta1')).toMatchObject({ stability: 'beta', pre: 1 });
+    expect(parseVersion('1.2.3-beta.1-2')).toMatchObject({ stability: 'beta', pre: 12 });
+    expect(parseVersion('1.2.3-beta' + '1'.repeat(20_000) + '!')).toBeUndefined();
     expect(parseVersion('2.0.0-RC2')).toMatchObject({ stability: 'RC', pre: 2 });
     expect(parseVersion('dev-main')).toMatchObject({ branch: 'dev-main', stability: 'dev' });
     expect(parseVersion('1.0.x-dev')).toMatchObject({ stability: 'dev' });

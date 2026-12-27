@@ -68,6 +68,7 @@ function deriveApplicationId(spec: ApplicationSpec): string {
 
 export function startApplicationRuntime(spec: ApplicationSpec, options: ApplicationRuntimeOptions): ApplicationRuntime {
   const graph = serviceGraph(spec);
+  const serviceSpecs = new Map(spec.services.map((service) => [service.id, service]));
   const registry = isRegistry(options.providers) ? options.providers : createProviderRegistry(options.providers);
   const logs = createServiceLogs({ history: options.logHistory, readerBuffer: options.logReaderBuffer });
   const stateChanges = createListeners<StateChange>();
@@ -116,7 +117,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       services.set(
         id,
         superviseService({
-          spec: spec.services.find((service) => service.id === id)!,
+          spec: serviceSpecs.get(id)!,
           env: { ...storage.environment.get(id), ...serviceEnv(spec, id, { databaseCredentials, databaseHttpEndpoint, aiEndpoint }) },
           registry,
           logs,
@@ -202,7 +203,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
   const operations = createOperationChain();
   /** A one-off the application ran to completion: a plain start would skip it as already satisfied. */
   const isFinishedOneOff = (id: string) => {
-    const target = spec.services.find((candidate) => candidate.id === id)!;
+    const target = serviceSpecs.get(id)!;
     return isFinishedTask(service(id).snapshot(), new Set(readinessOf(target).kind === 'exit-zero' ? [id] : []));
   };
 
@@ -279,7 +280,8 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
         assertLive();
         if (epoch !== stopEpoch) throw new ApplicationStartError([cancelled(serviceId).error]);
         const closure = startClosure(graph, serviceId);
-        assertAccepted(spec.services.filter((candidate) => closure.includes(candidate.id)));
+        const starting = new Set(closure);
+        assertAccepted(spec.services.filter((candidate) => starting.has(candidate.id)));
         // The graph and the declared roots are in force before any process spawns (idempotent, so a running application is untouched).
         register();
         declareRoots();
@@ -313,7 +315,7 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     onError: (listener) => errors.on(listener),
     database(serviceId) {
       const target = service(serviceId);
-      if (spec.services.find((candidate) => candidate.id === serviceId)?.type !== 'database') throw new Error(`Service "${serviceId}" is not a database.`);
+      if (serviceSpecs.get(serviceId)?.type !== 'database') throw new Error(`Service "${serviceId}" is not a database.`);
       const running = async () => target.database() ?? Promise.reject(new Error(`Database "${serviceId}" is not running.`));
       return {
         export: async () => (await running()).export(),

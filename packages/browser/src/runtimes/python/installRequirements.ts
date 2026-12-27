@@ -52,6 +52,7 @@ export async function installRequirements(pyodide: PyodideLike, requirements: re
   const report: InstallReport = { installed: [], provided: plan.provided, declined: [...plan.declined] };
   let pending = plan.install;
   if (!pending.length) return report;
+  const declined = new Set(report.declined.map(({ name }) => name));
   const log = options.log ?? (() => undefined);
   await pyodide.loadPackage('micropip', { messageCallback: () => undefined, errorCallback: log });
   const indexUrls = options.indexUrls?.length ? [...options.indexUrls] : undefined;
@@ -62,14 +63,17 @@ export async function installRequirements(pyodide: PyodideLike, requirements: re
       report.installed.push(...pending.map((requirement) => requirement.name));
       return report;
     } catch (error) {
-      const missing = packagesWithoutWheels(errorText(error)).filter((name) => !report.declined.some((declined) => declined.name === name));
+      const missing = packagesWithoutWheels(errorText(error)).filter((name) => !declined.has(name));
       if (!missing.length) throw error;
-      for (const name of missing) report.declined.push({ name, reason: noWheelReason(name) });
-      const topLevel = new Set(pending.filter((requirement) => missing.includes(requirement.name)).map((requirement) => requirement.name));
+      for (const name of missing) {
+        declined.add(name);
+        report.declined.push({ name, reason: noWheelReason(name) });
+      }
+      const topLevel = new Set(pending.map((requirement) => requirement.name));
       const dependencies = missing.filter((name) => !topLevel.has(name));
       // A dependency is mocked so what needs it installs; importing it fails with Python's own error.
       for (const name of dependencies) await micropip(pyodide, 'micropip.add_mock_package(name, "0.0.0")', { name });
-      pending = pending.filter((requirement) => !topLevel.has(requirement.name));
+      pending = pending.filter((requirement) => !declined.has(requirement.name));
       if (!pending.length) return report;
     }
   }

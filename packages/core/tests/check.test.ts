@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { VirtualFileSystem } from '../src/vfs.js';
+import { resolveCheckProjects } from '../src/check/projects.js';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,6 +78,22 @@ const check = (files: Record<string, string>, log?: string[]): Promise<Typecheck
 const REACT_PKG = JSON.stringify({ dependencies: { react: '^18.3.1', tiny: '^1.0.0', 'left-pad': '' } });
 
 describe('typecheckProject', () => {
+  it('lists files once across references and sees new files on the next check', () => {
+    const fs = new VirtualFileSystem();
+    fs.writeFile('/tsconfig.json', JSON.stringify({ references: [{ path: './a' }, { path: './b' }] }));
+    for (const dir of ['a', 'b']) {
+      fs.writeFile(`/${dir}/tsconfig.json`, '{"include":["**/*.ts"]}');
+      fs.writeFile(`/${dir}/entry.ts`, 'export {};');
+    }
+    const list = vi.spyOn(fs, 'list');
+    const roots = () => resolveCheckProjects(ts, fs, new TypeStore()).flatMap((project) => project.rootNames);
+    expect(roots()).toEqual(['/a/entry.ts', '/b/entry.ts']);
+    expect(list).toHaveBeenCalledTimes(1);
+    fs.writeFile('/b/new.ts', 'export {};');
+    expect(roots()).toContain('/b/new.ts');
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it('passes a clean React + TS project with no tsconfig (synthesised strict defaults, react-jsx)', async () => {
     const result = await check({
       'package.json': REACT_PKG,

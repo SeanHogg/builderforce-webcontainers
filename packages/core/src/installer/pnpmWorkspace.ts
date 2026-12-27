@@ -67,20 +67,20 @@ const normalizeGlob = (pattern: string): string => pattern.trim().replace(/^\.\/
 
 /** Whether the workspace-relative directory `rel` (`''` is the root) matches `pattern`, the way pnpm matches it: as `<pattern>/package.json`. */
 export function workspaceGlobMatches(rel: string, pattern: string): boolean {
-  const glob = normalizeGlob(pattern);
-  const file = rel ? `${rel}/package.json` : 'package.json';
-  return globToRegExp(glob ? `${glob}/package.json` : 'package.json').test(file);
+  return manifestPattern(normalizeGlob(pattern)).test(rel ? `${rel}/package.json` : 'package.json');
+}
+
+function manifestPattern(glob: string): RegExp {
+  return globToRegExp(glob ? `${glob}/package.json` : 'package.json');
 }
 
 /** Could a directory strictly below `rel` match `pattern`? (Only those directories are walked.) */
-function mayContain(rel: string, pattern: string): boolean {
-  const segments = normalizeGlob(pattern).split('/').filter(Boolean);
-  const dirs = rel ? rel.split('/') : [];
+function mayContain(dirs: string[], segments: (RegExp | '**')[]): boolean {
   for (let i = 0; i < dirs.length; i++) {
     const segment = segments[i];
     if (segment === undefined) return false;
     if (segment === '**') return true;
-    if (!globToRegExp(segment).test(dirs[i]!)) return false;
+    if (!segment.test(dirs[i]!)) return false;
   }
   return segments.length > dirs.length;
 }
@@ -102,8 +102,20 @@ function readManifest(fs: WorkspaceReader, dir: string): PackageJson | undefined
  */
 export function workspaceProjects(fs: WorkspaceReader, root: string, patterns: readonly string[]): WorkspaceProject[] {
   const base = join('/', root);
-  const include = patterns.filter((p) => !p.trim().startsWith('!'));
-  const exclude = patterns.filter((p) => p.trim().startsWith('!')).map((p) => p.trim().slice(1));
+  // Compile once per workspace, not once per directory and ancestor.
+  const include = patterns.filter((p) => !p.trim().startsWith('!')).map(normalizeGlob).map((glob) => ({
+    manifest: manifestPattern(glob),
+    segments: glob.split('/').filter(Boolean).map((part) => part === '**' ? '**' as const : globToRegExp(part)),
+  }));
+  const exclude: RegExp[] = [];
+  const prune: RegExp[] = [];
+  for (const p of patterns) {
+    if (!p.trim().startsWith('!')) continue;
+    const glob = normalizeGlob(p.trim().slice(1));
+    // An exclusion ending in /** also excludes the entire subtree.
+    const targets = glob.endsWith('/**') ? prune : exclude;
+    targets.push(manifestPattern(glob));
+  }
   const projects: WorkspaceProject[] = [];
   const rootManifest = readManifest(fs, base);
   if (rootManifest) projects.push({ dir: base, importer: '.', manifest: rootManifest });
@@ -112,14 +124,14 @@ export function workspaceProjects(fs: WorkspaceReader, root: string, patterns: r
       if (entry.kind !== 'directory' || NEVER_WALKED.has(entry.name)) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       const child = join(dir, entry.name);
-      const excluded = exclude.some((pattern) => workspaceGlobMatches(childRel, pattern));
-      if (!excluded && include.some((pattern) => workspaceGlobMatches(childRel, pattern))) {
+      const file = childRel + '/package.json';
+      if (prune.some((pattern) => pattern.test(file))) continue;
+      if (!exclude.some((pattern) => pattern.test(file)) && include.some((pattern) => pattern.manifest.test(file))) {
         const manifest = readManifest(fs, child);
         if (manifest) projects.push({ dir: child, importer: childRel, manifest });
       }
-      // An exclusion that ends in `/**` takes everything below too: its subtree is never walked.
-      if (excluded && exclude.some((pattern) => /\/\*\*$/.test(normalizeGlob(pattern)) && workspaceGlobMatches(childRel, pattern))) continue;
-      if (include.some((pattern) => mayContain(childRel, pattern))) walk(child, childRel);
+      const dirs = childRel.split('/');
+      if (include.some((pattern) => mayContain(dirs, pattern.segments))) walk(child, childRel);
     }
   };
   walk(base, '');

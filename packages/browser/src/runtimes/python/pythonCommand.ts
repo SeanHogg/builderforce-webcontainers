@@ -114,7 +114,7 @@ function parsePip(args: readonly string[]): PythonCommandParse {
       else return fail(`Editable installs of "${target ?? ''}" are not supported; the Python runtime installs a local project's dependencies (pip install -e .).`);
     } else if (flag === '-i' || flag === '--index-url') {
       const url = value();
-      if (url) request.indexUrls.unshift(url);
+      if (url) request.indexUrls.push(url);
     } else if (flag === '--extra-index-url') {
       const url = value();
       if (url) extraIndexUrls.push(url);
@@ -125,7 +125,9 @@ function parsePip(args: readonly string[]): PythonCommandParse {
       else request.packages.push(arg);
     }
   }
-  request.indexUrls.push(...extraIndexUrls);
+  // Last primary index wins. Extra indexes keep their command-line order.
+  request.indexUrls.reverse();
+  for (const url of extraIndexUrls) request.indexUrls.push(url);
   if (!request.packages.length && !request.files.length && !request.projects.length) return fail('pip install needs a package, a project directory or -r <requirements file>.');
   return ok({ kind: 'install', ...request });
 }

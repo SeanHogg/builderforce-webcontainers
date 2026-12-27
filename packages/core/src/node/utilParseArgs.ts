@@ -92,16 +92,17 @@ function tokenize(args: string[], options: Options): ParseArgsToken[] {
   const tokens: ParseArgsToken[] = [];
   let index = -1;
   let groupCount = 0;
-  const remaining = [...args];
+  // A stack keeps consuming arguments and expanding short groups linear.
+  const remaining = [...args].reverse();
   while (remaining.length) {
-    const arg = remaining.shift()!;
-    const nextArg = remaining[0];
+    const arg = remaining.pop()!;
+    const nextArg = remaining[remaining.length - 1];
     if (groupCount > 0) groupCount--;
     else index++;
 
     if (arg === '--') {
       tokens.push({ kind: 'option-terminator', index });
-      for (const rest of remaining) tokens.push({ kind: 'positional', index: ++index, value: rest });
+      while (remaining.length) tokens.push({ kind: 'positional', index: ++index, value: remaining.pop()! });
       break;
     }
 
@@ -111,7 +112,7 @@ function tokenize(args: string[], options: Options): ParseArgsToken[] {
       let value: string | undefined;
       let inlineValue: boolean | undefined;
       if (isStringOption(name, options) && nextArg != null) {
-        value = remaining.shift();
+        value = remaining.pop();
         inlineValue = false;
       }
       tokens.push({ kind: 'option', name, rawName: arg, index, value, inlineValue });
@@ -133,7 +134,7 @@ function tokenize(args: string[], options: Options): ParseArgsToken[] {
           break;
         }
       }
-      remaining.unshift(...expanded);
+      for (let i = expanded.length - 1; i >= 0; i--) remaining.push(expanded[i]!);
       groupCount = expanded.length;
       continue;
     }
@@ -151,7 +152,7 @@ function tokenize(args: string[], options: Options): ParseArgsToken[] {
       let value: string | undefined;
       let inlineValue: boolean | undefined;
       if (isStringOption(name, options) && nextArg != null) {
-        value = remaining.shift();
+        value = remaining.pop();
         inlineValue = false;
       }
       tokens.push({ kind: 'option', name, rawName: arg, index, value, inlineValue });

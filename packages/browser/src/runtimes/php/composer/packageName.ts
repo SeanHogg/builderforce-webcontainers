@@ -12,7 +12,8 @@ import { join } from '@seanhogg/builderforce-webcontainers-core';
 import { isPlatformPackage } from './platform.js';
 
 /** Composer's `PACKAGE_NAME_PATTERN` (composer/composer src/Composer/Package/Loader/ValidatingArrayLoader.php). */
-const NAME = /^[a-z0-9](?:[_.-]?[a-z0-9]+)*\/[a-z0-9](?:(?:[_.]?|-{0,2})[a-z0-9]+)*$/;
+// Each repetition consumes exactly one alphanumeric, with an optional separator.
+const NAME = /^[a-z0-9](?:[_.-]?[a-z0-9])*\/[a-z0-9](?:(?:[_.]|--?)?[a-z0-9])*$/;
 
 export class InvalidPackageName extends Error {}
 

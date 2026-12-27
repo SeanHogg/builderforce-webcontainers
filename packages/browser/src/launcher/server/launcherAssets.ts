@@ -8,8 +8,7 @@
  * from source, as the tests do — in the package's `dist/` (`src/launcher/server/` →
  * `../../../dist/`). `distDir` overrides both.
  */
-import { existsSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PreviewScript } from './previewHeaders.js';
@@ -52,32 +51,49 @@ interface AssetsModule {
 }
 
 /** The package's `dist/` directory, or undefined when it has not been built. */
-export function findDistDir(): string | undefined {
+async function findDistDir(): Promise<string | undefined> {
   const candidates = [new URL('../../', import.meta.url), new URL('../../../dist/', import.meta.url)].map((url) => fileURLToPath(url));
-  return candidates.find((dir) => existsSync(join(dir, 'assets.js')) && existsSync(join(dir, 'launcher', 'page.js')));
+  const found = await Promise.all(candidates.map((dir) =>
+    Promise.all([access(join(dir, 'assets.js')), access(join(dir, 'launcher', 'page.js'))]).then(() => dir, () => undefined),
+  ));
+  return found.find((dir) => dir !== undefined);
+}
+
+function missing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+async function readPage(dir: string): Promise<LauncherAssets['page']> {
+  const page: Record<string, string | Buffer> = {};
+  const assets = Object.entries(PAGE_FILES).map(async ([name, file]) => {
+    try {
+      page[name] = await readFile(join(dir, name), file.binary ? undefined : 'utf8');
+    } catch (error) {
+      if (!file.optional || !missing(error)) throw error;
+    }
+  });
+  // Older launchers are a single page.js. Only expose generated modules,
+  // never the server code or source maps beside the launcher.
+  const chunks = join(dir, 'chunks');
+  const modules = readdir(chunks, { withFileTypes: true }).catch((error) => {
+    if (missing(error)) return [];
+    throw error;
+  }).then((entries) => Promise.all(entries.map(async (file) => {
+    if (!file.isFile() || !/^[A-Z0-9]{8}\.js$/.test(file.name)) return;
+    page[`chunks/${file.name}`] = await readFile(join(chunks, file.name));
+  })));
+  await Promise.all([...assets, modules]);
+  return page;
 }
 
 /** Load every file the launcher serves. Throws, naming the build step, when the package is not built. */
-export async function loadLauncherAssets(distDir: string | undefined = findDistDir()): Promise<LauncherAssets> {
-  if (!distDir) throw new Error('The launcher needs the built package (dist/assets.js and dist/launcher/page.js): run `npm run build` in packages/browser.');
-  const assets = (await import(pathToFileURL(join(distDir, 'assets.js')).href)) as AssetsModule;
-  const page: Record<string, string | Buffer> = {};
-  for (const [name, file] of Object.entries(PAGE_FILES)) {
-    const path = join(distDir, 'launcher', name);
-    if (file.optional && !existsSync(path)) continue;
-    page[name] = file.binary ? await readFile(path) : await readFile(path, 'utf8');
-  }
-  // Older launchers are a single page.js. Only expose generated modules,
-  // never the server code or source maps beside the launcher.
-  const chunks = join(distDir, 'launcher', 'chunks');
-  if (existsSync(chunks)) {
-    for (const file of await readdir(chunks, { withFileTypes: true })) {
-      if (file.isFile() && /^[A-Z0-9]{8}\.js$/.test(file.name)) {
-        // Serve the same bytes on each request without re-encoding the module.
-        page[`chunks/${file.name}`] = await readFile(join(chunks, file.name));
-      }
-    }
-  }
+export async function loadLauncherAssets(distDir?: string): Promise<LauncherAssets> {
+  const dir = distDir ?? await findDistDir();
+  if (!dir) throw new Error('The launcher needs the built package (dist/assets.js and dist/launcher/page.js): run `npm run build` in packages/browser.');
+  const [assets, page] = await Promise.all([
+    import(pathToFileURL(join(dir, 'assets.js')).href) as Promise<AssetsModule>,
+    readPage(join(dir, 'launcher')),
+  ]);
   return {
     relayHtml: assets.relayHtml,
     scripts: {

@@ -73,6 +73,10 @@ function specMatcher(root: string, spec: string): RegExp {
 
 /** The ParseConfigHost the config parser reads through: the VFS plus fetched `extends` packages. */
 export function createParseConfigHost(fs: VirtualFileSystem, store: TypeStore): TS.ParseConfigHost {
+  return configHost(fs, store, () => fs.list());
+}
+
+function configHost(fs: VirtualFileSystem, store: TypeStore, list: () => string[]): TS.ParseConfigHost {
   return {
     useCaseSensitiveFileNames: true,
     fileExists: (path) => fs.isFile(path) || store.read(path) !== undefined,
@@ -80,9 +84,9 @@ export function createParseConfigHost(fs: VirtualFileSystem, store: TypeStore): 
     readDirectory(rootDir, extensions, excludes, includes) {
       const include = (includes ?? ['**/*']).map((spec) => specMatcher(rootDir, spec));
       const exclude = (excludes ?? []).map((spec) => specMatcher(rootDir, spec));
-      return fs.list().filter((path) =>
-        extensions.some((ext) => path.endsWith(ext)) &&
+      return list().filter((path) =>
         !path.includes('/node_modules/') &&
+        extensions.some((ext) => path.endsWith(ext)) &&
         include.some((re) => re.test(path)) &&
         !exclude.some((re) => re.test(path)),
       );
@@ -111,7 +115,6 @@ function referencedConfigs(ts: typeof TS, host: TS.ParseConfigHost, configPath: 
 }
 
 export function resolveCheckProjects(ts: typeof TS, fs: VirtualFileSystem, store: TypeStore, jsxImportSource?: string): CheckProject[] {
-  const host = createParseConfigHost(fs, store);
   const root = ['/tsconfig.json', '/jsconfig.json'].find((path) => fs.isFile(path));
 
   if (!root) {
@@ -119,6 +122,10 @@ export function resolveCheckProjects(ts: typeof TS, fs: VirtualFileSystem, store
     return rootNames.length ? [{ options: defaultCompilerOptions(ts, jsxImportSource), rootNames, errors: [] }] : [];
   }
 
+  // Resolving a solution is synchronous. Share one sorted listing across
+  // its references, but never cache it across edits or across checks.
+  let paths: string[] | undefined;
+  const host = configHost(fs, store, () => paths ??= fs.list());
   const configs = referencedConfigs(ts, host, root);
   const projects: CheckProject[] = [];
   for (const configPath of configs.length ? configs : [root]) {

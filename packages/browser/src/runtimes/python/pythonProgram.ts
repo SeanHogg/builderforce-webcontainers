@@ -118,7 +118,8 @@ async function pipInstall(pyodide: PyodideLike, invocation: Extract<PythonInvoca
   const indexUrls = [...invocation.indexUrls, ...envIndexUrls(context.env)];
   const report: InstallReport = await installRequirements(pyodide, requested, { indexUrls, log: (line) => context.io.stderr(`${line}\n`), provided: context.provided.packages });
   for (const line of describeInstall(report)) (line.startsWith('Declined') ? context.io.stderr : context.io.stdout)(`${line}\n`);
-  const installed = requested.filter((requirement) => report.installed.includes(requirement.name)).map((requirement) => requirement.spec);
+  const installedNames = new Set(report.installed);
+  const installed = requested.filter((requirement) => installedNames.has(requirement.name)).map((requirement) => requirement.spec);
   // The indexes this install used (its options and the process's PIP_INDEX_URL) travel with it, and only with it.
   if (installed.length) context.io.installed?.({ specs: installed, indexUrls });
   return report.declined.length ? 1 : 0;

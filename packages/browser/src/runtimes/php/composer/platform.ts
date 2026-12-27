@@ -20,7 +20,7 @@ export interface Platform {
 const COMPOSER_APIS: Record<string, string> = { composer: '2.8.0', 'composer-plugin-api': '2.6.0', 'composer-runtime-api': '2.2.2' };
 
 /** Composer's platform-package pattern (`PlatformRepository::PLATFORM_PACKAGE_REGEX`): an exact name, never a prefix — `php-di/php-di` is a package. */
-const PLATFORM_PACKAGE = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9]+)*|composer(?:-(?:plugin|runtime)-api)?)$/;
+const PLATFORM_PACKAGE = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9])*|composer(?:-(?:plugin|runtime)-api)?)$/;
 
 export const isPlatformPackage = (name: string) => PLATFORM_PACKAGE.test(name.toLowerCase());
 

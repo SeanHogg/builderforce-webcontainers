@@ -15,6 +15,20 @@ describe('contentKey', () => {
 });
 
 describe('BlobContentStore', () => {
+  it('batches small files without changing their keys, boundaries or byte order', async () => {
+    const store = new BlobContentStore();
+    const data = [bytes(1), bytes(), bytes(2, 3), bytes(4)];
+    const parts = data.map((value) => ({
+      kind: 1, length: value.length,
+      copyTo: (target: Uint8Array, offset: number) => target.set(value, offset),
+      bytes: () => { throw new Error('unexpected temporary copy'); },
+    }));
+    const blob = store.groupParts(parts, 4);
+    expect(await read(blob)).toEqual([1, 2, 3, 4]);
+    expect(store.group(data)).toBe(blob);
+    expect(store.group([bytes(1, 2, 3, 4)])).not.toBe(blob);
+  });
+
   it('holds a group of files back to back in one Blob', async () => {
     const store = new BlobContentStore();
     expect(await read(store.group([bytes(1, 1), bytes(), bytes(2, 2, 2)]))).toEqual([1, 1, 2, 2, 2]);

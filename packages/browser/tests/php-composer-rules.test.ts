@@ -117,6 +117,15 @@ describe('resolution', () => {
 });
 
 describe('package names, arguments and repositories', () => {
+  it('rejects malformed long names and respects vendor and package separators', () => {
+    const long = 'a'.repeat(20_000);
+    expect(validPackageName(long + '/lib--name')).toBe(true);
+    expect(validPackageName('a--b/c')).toBe(false);
+    expect(validPackageName('a/b---c')).toBe(false);
+    expect(validPackageName('vendor/' + long + '!')).toBe(false);
+    expect(isPlatformPackage('ext-' + long + '!')).toBe(false);
+  });
+
   it("validates names with Composer's pattern", () => {
     for (const name of ['slim/slim', 'symfony/polyfill-php80', 'a.b/c_d', 'vendor/x--y']) expect(validPackageName(name)).toBe(true);
     for (const name of ['../etc/passwd', 'slim', 'Slim/Slim', 'a/b/c', 'a/../b', 'a/b?x=1', '-a/b', 'php-x/../y', 'ext-a/../../b']) expect(validPackageName(name)).toBe(false);

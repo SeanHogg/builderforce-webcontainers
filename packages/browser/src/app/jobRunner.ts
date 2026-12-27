@@ -40,8 +40,9 @@ export function jobCommand(job: JobSpec, port?: number): string[] {
 
 /** Why this host cannot run the manifest's jobs for `spec` (the first reason, prefixed with the job's path), or undefined. */
 export function jobsIssue(jobs: ManifestJobs, spec: Pick<ApplicationSpec, 'services'>, options: { locks?: boolean } = {}): string | undefined {
+  const services = new Map(spec.services.map((service) => [service.id, service]));
   for (const [id, job] of Object.entries(jobs)) {
-    const service = spec.services.find((candidate) => candidate.id === jobServiceOf(job));
+    const service = services.get(jobServiceOf(job));
     const path = `jobs.${id}`;
     if (job.availability === 'always-on') return `${path}: always-on scheduling requires a persistent host`;
     if (!service || service.runtime !== 'node') return `${path}: a Node service is required`;

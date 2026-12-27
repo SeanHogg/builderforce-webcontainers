@@ -20,6 +20,11 @@ describe('util.parseArgs', () => {
   });
 
   it('expands a short group', () => {
+    const args = ['-ffb', 'value', '--', 'one', '-two'];
+    expect(plain(parseArgs({ args, options, allowPositionals: true }))).toEqual({
+      values: { foo: true, bar: 'value' }, positionals: ['one', '-two'],
+    });
+    expect(args).toEqual(['-ffb', 'value', '--', 'one', '-two']);
     const o = { a: { type: 'boolean', short: 'a' }, b: { type: 'boolean', short: 'b' }, c: { type: 'string', short: 'c' } } as const;
     expect(plain(parseArgs({ args: ['-abcval'], options: o })).values).toEqual({ a: true, b: true, c: 'val' });
   });

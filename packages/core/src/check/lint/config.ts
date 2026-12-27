@@ -1,6 +1,4 @@
 import type { VirtualFileSystem } from '../../vfs.js';
-import { createModuleSystem } from '../../node/loader.js';
-import { ESM_MARK, esmReady, esmToCjs } from '../../node/esm.js';
 import type { LintOptions } from './types.js';
 
 /**
@@ -19,10 +17,10 @@ export function findFlatConfig(fs: VirtualFileSystem): string | undefined {
 }
 
 /** An ES module value as the loader hands `import` its namespace: marked, so `default` is the module's own default. */
-function asModule(value: unknown): unknown {
+function asModule(value: unknown, marker: PropertyKey): unknown {
   if (typeof value !== 'object' || value === null || !('default' in value || '__esModule' in value)) return value;
   const copy = { ...(value as object) };
-  Object.defineProperty(copy, ESM_MARK, { value: true });
+  Object.defineProperty(copy, marker, { value: true });
   return copy;
 }
 
@@ -38,6 +36,11 @@ export async function loadFlatConfig(fs: VirtualFileSystem, options: LintOptions
   if (options.config !== undefined) return { config: asArray(await options.config) };
   const path = findFlatConfig(fs);
   if (!path) return undefined;
+  // Only an on-disk lint config needs the Node loader and its parser.
+  const [{ createModuleSystem }, { ESM_MARK, esmReady, esmToCjs }] = await Promise.all([
+    import('../../node/loader.js'),
+    import('../../node/esm.js'),
+  ]);
   await esmReady;
 
   const modules = options.modules ?? {};
@@ -45,7 +48,7 @@ export async function loadFlatConfig(fs: VirtualFileSystem, options: LintOptions
   const system = createModuleSystem({
     fs,
     isBuiltin: (name) => Object.hasOwn(modules, names(name)),
-    builtin: (name) => asModule(modules[names(name)]),
+    builtin: (name) => asModule(modules[names(name)], ESM_MARK),
     globals: { process: processStub },
     // No `syncSpawn`: the lint host has no system to spawn on, so the sucrase-backed esbuild transform is intended here.
   });

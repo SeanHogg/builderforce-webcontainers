@@ -8,38 +8,39 @@
  * appender keeps the previous Blob as the prefix and adds only the changed files, also through the store. The
  * process side reads the Blob as before (blobPack.ts).
  */
-import { dirname, heldContentsLength, packContentsOffset, packFileTable, packPaths, type FilePart, type HeldPack, type PackAppender, type PackHolder, type PackPartsAppender, type PackPartsHolder } from '@seanhogg/builderforce-webcontainers-core';
+import { heldContentsLength, packContentsOffset, packFileTable, packPaths, type FilePart, type HeldPack, type PackAppender, type PackHolder, type PackParts, type PackPartsAppender, type PackPartsHolder } from '@seanhogg/builderforce-webcontainers-core';
 import type { BlobContentStore } from './contentStore.js';
 
 /**
- * Place the files of `index` whose bytes `bytesOf` gives (entry `i`; undefined leaves it as it is) in `store`, one
+ * Place the new files of a pack (undefined leaves an existing entry as it is) in `store`, one
  * group per run of files in one directory, and rewrite their offsets so they follow `base` back to back. Returns the
  * group Blobs that hold them, in order, and their total length.
  */
-function placeFiles(store: BlobContentStore, index: ArrayBuffer, base: number, bytesOf: (i: number) => Uint8Array | undefined): { parts: Blob[]; length: number } {
+function placeFiles(store: BlobContentStore, { index, files, paths = packPaths(index) }: PackParts, base: number): { parts: Blob[]; length: number } {
   const table = packFileTable(index);
-  const paths = packPaths(index);
   const parts: Blob[] = [];
   let at = base;
-  let run: Uint8Array[] = [];
+  const run: FilePart[] = [];
+  let runStart = base;
   let runDir: string | undefined;
   const flush = () => {
-    if (run.length) parts.push(store.group(run));
-    run = [];
+    if (run.length) parts.push(store.groupParts(run, at - runStart));
+    run.length = 0;
+    runStart = at;
   };
   for (let i = 0; i * 3 < table.length; i++) {
-    const bytes = bytesOf(i);
-    if (!bytes) continue;
-    const dir = dirname(paths[i]!);
+    const file = files[i];
+    if (!file) continue;
+    // Index paths are already absolute and normalized.
+    const path = paths[i]!;
+    const dir = path.slice(0, path.lastIndexOf('/'));
     if (dir !== runDir) {
       flush();
       runDir = dir;
     }
-    // Blob parts require fixed, unshared buffers. Snapshot other views before hashing and storing them.
-    const buffer = bytes.buffer;
-    run.push(buffer instanceof ArrayBuffer && !('resizable' in buffer && buffer.resizable) ? bytes : new Uint8Array(bytes));
+    run.push(file);
     table[i * 3 + 1] = at;
-    at += bytes.length;
+    at += file.length;
   }
   flush();
   return { parts, length: at - base };
@@ -58,9 +59,10 @@ function viewPart(table: Uint32Array, i: number, source: ArrayBuffer, base: numb
  * failed" for a view that sees a large node_modules).
  */
 export function storePartsHolder(store: BlobContentStore): PackPartsHolder {
-  return ({ index, files }): HeldPack => {
+  return (pack): HeldPack => {
+    const { index } = pack;
     store.maybeRoll();
-    const { parts, length } = placeFiles(store, index, 0, (i) => files[i]!.bytes());
+    const { parts, length } = placeFiles(store, pack, 0);
     store.composed(length);
     return { index, contents: new Blob(parts), byteLength: index.byteLength + length };
   };
@@ -68,11 +70,12 @@ export function storePartsHolder(store: BlobContentStore): PackPartsHolder {
 
 /** Pairs with {@link storePartsHolder}: the previous Blob by reference, then only the changed files (those with a part), through `store`. */
 export function storePartsAppender(store: BlobContentStore): PackPartsAppender {
-  return (previous, { index, files }): HeldPack => {
+  return (previous, pack): HeldPack => {
+    const { index } = pack;
     if (!(previous.contents instanceof Blob)) throw new Error('The previous pack does not keep its contents in a Blob, so it cannot be extended.');
     store.maybeRoll();
     const prior = heldContentsLength(previous);
-    const { parts, length } = placeFiles(store, index, prior, (i) => files[i]?.bytes());
+    const { parts, length } = placeFiles(store, pack, prior);
     store.composed(prior + length);
     const contents = new Blob([previous.contents, ...parts]);
     return { index, contents, byteLength: index.byteLength + contents.size };

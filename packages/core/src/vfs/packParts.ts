@@ -19,7 +19,12 @@ const encoder = new TextEncoder();
 /** One file's part. Bytes are handed over as they are (file contents are replaced, never mutated in place). */
 export function filePart(content: StoredContent): FilePart {
   // A holder can mutate the returned bytes. Never expose the VFS's text backing store.
-  if (content instanceof EncodedText) return { kind: TEXT, length: content.byteLength, bytes: () => content.bytes.slice() };
+  if (content instanceof EncodedText) return {
+    kind: TEXT,
+    length: content.byteLength,
+    bytes: () => content.bytes.slice(),
+    copyTo: (target, offset) => Uint8Array.prototype.set.call(target, content.bytes, offset),
+  };
   if (typeof content !== 'string') return { kind: BYTES, length: content.byteLength, bytes: () => content };
   if (wellFormed(content)) return { kind: TEXT, length: utf8Length(content), bytes: () => encoder.encode(content) };
   return {
@@ -56,7 +61,7 @@ export function packListedParts(fs: VirtualFileSystem, paths: string[], seq: num
     at += file.length;
   });
   checkContentsSize(at, maxContents);
-  return { index: indexOf(layout, seq, table), files };
+  return { index: indexOf(layout, seq, table), files, paths };
 }
 
 /** {@link buildAppend} as parts: kept files keep their entry (and no part), changed ones follow the previous contents. */
@@ -81,5 +86,5 @@ export function appendParts(fs: VirtualFileSystem, seq: number, plan: AppendPlan
     files.push(file);
   });
   checkContentsSize(prior + at, maxContents);
-  return { parts: { index: indexOf(layout, seq, table), files }, versions: versionsOf(fs, plan.paths) };
+  return { parts: { index: indexOf(layout, seq, table), files, paths: plan.paths }, versions: versionsOf(fs, plan.paths) };
 }

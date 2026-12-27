@@ -53,6 +53,8 @@ export interface FilePart {
   /** Byte length of what {@link FilePart.bytes} returns. */
   length: number;
   bytes(): Uint8Array;
+  /** Copy directly into a holder's batch without allocating a temporary file. */
+  copyTo?(target: Uint8Array, offset: number): void;
 }
 
 /**
@@ -62,6 +64,8 @@ export interface FilePart {
  */
 export interface PackParts {
   index: ArrayBuffer;
+  /** Already sorted file paths, when available, so the holder need not decode the index. */
+  paths?: readonly string[];
   files: (FilePart | undefined)[];
 }
 

@@ -23,7 +23,7 @@ export interface Version {
   branch?: string;
 }
 
-const STABILITY_SUFFIX = /^[._-]?(stable|beta|b|RC|rc|alpha|a|patch|pl|p|dev)((?:[.-]?\d+)*)$/;
+const STABILITY_SUFFIX = /^[._-]?(stable|beta|b|RC|rc|alpha|a|patch|pl|p|dev)((?:[.-]?\d)*)$/;
 
 /** Parse a version (normalized or as written: `v1.2`, `1.2.3-beta.1`, `dev-main`, `1.0.x-dev`); undefined when it is none. */
 export function parseVersion(text: string): Version | undefined {
@@ -34,7 +34,7 @@ export function parseVersion(text: string): Version | undefined {
   const parts = [match[1], match[2], match[3], match[4]].map((part) => (part === undefined ? 0 : /[x*]/i.test(part) ? 9999999 : Number(part)));
   const rest = match[5] ?? '';
   if (!rest) return { parts, stability: 'stable', pre: 0 };
-  const suffix = STABILITY_SUFFIX.exec(rest.replace(/^-?(?=[a-z])/i, '-')) ?? STABILITY_SUFFIX.exec(rest);
+  const suffix = STABILITY_SUFFIX.exec(rest);
   if (!suffix) return undefined;
   const name = suffix[1]!.toLowerCase();
   const stability: Stability = name === 'dev' ? 'dev' : name === 'rc' ? 'RC' : name.startsWith('b') ? 'beta' : name.startsWith('a') ? 'alpha' : 'stable';

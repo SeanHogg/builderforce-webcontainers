@@ -38,6 +38,8 @@ describe('parsePythonCommand', () => {
   });
 
   it('reads pip install: files, valued options that consume their values, indexes, project directories', () => {
+    expect(invocation('pip', ['install', '-i', 'first', '--extra-index-url', 'x', '-i', 'last', '--extra-index-url=y', 'pkg']))
+      .toEqual(install(['pkg'], [], [], ['last', 'first', 'x', 'y']));
     expect(invocation('pip', ['install', '-r', 'requirements.txt', 'flask==3.0'])).toEqual(install(['flask==3.0'], ['requirements.txt']));
     expect(invocation('python', ['-m', 'pip', 'install', '--requirement=req.txt'])).toEqual(install([], ['req.txt']));
     expect(invocation('pip', ['install', '-c', 'constraints.txt', '-t', 'vendor', '--hash', 'x', '--config-settings', 'k=v', 'pg8000'])).toEqual(install(['pg8000']));
