@@ -39,8 +39,8 @@ importers:
   packages/browser:
     dependencies:
       '@seanhogg/builderforce-local-inference':
-        specifier: ^2026.11.4
-        version: 2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.69)
+        specifier: ^2026.11.6
+        version: 2026.11.6(@seanhogg/builderforce-memory-engine@2026.10.69)
       '@seanhogg/builderforce-memory':
         specifier: ^2026.10.115
         version: 2026.10.115(@seanhogg/builderforce-memory-engine@2026.10.69)
@@ -875,8 +875,8 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@seanhogg/builderforce-local-inference@2026.11.4':
-    resolution: {integrity: sha512-+dltB0CEE3zdWVxvrQ48uHMMs4ujPmqsuEPeKcTSJAeIHDIKVwoaClnMRvB6XACCyt/Fakx5kvqMR7QBXejEHg==}
+  '@seanhogg/builderforce-local-inference@2026.11.6':
+    resolution: {integrity: sha512-oTz8XyzHKzVGu4wIvTjCwDEVBsogafcLknq+reTIo9qRZeIQoKRWWYqSLl1rxRvVpoZ0SbF8PFCUwe9/rNfzAw==}
 
   '@seanhogg/builderforce-memory-engine@2026.10.69':
     resolution: {integrity: sha512-rkxXv4Mvbvwl0SaT/CDwFsEHAH+1DzpmM5QrnHJUZrJu98pYLdJ5Z1eMmLoal6Dnr28oXSymW9bWvmiOFDG3qg==}
@@ -2784,7 +2784,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@seanhogg/builderforce-local-inference@2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.69)':
+  '@seanhogg/builderforce-local-inference@2026.11.6(@seanhogg/builderforce-memory-engine@2026.10.69)':
     dependencies:
       '@seanhogg/builderforce-memory': 2026.10.115(@seanhogg/builderforce-memory-engine@2026.10.69)
     transitivePeerDependencies:

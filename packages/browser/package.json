@@ -129,7 +129,7 @@
     "registry": "https://registry.npmjs.org"
   },
   "dependencies": {
-    "@seanhogg/builderforce-local-inference": "^2026.11.4",
+    "@seanhogg/builderforce-local-inference": "^2026.11.6",
     "@seanhogg/builderforce-memory": "^2026.10.115",
     "@seanhogg/builderforce-memory-engine": "^2026.10.69",
     "@seanhogg/builderforce-webcontainers-core": "workspace:^",
