@@ -64,6 +64,25 @@ async function composer(files: ComposerFiles, src: PackageSource, req: ComposerR
 const dist = { type: 'zip', url: 'https://example.test/x.zip' };
 
 describe('runComposer', () => {
+  it('removes only development packages when reinstalling with --no-dev', async () => {
+    const runtime = { name: 'a/one', version: '1.0.0', dist };
+    const development = { name: 'b/two', version: '1.0.0', dist };
+    const { files, store } = memoryFiles({
+      '/app/composer.json': '{}',
+      '/app/composer.lock': JSON.stringify({ packages: [runtime], 'packages-dev': [development] }),
+    });
+    const first = await composer(files, source({}), request('install'));
+    expect(first.code, first.output).toBe(0);
+    expect(store.has('/app/vendor/b/two/src/two.php')).toBe(true);
+
+    const src = source({});
+    const result = await composer(files, src, { ...request('install'), noDev: true });
+    expect(result.code, result.output).toBe(0);
+    expect(src.downloads).toEqual([]);
+    expect(store.has('/app/vendor/a/one/src/one.php')).toBe(true);
+    expect(store.has('/app/vendor/b/two/src/two.php')).toBe(false);
+  });
+
   it('refuses installed.json and lock entries whose names climb out of vendor/, and removes nothing', async () => {
     for (const name of ['php-a/../..', 'ext-a/../../b', '../escape', 'a/b/../../..']) {
       const installed = memoryFiles({
