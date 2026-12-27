@@ -7,17 +7,19 @@
  * ("Array buffer allocation failed"). Here only the index is allocated; each file is encoded when the holder asks,
  * so the peak is what the holder keeps at once. The table uses the same offsets and padding as a buffer pack.
  */
-import type { FileContent, VirtualFileSystem } from '../vfs.js';
+import type { VirtualFileSystem } from '../vfs.js';
 import { versionsOf, type AppendPlan } from './packAppend.js';
 import { heldContentsLength, type FilePart, type PackParts } from './packContents.js';
 import { BYTES, checkContentsSize, MAX_PACK_CONTENTS, TEXT, UTF16 } from './packFormat.js';
 import { contentOffset, layoutIndex, writeIndex, type IndexLayout } from './packWriter.js';
-import { utf8Length, wellFormed, writeCodeUnits } from './textBytes.js';
+import { EncodedText, readForPack, utf8Length, wellFormed, writeCodeUnits, type StoredContent } from './textBytes.js';
 
 const encoder = new TextEncoder();
 
 /** One file's part. Bytes are handed over as they are (file contents are replaced, never mutated in place). */
-export function filePart(content: FileContent): FilePart {
+export function filePart(content: StoredContent): FilePart {
+  // A holder can mutate the returned bytes. Never expose the VFS's text backing store.
+  if (content instanceof EncodedText) return { kind: TEXT, length: content.byteLength, bytes: () => content.bytes.slice() };
   if (typeof content !== 'string') return { kind: BYTES, length: content.byteLength, bytes: () => content };
   if (wellFormed(content)) return { kind: TEXT, length: utf8Length(content), bytes: () => encoder.encode(content) };
   return {
@@ -40,9 +42,12 @@ function indexOf(layout: IndexLayout, seq: number, table: Uint32Array): ArrayBuf
 
 /** {@link packFileSystem} as parts: every file and explicit directory of `fs`, labelled with journal sequence `seq`. */
 export function packParts(fs: VirtualFileSystem, seq: number, maxContents: number = MAX_PACK_CONTENTS): PackParts {
-  const paths = fs.list();
+  return packListedParts(fs, fs.list(), seq, maxContents);
+}
+
+export function packListedParts(fs: VirtualFileSystem, paths: string[], seq: number, maxContents = MAX_PACK_CONTENTS): PackParts {
   const layout = layoutIndex(paths, fs.explicitDirectories());
-  const files = paths.map((path) => filePart(fs.readFile(path)!));
+  const files = paths.map((path) => filePart(fs[readForPack](path)));
   const table = new Uint32Array(paths.length * 3);
   let at = 0;
   files.forEach((file, i) => {

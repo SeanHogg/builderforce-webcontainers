@@ -3,9 +3,8 @@
  * pack (pack.ts) and an appended one (packAppend.ts): the byte buffer, one
  * file's encoding, and the index (header, path table, file table, paths).
  */
-import type { FileContent } from '../vfs.js';
 import { BYTES, FORMAT, HEADER_WORDS, MAGIC, TEXT, UTF16 } from './packFormat.js';
-import { wellFormed, writeCodeUnits } from './textBytes.js';
+import { EncodedText, wellFormed, writeCodeUnits, type StoredContent } from './textBytes.js';
 
 const encoder = new TextEncoder();
 
@@ -42,13 +41,13 @@ export interface Placed {
 }
 
 /** Append one file's contents to `writer` (text as UTF-8, a string that is not well-formed as code units, bytes as they are). */
-export function encodeContent(writer: Writer, content: FileContent): Placed {
+export function encodeContent(writer: Writer, content: StoredContent): Placed {
   let offset = writer.end;
   let kind: number;
   if (typeof content !== 'string') {
-    kind = BYTES;
+    kind = content instanceof EncodedText ? TEXT : BYTES;
     writer.ensure(content.byteLength);
-    writer.bytes.set(content, writer.end);
+    writer.bytes.set(content instanceof EncodedText ? content.bytes : content, writer.end);
     writer.end += content.byteLength;
   } else if (wellFormed(content)) {
     kind = TEXT;

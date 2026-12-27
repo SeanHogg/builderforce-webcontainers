@@ -12,7 +12,8 @@
  * built. That needs no journal, so it is the same whether the journal still holds
  * the ops or overflowed and dropped them.
  */
-import type { FileContent, VirtualFileSystem } from '../vfs.js';
+import type { VirtualFileSystem } from '../vfs.js';
+import { readForPack, type StoredContent } from './textBytes.js';
 import { heldContentsLength, type HeldPack } from './packContents.js';
 import { checkContentsSize } from './packFormat.js';
 import { PackReader } from './packReader.js';
@@ -31,7 +32,7 @@ export interface AppendPlan {
   state: HeldState;
   paths: string[];
   /** Files to encode: added, or written since the previous pack. */
-  changed: Array<[string, FileContent]>;
+  changed: Array<[string, StoredContent]>;
   /** Where each unchanged file already sits. */
   kept: Map<string, { kind: number; offset: number; length: number }>;
   /** The previous contents' length, plus the dead bytes the append adds (`dead`), plus a lower bound of the new bytes. */
@@ -65,7 +66,7 @@ export function planAppend(fs: VirtualFileSystem, state: HeldState): AppendPlan 
 
   const paths = fs.list();
   const kept = new Map<string, { kind: number; offset: number; length: number }>();
-  const changed: Array<[string, FileContent]> = [];
+  const changed: Array<[string, StoredContent]> = [];
   let lowerBound = heldContentsLength(state.held);
   for (const path of paths) {
     const entry = entries.get(path);
@@ -73,7 +74,7 @@ export function planAppend(fs: VirtualFileSystem, state: HeldState): AppendPlan 
       kept.set(path, entry);
       continue;
     }
-    const content = fs.readFile(path)!;
+    const content = fs[readForPack](path);
     changed.push([path, content]);
     lowerBound += typeof content === 'string' ? content.length : content.byteLength;
   }

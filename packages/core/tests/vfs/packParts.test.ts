@@ -33,6 +33,40 @@ const concatHolder: PackPartsHolder = ({ index, files }) => {
 };
 
 describe('packParts', () => {
+  it('packs UTF-8 text without populating the decoded cache or exposing stored bytes', () => {
+    const fs = new VirtualFileSystem({ textAsBytes: true });
+    for (const [path, content] of Object.entries(FILES)) fs.writeFile(path, content);
+    const parts = packParts(fs, 0);
+    const index = fs.list().indexOf('/multi.txt');
+    parts.files[index]!.bytes().fill(0);
+    const packed = packFileSystem(fs, 0);
+    const held = concatHolder(parts);
+    expect(new Uint8Array(held.contents as ArrayBuffer)).toEqual(new Uint8Array(packed, held.index.byteLength));
+    expect(fs.heldContent().cachedBytes).toBe(0);
+    expect(fs.readFile('/multi.txt')).toBe(FILES['/multi.txt']);
+  });
+
+  it('keeps changed text off the decoded cache when extending a snapshot', () => {
+    const fs = new VirtualFileSystem({ textAsBytes: true });
+    const snapshots = new VfsSnapshots(fs, { maxDeltaOps: 0 });
+    fs.writeFile('/a', 'original');
+    snapshots.snapshot();
+    fs.writeFile('/a', 'edited ✓');
+    const mounted = new VirtualFileSystem();
+    mountSnapshot(mounted, snapshots.snapshot());
+    expect(snapshots.appends).toBe(1);
+    expect(fs.heldContent().cachedBytes).toBe(0);
+    expect(mounted.readFile('/a')).toBe('edited ✓');
+  });
+
+  it('matches readFile for stored text beginning with a BOM', () => {
+    const fs = new VirtualFileSystem({ textAsBytes: true });
+    fs.writeFile('/bom', '\uFEFFhello');
+    const mounted = new VirtualFileSystem();
+    mountSnapshot(mounted, new VfsSnapshots(fs, { partsHolder: concatHolder }).snapshot(), (handle) => bufferContents(handle as ArrayBuffer));
+    expect(mounted.readFile('/bom')).toBe(fs.readFile('/bom'));
+  });
+
   it('a parts-held snapshot reads every file as packFileSystem does', () => {
     const fs = fileSystem();
     const snapshot = new VfsSnapshots(fs, { partsHolder: concatHolder }).snapshot();

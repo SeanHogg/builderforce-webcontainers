@@ -4,6 +4,10 @@
   "description": "BuilderForce WebContainers — core. A runtime-agnostic in-browser dev server: virtual file system, module resolution, import rewriting to a package CDN, CSS/JSON/asset modules and project detection. No COOP/COEP required.",
   "main": "dist/index.js",
   "module": "dist/index.js",
+  "browser": {
+    "sucrase/dist/parser/index.js": "sucrase/dist/esm/parser/index.js",
+    "sucrase/dist/parser/tokenizer/index.js": "sucrase/dist/esm/parser/tokenizer/index.js"
+  },
   "types": "dist/index.d.ts",
   "exports": {
     ".": {

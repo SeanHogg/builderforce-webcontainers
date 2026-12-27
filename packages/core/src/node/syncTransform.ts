@@ -14,6 +14,8 @@
  * no `isolatedModules` diagnostics), and syntax is never lowered to a `target`.
  */
 import { transform, type Transform } from 'sucrase';
+// The package's browser mappings select the same ESM parser as transform in
+// browser bundles. Native Node needs the CommonJS paths below.
 import { parse } from 'sucrase/dist/parser/index.js';
 import { IdentifierRole } from 'sucrase/dist/parser/tokenizer/index.js';
 

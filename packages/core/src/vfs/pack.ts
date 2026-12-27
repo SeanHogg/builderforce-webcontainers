@@ -22,6 +22,7 @@
  * no file (replaced or removed ones). A reader needs nothing more than the table.
  */
 import type { VirtualFileSystem } from '../vfs.js';
+import { readForPack } from './textBytes.js';
 import { checkContentsSize, MAX_PACK_CONTENTS } from './packFormat.js';
 import { PackReader, type UnpackedSnapshot } from './packReader.js';
 import { Writer, encodeContent, layoutIndex, writeIndex } from './packWriter.js';
@@ -33,10 +34,9 @@ export type { UnpackedSnapshot } from './packReader.js';
  * `maxContents` is the most bytes of contents a pack may hold: always the format's u32 limit in
  * production, a parameter only so a test can reach the guard without allocating 4 GiB.
  */
-export function packFileSystem(fs: VirtualFileSystem, seq: number, maxContents: number = MAX_PACK_CONTENTS): ArrayBuffer {
-  const paths = fs.list();
+export function packFileSystem(fs: VirtualFileSystem, seq: number, maxContents: number = MAX_PACK_CONTENTS, paths = fs.list()): ArrayBuffer {
   const layout = layoutIndex(paths, fs.explicitDirectories());
-  const contents = paths.map((path) => fs.readFile(path)!);
+  const contents = paths.map((path) => fs[readForPack](path));
   let estimate = 0;
   for (const content of contents) estimate += typeof content === 'string' ? content.length : content.byteLength;
   // Exact for ASCII text and bytes, so the common pack needs no growth and no final copy.

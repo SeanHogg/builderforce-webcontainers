@@ -15,6 +15,7 @@
  */
 import { VirtualFileSystem, type DirectoryEntry, type FileContent, type FlatFiles, type FsChange, type HeldContent, type MountStats, type SeedContent, type WatchOptions } from './vfs.js';
 import type { PackReader } from './vfs/packReader.js';
+import { readForPack, type StoredContent } from './vfs/textBytes.js';
 import { normalizePath } from './paths.js';
 import { pathBelow } from './pathContainment.js';
 
@@ -64,6 +65,10 @@ class RootedFileSystem extends VirtualFileSystem {
 
   override readFile(path: string): FileContent | undefined {
     return this.inner.readFile(this.real(path));
+  }
+
+  override [readForPack](path: string): StoredContent {
+    return this.inner[readForPack](this.real(path));
   }
 
   override isFile(path: string): boolean {

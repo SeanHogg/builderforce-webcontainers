@@ -169,9 +169,10 @@ export async function resolveTree(options: ResolveTreeOptions): Promise<Map<stri
     return target === undefined ? undefined : childLocation(target, name);
   };
 
-  const queue: Array<{ location: string; deps: Dependency[] }> = [{ location: '', deps: dependenciesOf(options.root, true, production) }];
-  while (queue.length) {
-    const { location, deps } = queue.shift()!;
+  const queue: Array<{ location: string; deps: Dependency[] } | undefined> = [{ location: '', deps: dependenciesOf(options.root, true, production) }];
+  for (let i = 0; i < queue.length; i++) {
+    const { location, deps } = queue[i]!;
+    queue[i] = undefined; // Release processed dependencies without shifting the remaining queue.
     const specs = new Map<string, ParsedSpec>();
     for (const dep of deps) {
       try {

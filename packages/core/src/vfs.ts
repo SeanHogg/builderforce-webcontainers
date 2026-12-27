@@ -1,7 +1,7 @@
 import { normalizePath, join, dirname } from './paths.js';
 import { MountedBase, type MountStats } from './vfs/mountedBase.js';
 import type { PackReader } from './vfs/packReader.js';
-import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES, concatBytes, utf8Length } from './vfs/textBytes.js';
+import { EncodedText, TextBytes, DEFAULT_DECODED_CACHE_BYTES, concatBytes, readForPack, utf8Length, type StoredContent } from './vfs/textBytes.js';
 import { GrowingBytes } from './vfs/growingBytes.js';
 
 export type FileContent = string | Uint8Array;
@@ -227,6 +227,19 @@ export class VirtualFileSystem {
 
   readFile(path: string): FileContent | undefined {
     return this.content(normalizePath(path));
+  }
+
+  /** Called with paths from list(). Keep readFile semantics for lazy files and views. */
+  [readForPack](path: string): StoredContent {
+    if (this.text) {
+      const stored = this.files.get(path);
+      if (stored instanceof EncodedText) {
+        // The VFS decoder consumes a leading UTF-8 BOM. Pack readers preserve it.
+        const b = stored.bytes;
+        if (!(b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf)) return stored;
+      }
+    }
+    return this.readFile(path)!;
   }
 
   readText(path: string): string | undefined {

@@ -33,25 +33,23 @@ export function planUpdate({ changed, graph, refresh, hooksChanged }: PlanInput)
   const styles = new Set<string>();
   const boundaries = new Set<string>();
   const touched = new Set<string>();
-  const seen = new Set<string>();
 
   for (const start of changed) {
     if (!graph.isServed(start) && graph.importers(start).size === 0) continue;
-    const queue = [start];
-    while (queue.length) {
-      const path = queue.shift()!;
-      if (seen.has(path)) continue;
-      seen.add(path);
+    // Set iteration visits new entries in insertion order, once per importer.
+    const queue = new Set([start]);
+    for (const path of queue) {
+      if (touched.has(path)) continue;
       touched.add(path);
 
       if (isPlainStylesheet(path)) {
         if (graph.isServed(path)) styles.add(path);
         // A partial's edit reaches the stylesheets that pulled it in — never the JS
         // importing a stylesheet, which a swap leaves untouched.
-        for (const importer of graph.importers(path)) if (isStylesheet(importer)) queue.push(importer);
+        for (const importer of graph.importers(path)) if (isStylesheet(importer)) queue.add(importer);
         // Never served itself but read by a script: its CSS is inlined there (an
         // Angular `styleUrl`), so that script has to re-run.
-        if (!graph.isServed(path)) for (const importer of graph.importers(path)) if (!isStylesheet(importer)) queue.push(importer);
+        if (!graph.isServed(path)) for (const importer of graph.importers(path)) if (!isStylesheet(importer)) queue.add(importer);
         continue;
       }
 
@@ -62,7 +60,7 @@ export function planUpdate({ changed, graph, refresh, hooksChanged }: PlanInput)
       }
       const importers = graph.importers(path);
       if (importers.size === 0) return { reload: true };
-      queue.push(...importers);
+      for (const importer of importers) queue.add(importer);
     }
   }
   return { reload: false, styles: [...styles], boundaries: [...boundaries], touched: [...touched] };

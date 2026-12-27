@@ -102,16 +102,18 @@ export class VfsJournal {
 
   /** Content bytes held by the ops after `from` (0 when `since(from)` is undefined). */
   bytesSince(from: number): number {
-    const ops = this.since(from);
-    if (!ops) return 0;
-    return from === this.base ? this.bytes : ops.reduce((sum, op) => sum + opBytes(op), 0);
+    if (from < this.base || from > this.current) return 0;
+    if (from === this.base) return this.bytes;
+    let bytes = 0;
+    for (let i = Math.trunc(from - this.base); i < this.ops.length; i++) bytes += opBytes(this.ops[i]!);
+    return bytes;
   }
 
   /** Forget the ops up to and including `upTo`: nobody will replay from before it. */
   trim(upTo: number): void {
-    const drop = Math.min(Math.max(upTo - this.base, 0), this.ops.length);
+    const drop = Math.trunc(Math.min(Math.max(upTo - this.base, 0), this.ops.length));
     if (!drop) return;
-    for (const op of this.ops.slice(0, drop)) this.bytes -= opBytes(op);
+    for (let i = 0; i < drop; i++) this.bytes -= opBytes(this.ops[i]!);
     this.ops = this.ops.slice(drop);
     this.base += drop;
   }
@@ -124,14 +126,19 @@ export class VfsJournal {
   }
 
   private record(change: FsChange): void {
-    const op = changeToOp(this.fs, change);
     this.current++;
-    this.ops.push(op);
-    this.bytes += opBytes(op);
-    if (this.ops.length > this.maxOps || this.bytes > this.maxBytes) {
-      this.ops = [];
-      this.bytes = 0;
-      this.base = this.current;
+    // Overflow drops the entire batch, including this change. Avoid decoding
+    // a file just to discard it when the op count already forces a reset.
+    if (this.ops.length + 1 <= this.maxOps) {
+      const op = changeToOp(this.fs, change);
+      this.bytes += opBytes(op);
+      if (this.bytes <= this.maxBytes) {
+        this.ops.push(op);
+        return;
+      }
     }
+    this.ops = [];
+    this.bytes = 0;
+    this.base = this.current;
   }
 }

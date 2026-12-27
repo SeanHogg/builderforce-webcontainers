@@ -105,6 +105,36 @@ Node version: the output starts with the Node version and the warm-spare setting
 Do not commit the numbers; the baseline values belong in DONE.md once someone
 has run the scripts.
 
+## Chromium worker startup and snapshot memory
+
+Run `pnpm build` in each checkout first. The benchmark uses the workspace's
+Playwright Chromium installation. Run from the repo root.
+
+```sh
+node scripts/benchmark/browser-startup.mjs
+# Optional second checkout with dependencies installed and both packages built
+node scripts/benchmark/browser-startup.mjs ../baseline-checkout > scripts/benchmark/results/startup.json
+```
+
+The script discards one warmup per case and records 15 samples. With a
+baseline checkout it alternates the two versions in one browser. Pair the
+samples by index when comparing. The JSON includes the Chromium version,
+individual samples and medians.
+
+- Each worker starts from a fresh Blob URL. Timing ends when the bundled
+  script finishes initialization. Network transfer, the TypeScript compiler
+  download and project execution are outside this interval. The Node and
+  checker workers are timed. The script also reports raw and locally gzipped
+  sizes for the launcher, relay, service worker and other runtime workers.
+- The snapshot uses the browser's Blob store and a UTF-8-backed project
+  containing 10,000 text files. File creation happens before the timer.
+  `cachedBytes` is the VFS decoded cache's accounting at two bytes per UTF-16
+  code unit. Check that the index and Blob sizes match across runs.
+- In five additional fresh pages, the benchmark keeps the file system and
+  snapshot owner alive and measures the change in Chromium's JavaScript
+  heap and backing storage after garbage collection. These counters exclude
+  browser process overhead and do not measure peak memory or total RSS.
+
 ## What is NOT measured here
 
 Time-to-first-token (TTFT), tokens/sec and WebGPU / WASM-SIMD capability

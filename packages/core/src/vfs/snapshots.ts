@@ -25,7 +25,7 @@ import { packFileSystem } from './pack.js';
 import { MAX_PACK_CONTENTS } from './packFormat.js';
 import { PackReader } from './packReader.js';
 import { bufferAppender, bufferHolder, noContentsOpener, type HeldPack, type PackAppender, type PackContentsOpener, type PackHolder, type PackPartsAppender, type PackPartsHolder } from './packContents.js';
-import { appendParts, packParts } from './packParts.js';
+import { appendParts, packListedParts } from './packParts.js';
 import { buildAppend, planAppend, versionsOf, type HeldState } from './packAppend.js';
 
 /** What a new process starts from: the pack and the changes made after it. */
@@ -154,9 +154,13 @@ export class VfsSnapshots {
 
   /** A whole new pack: the project copied in full. */
   private rebuild(seq: number): HeldState {
-    const held = this.partsHolder ? this.partsHolder(packParts(this.fs, seq)) : this.holder(packFileSystem(this.fs, seq));
+    // Sort the project once for both the index and the version baseline.
+    const paths = this.fs.list();
+    const held = this.partsHolder
+      ? this.partsHolder(packListedParts(this.fs, paths, seq))
+      : this.holder(packFileSystem(this.fs, seq, MAX_PACK_CONTENTS, paths));
     this.builds++;
-    return { held, versions: versionsOf(this.fs), dead: 0 };
+    return { held, versions: versionsOf(this.fs, paths), dead: 0 };
   }
 
   /** The current pack plus only what changed; undefined when there is none to extend or too much of it is dead (the caller builds whole). */

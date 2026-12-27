@@ -15,7 +15,14 @@ import type { FileContent } from '../vfs.js';
 /** Text stored as its UTF-8 bytes; read back as the string. */
 export class EncodedText {
   constructor(readonly bytes: Uint8Array) {}
+
+  get byteLength(): number {
+    return this.bytes.byteLength;
+  }
 }
+
+/** Internal snapshot access. Stored UTF-8 can be copied without filling the decoded cache. */
+export const readForPack = Symbol('readForPack');
 
 /** What a file system's map holds for a file once written. */
 export type StoredContent = FileContent | EncodedText;

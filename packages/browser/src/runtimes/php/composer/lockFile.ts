@@ -53,13 +53,12 @@ export function runtimePackages(composer: ComposerJson, chosen: ReadonlyMap<stri
   const standIns = new Map<string, string>();
   for (const pkg of chosen.values()) for (const name of [...Object.keys(pkg.replace ?? {}), ...Object.keys(pkg.provide ?? {})]) standIns.set(name.toLowerCase(), pkg.name);
   const reached = new Set<string>();
-  const queue = Object.keys(composer.require ?? {}).map((name) => name.toLowerCase());
-  while (queue.length) {
-    const name = queue.shift()!;
+  const queue = new Set(Object.keys(composer.require ?? {}).map((name) => name.toLowerCase()));
+  for (const name of queue) {
     const pkg = chosen.get(name) ?? chosen.get(standIns.get(name) ?? '');
     if (!pkg || reached.has(pkg.name)) continue;
     reached.add(pkg.name);
-    queue.push(...Object.keys(pkg.require ?? {}).map((dep) => dep.toLowerCase()));
+    for (const dep of Object.keys(pkg.require ?? {})) queue.add(dep.toLowerCase());
   }
   return reached;
 }
