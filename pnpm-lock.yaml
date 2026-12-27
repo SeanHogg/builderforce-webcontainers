@@ -40,13 +40,13 @@ importers:
     dependencies:
       '@seanhogg/builderforce-local-inference':
         specifier: ^2026.11.4
-        version: 2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.67)
+        version: 2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.69)
       '@seanhogg/builderforce-memory':
-        specifier: ^2026.10.95
-        version: 2026.10.95(@seanhogg/builderforce-memory-engine@2026.10.67)
+        specifier: ^2026.10.115
+        version: 2026.10.115(@seanhogg/builderforce-memory-engine@2026.10.69)
       '@seanhogg/builderforce-memory-engine':
-        specifier: ^2026.10.67
-        version: 2026.10.67
+        specifier: ^2026.10.69
+        version: 2026.10.69
       '@seanhogg/builderforce-webcontainers-core':
         specifier: workspace:^
         version: link:../core
@@ -878,15 +878,15 @@ packages:
   '@seanhogg/builderforce-local-inference@2026.11.4':
     resolution: {integrity: sha512-+dltB0CEE3zdWVxvrQ48uHMMs4ujPmqsuEPeKcTSJAeIHDIKVwoaClnMRvB6XACCyt/Fakx5kvqMR7QBXejEHg==}
 
-  '@seanhogg/builderforce-memory-engine@2026.10.67':
-    resolution: {integrity: sha512-ITrY5vSsrpyrKDoSpXNmFhA+VpwsM323cSX4JP/3ipLMZ+oy9wn5LpmtvEWIQNYrvx6MYjEenjtzvk2YfJgvVg==}
+  '@seanhogg/builderforce-memory-engine@2026.10.69':
+    resolution: {integrity: sha512-rkxXv4Mvbvwl0SaT/CDwFsEHAH+1DzpmM5QrnHJUZrJu98pYLdJ5Z1eMmLoal6Dnr28oXSymW9bWvmiOFDG3qg==}
     engines: {node: '>=18.0.0'}
 
-  '@seanhogg/builderforce-memory@2026.10.95':
-    resolution: {integrity: sha512-z2ur96Fz/w1dpHmVE7FwpcsheEQ7XWictd2CuFRkEHDyVAL36i74zOt8LzLXu3UCFK74eyO2NdfxSZDXp3lhFA==}
+  '@seanhogg/builderforce-memory@2026.10.115':
+    resolution: {integrity: sha512-Wiq4tdDUPxz1+quQICNgqq6xpEfe2mZD1fCiCBlsBr9+sjIUoqFWInvJY5zgKWd17vYw6muURNPv4mMnuCbG7w==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
-      '@seanhogg/builderforce-memory-engine': ^2026.10.67
+      '@seanhogg/builderforce-memory-engine': ^2026.10.69
 
   '@smithy/core@3.41.1':
     resolution: {integrity: sha512-24LyiHSY0R/MLcbTylurWXU6Uy4lzI6KJgsdzxkNnjT9/OLWc2zGPb/3k5AM1f0vcgCGrExanUG339t+TBiIrA==}
@@ -2784,17 +2784,17 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@seanhogg/builderforce-local-inference@2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.67)':
+  '@seanhogg/builderforce-local-inference@2026.11.4(@seanhogg/builderforce-memory-engine@2026.10.69)':
     dependencies:
-      '@seanhogg/builderforce-memory': 2026.10.95(@seanhogg/builderforce-memory-engine@2026.10.67)
+      '@seanhogg/builderforce-memory': 2026.10.115(@seanhogg/builderforce-memory-engine@2026.10.69)
     transitivePeerDependencies:
       - '@seanhogg/builderforce-memory-engine'
 
-  '@seanhogg/builderforce-memory-engine@2026.10.67': {}
+  '@seanhogg/builderforce-memory-engine@2026.10.69': {}
 
-  '@seanhogg/builderforce-memory@2026.10.95(@seanhogg/builderforce-memory-engine@2026.10.67)':
+  '@seanhogg/builderforce-memory@2026.10.115(@seanhogg/builderforce-memory-engine@2026.10.69)':
     dependencies:
-      '@seanhogg/builderforce-memory-engine': 2026.10.67
+      '@seanhogg/builderforce-memory-engine': 2026.10.69
 
   '@smithy/core@3.41.1':
     dependencies:
