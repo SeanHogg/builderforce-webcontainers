@@ -177,3 +177,73 @@ never calls a timing "improved" unless the candidate is under half the
 baseline **and** the environment matches; otherwise the delta is
 measurement noise and no improvement is claimed. Dist byte growth is
 reported (absolute and percent) and is not a gate failure.
+
+## Throughput and complexity
+
+Run `node scripts/benchmark/throughput.mjs` from the repository root after
+installing dependencies. It compares the working tree with release commit
+`3702d4c`. To compare with a different trusted revision, pass its SHA as
+the first argument. The script loads the two versions of each measured
+module with the same supporting code. It checks equality of the outputs
+and counts operations separately from the timing runs.
+
+### Results on Windows with Node 26.13.0
+
+| Workload | Baseline | Optimized |
+| --- | ---: | ---: |
+| Prefetch, 3,000 outgoing edges | 9,003,000 edge visits | 3,000 |
+| 100 project searches over 10,000 sorted paths | 1,000,000 path visits | 11,436 |
+| 100 simultaneous diagnostics entries, one existing folder | 100 appends | 1 |
+| Directory and file metadata calls for those entries | 700 | 5 |
+| 32 parameterized statements inside a transaction | 32 statement exchanges | 1 |
+
+The first two measurements exercise the graph traversal and TypeScript
+file selection alone. The diagnostics benchmark uses a counting filesystem
+and checks every JSON line in order. The wire test in
+`packages/browser/tests/neonHttpGateway.test.ts` counts exchanges between
+BEGIN and COMMIT. Its companion integration tests cover PostgreSQL parameter
+binding, result ordering and transaction rollback with PGlite.
+
+### Run Delta review
+
+The default performance and scaling rules from Builderforce.ai commit
+`8fa278fe7` ran on the same 711 tracked production TypeScript files on both
+sides. Each run treated the files as additions, in Git path order, 30 files
+per fixture. No rule overrides or finding suppressions were applied.
+
+| Rule | Baseline | Optimized |
+| --- | ---: | ---: |
+| io-in-loop | 10 | 0 |
+| regex-redos | 17 | 0 |
+| nested-iteration | 70 | 18 |
+| sync-io | 58 | 50 |
+| unbounded-query | 1 | 0 |
+| bundle-weight | 1 | 1 |
+| superlinear-in-loop | 0 | 0 |
+
+The I/O rule detects recognized calls awaited directly in loops. Bounded
+directory discovery and registry lookups still require successive batches
+when earlier results determine which paths or packages exist. Directory
+creation checks each parent before creating a child to preserve containment.
+
+The remaining findings are visible in the raw counts.
+
+* **50 synchronous calls and declarations.** Core's virtual Node filesystem
+  accounts for 31 across `fs/index.ts`, `fs/streams.ts` and `fs/sync.ts`.
+  Parcel watcher uses that filesystem in five places. WASI has 12 synchronous
+  virtual filesystem operations in `files.ts` and `vfsWasi.ts`. Two are
+  synchronous child process API definitions in `syncChild.ts`. Guest code
+  invoking these APIs can block its worker. The launcher no longer performs
+  synchronous disk reads for workspace discovery, runtime version or .NET
+  bundle checks.
+* **18 nested scans.** Eleven parse successive spans in
+  `unparseableModules.ts` (3), `importSpecifier.ts` (1), `esm.ts` (2),
+  `expand.ts` (1), `tokenize.ts` (2) and `cssModules.ts` (2). The cursor
+  advances past the scanned span or the parser ends. Five process a project's
+  own inputs in `dotnetProjectFile.ts`, `buildPages.ts`, `angular.ts` and
+  `projects.ts` (2). Overlapping projects can still cover the same files.
+  `applyPatch.ts` finds the first differing line only on failure.
+  `util.ts` constructs the unmatched set once. Deep equality of distinct
+  objects in unordered sets can still require pairwise comparisons.
+* **One bundle warning.** `nodeBundler.ts` loads the optional server-side
+  esbuild peer on demand for package transformation.
