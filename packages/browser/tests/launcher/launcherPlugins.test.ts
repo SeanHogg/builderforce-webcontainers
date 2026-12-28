@@ -41,8 +41,22 @@ describe('launcher plugin sources', () => {
     ]);
   });
 
+  it('requires chunk names local to the plugin and reserves every entry filename', () => {
+    const plugin = (name: string) => ({ id: 'agents', module: 'export {}', chunks: new Map([[name, async () => 'export {}']]) });
+    expect(launcherPluginIssues([plugin('agents-ABCD.js')])).toEqual([]);
+    for (const name of ['agents-../x.js', 'other-A.js', 'agents-A.js.map']) {
+      expect(launcherPluginIssues([plugin(name)])).toHaveLength(1);
+    }
+    expect(launcherPluginIssues([plugin('agents-extra.js'), { id: 'agents-extra', module: 'export {}' }])).toHaveLength(1);
+  });
+
   it('serves a plugin and its stylesheet under /launcher/plugins/, and nothing it was not given', async () => {
-    const plugins = new Map([['agents.js', 'export const activate = () => {};'], ['agents.css', '.bfw { color: red; }']]);
+    let loads = 0;
+    const plugins = new Map<string, string | (() => Promise<string>)>([
+      ['agents.js', 'export const activate = () => {};'],
+      ['agents.css', '.bfw { color: red; }'],
+      ['agents-ABCD.js', async () => { loads++; return 'export const lazy = true;'; }],
+    ]);
     const ask = async (path: string) => {
       const answer = { status: 0, headers: {} as Record<string, string>, body: undefined as unknown };
       const req = { method: 'GET', headers: {}, url: path } as unknown as IncomingMessage;
@@ -68,6 +82,11 @@ describe('launcher plugin sources', () => {
     expect(style.headers['Content-Type']).toBe('text/css; charset=utf-8');
     expect(String(style.body)).toBe('.bfw { color: red; }');
     expect((await ask('/launcher/plugins/other.js')).status).toBe(404);
+    expect(loads).toBe(0);
+    const chunk = await ask('/launcher/plugins/agents-ABCD.js');
+    expect(chunk.status).toBe(200);
+    expect(String(chunk.body)).toBe('export const lazy = true;');
+    expect(loads).toBe(1);
     expect((await ask('/launcher/plugins/other.css')).status).toBe(404);
     expect((await ask('/launcher/plugins/agents.json')).status).toBe(404);
     expect((await ask('/launcher/plugins/agents')).status).toBe(404);

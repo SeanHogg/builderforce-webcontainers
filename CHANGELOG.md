@@ -5,6 +5,12 @@ Release history for `@seanhogg/builderforce-webcontainers` and
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
 
+## What's new in 2026.11.76
+
+- PostgreSQL transaction batches share one protocol exchange for their statements. Concurrent launcher diagnostics share ordered appends, and vectored file operations access the virtual file once per call.
+- The launcher uses asynchronous workspace discovery and limits concurrent asset and registry reads. TypeScript project discovery and prefetching scan fewer unrelated paths and edges.
+- Launcher plugins can register extra JavaScript modules with `LauncherPluginSource.chunks`. The launcher loads each registered module on request and activates only the entry module.
+
 ## What's new in 2026.11.75
 
 - **Faster snapshots for projects with many small files.** The browser groups small files by directory and reuses stored UTF-8 bytes. Snapshots keep the same format and per-file deduplication.

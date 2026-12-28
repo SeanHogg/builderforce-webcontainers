@@ -199,7 +199,12 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   const page = options.page === undefined ? undefined : await validateLaunchPage(root, options.page);
   const pluginIssues = launcherPluginIssues(options.plugins ?? []);
   if (pluginIssues.length > 0) throw new TypeError(`Launcher plugins: ${pluginIssues.join(' ')}`);
-  const pluginFiles = new Map((options.plugins ?? []).flatMap((plugin): Array<[string, string]> => [[`${plugin.id}.js`, plugin.module], ...(plugin.style !== undefined ? [[`${plugin.id}.css`, plugin.style] as [string, string]] : [])]));
+  const pluginFiles = new Map<string, string | (() => Promise<string>)>();
+  for (const plugin of options.plugins ?? []) {
+    pluginFiles.set(`${plugin.id}.js`, plugin.module);
+    if (plugin.style !== undefined) pluginFiles.set(`${plugin.id}.css`, plugin.style);
+    for (const [name, load] of plugin.chunks ?? []) pluginFiles.set(name, load);
+  }
   const pluginInfo: LaunchPluginInfo[] = (options.plugins ?? []).map((plugin) => ({
     id: plugin.id,
     url: launcherPluginPath(plugin.id),

@@ -53,7 +53,7 @@ export interface PageRouteContext {
   /** The environment channel (`GET /__bf/commands`, `POST /__bf/environment`); absent, both are 404s. */
   environment?: EnvironmentChannel;
   /** The host's page plugins' files by name (`<id>.js`, `<id>.css`; `plugin.ts`), served under `/launcher/plugins/`. */
-  plugins?: ReadonlyMap<string, string>;
+  plugins?: ReadonlyMap<string, string | (() => Promise<string>)>;
 }
 
 function serveChanges(req: IncomingMessage, res: ServerResponse, context: PageRouteContext): void {
@@ -136,7 +136,8 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
     // Static assets like page.js and the page's stylesheet (its own script-src and style-src admit them); a plugin's config travels only on the token-gated launch.json.
     const name = url.pathname.slice(LAUNCHER_PLUGIN_PREFIX.length);
     const type = LAUNCHER_PLUGIN_FILE_TYPES[name.slice(name.lastIndexOf('.'))];
-    const body = type ? context.plugins?.get(name) : undefined;
+    const file = type ? context.plugins?.get(name) : undefined;
+    const body = typeof file === 'function' ? await file() : file;
     if (type && body !== undefined) return send(req, res, 200, headersFor(type), body);
   }
   if (url.pathname.startsWith(PAGE_ASSET_PREFIX)) {

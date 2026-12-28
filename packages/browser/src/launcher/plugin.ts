@@ -38,8 +38,10 @@ export const LAUNCHER_PLUGIN_FILE_TYPES: Readonly<Record<string, string>> = { '.
 /** What the host gives `createLocalLauncher`. */
 export interface LauncherPluginSource {
   id: string;
-  /** The plugin's ES module text: one self-contained bundle exporting `activate`. */
+  /** The plugin's entry module exporting `activate`. */
   module: string;
+  /** Optional sibling modules named `<id>-<chunk>.js`. Only the entry module is activated. */
+  chunks?: ReadonlyMap<string, () => Promise<string>>;
   /** The plugin's stylesheet text, linked by the page before the module is imported. */
   style?: string;
   /** JSON-serialisable settings the plugin reads (its labels in the editor's language, its options). */
@@ -140,11 +142,18 @@ export interface LauncherPluginModule {
 /** Each source's issues, or none: a bad id, a duplicate id, or a module that is not text. Thrown by `createLocalLauncher`. */
 export function launcherPluginIssues(plugins: readonly LauncherPluginSource[]): string[] {
   const seen = new Set<string>();
+  const files = new Set(plugins.map((plugin) => `${plugin?.id}.js`));
   return plugins.flatMap((plugin, index): string[] => {
     const at = `plugins[${index}]`;
     if (typeof plugin?.id !== 'string' || !LAUNCHER_PLUGIN_ID.test(plugin.id)) return [`${at}: an id is lowercase letters, digits and "-", starting with a letter.`];
     if (seen.has(plugin.id)) return [`${at}: plugin "${plugin.id}" is given twice.`];
     seen.add(plugin.id);
+    for (const [name, load] of plugin.chunks ?? []) {
+      if (typeof name !== 'string' || !name.startsWith(plugin.id + '-') || !/^[a-zA-Z0-9_-]+\.js$/.test(name) || files.has(name) || typeof load !== 'function') {
+        return [`${at}: invalid or duplicate launcher module name or loader.`];
+      }
+      files.add(name);
+    }
     if (typeof plugin.module !== 'string' || plugin.module.trim() === '') return [`${at}: plugin "${plugin.id}" has no module text.`];
     if (plugin.style !== undefined && typeof plugin.style !== 'string') return [`${at}: plugin "${plugin.id}" has a style that is not text.`];
     try {
