@@ -1,6 +1,6 @@
 /**
  * A minimal Postgres wire client (protocol v3, text format) over a ByteChannel:
- * log in, run a simple query or one extended-protocol statement with parameters,
+ * log in, run a simple query or an extended-protocol batch with parameters,
  * and read the results. The Neon HTTP gateway (neonHttpGateway.ts) is its only
  * user: it dials the database host's own admission (`DatabaseHost.connect`), so
  * an HTTP request is judged by the same logins and database name a wire
@@ -71,15 +71,16 @@ function startupMessage(login: WireLogin): Uint8Array {
 function errorFields(body: Uint8Array): Record<string, string> {
   const fields: Record<string, string> = {};
   for (let at = 0; at < body.length && body[at] !== 0; ) {
-    const end = body.indexOf(0, at + 1);
-    fields[String.fromCharCode(body[at]!)] = decoder.decode(body.subarray(at + 1, end));
-    at = end + 1;
+    const [field, next] = cstring(body, at + 1);
+    fields[String.fromCharCode(body[at]!)] = field;
+    at = next;
   }
   return fields;
 }
 
 function cstring(body: Uint8Array, at: number): [value: string, next: number] {
   const end = body.indexOf(0, at);
+  if (end < 0) return [decoder.decode(body.subarray(at)), body.length];
   return [decoder.decode(body.subarray(at, end)), end + 1];
 }
 
@@ -130,6 +131,7 @@ function resultsOf(messages: BackendMessage[]): WireResult[] {
   for (const { type, body } of messages) {
     if (type === 'T') fields = parseRowDescription(body);
     else if (type === 'D') rows.push(parseDataRow(body));
+    else if (type === 'I') results.push({ command: '', rowCount: null, fields: [], rows: [] });
     else if (type === 'C') {
       const [command] = cstring(body, 0);
       results.push({ command: command.split(' ')[0] ?? command, rowCount: rowCountOf(command), fields, rows });
@@ -154,15 +156,28 @@ function bindMessage(params: readonly unknown[]): Uint8Array {
   return typedMessage('B', '', '', ...parts);
 }
 
-/** One statement with parameters, extended protocol: Parse, Bind, Describe, Execute, Sync. */
-function extendedQuery(sql: string, params: readonly unknown[]): Uint8Array {
-  const messages = [
-    typedMessage('P', '', sql, int16(0)),
-    bindMessage(params),
-    typedMessage('D', new Uint8Array([0x50]), ''),
-    typedMessage('E', '', 0),
-    syncMessage(),
-  ];
+interface Statement {
+  query: string;
+  params?: readonly unknown[];
+}
+
+const describePortal = typedMessage('D', new Uint8Array([0x50]), '');
+const executePortal = typedMessage('E', '', 0);
+const noParameters = bindMessage([]);
+const noTypes = int16(0);
+
+/** Pipeline statements in order. One Sync lets PostgreSQL skip the remainder on error. */
+function extendedQuery(statements: readonly Statement[]): Uint8Array {
+  const messages: Uint8Array[] = [];
+  for (const { query, params } of statements) {
+    messages.push(
+      typedMessage('P', '', query, noTypes),
+      params?.length ? bindMessage(params) : noParameters,
+      describePortal,
+      executePortal,
+    );
+  }
+  messages.push(syncMessage());
   const out = new Uint8Array(messages.reduce((sum, message) => sum + message.length, 0));
   let at = 0;
   for (const message of messages) {
@@ -202,8 +217,13 @@ export class WireClient {
 
   /** Run one statement with `params`; its result. */
   async execute(sql: string, params: readonly unknown[] = []): Promise<WireResult> {
-    const [result] = resultsOf(await this.exchange(extendedQuery(sql, params)));
+    const [result] = await this.executeBatch([{ query: sql, params }]);
     return result ?? { command: '', rowCount: null, fields: [], rows: [] };
+  }
+
+  async executeBatch(statements: readonly Statement[]): Promise<WireResult[]> {
+    if (!statements.length) return [];
+    return resultsOf(await this.exchange(extendedQuery(statements)));
   }
 
   close(): void {

@@ -8,11 +8,11 @@ import { readRuntimeVersion } from '../../src/launcher/server/runtimeVersion.js'
 describe('readRuntimeVersion', () => {
   const pkg = JSON.parse(readFileSync(join(packagePath(), 'package.json'), 'utf8')) as { name: string; version: string };
 
-  it('returns the version in packages/browser/package.json', () => {
-    expect(readRuntimeVersion()).toBe(pkg.version);
+  it('returns the version in packages/browser/package.json', async () => {
+    expect(await readRuntimeVersion()).toBe(pkg.version);
   });
 
-  it('is memoised: the same string on every call', () => {
+  it('is memoised: the same promise on every call', () => {
     expect(readRuntimeVersion()).toBe(readRuntimeVersion());
   });
 });

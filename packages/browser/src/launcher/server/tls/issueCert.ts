@@ -16,7 +16,8 @@ export const LEAF_VALIDITY_DAYS = 397;
 
 /** A host the CA's name constraints permit: `localhost`, a `*.localhost` name, or 127.0.0.1. */
 export function isLoopbackCertHost(host: string): boolean {
-  return host === 'localhost' || host === '127.0.0.1' || /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+localhost$/.test(host);
+  if (host === 'localhost' || host === '127.0.0.1') return true;
+  return host.endsWith('.localhost') && host.slice(0, -10).split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label));
 }
 
 export interface LeafCertificate {

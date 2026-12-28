@@ -69,8 +69,17 @@ export function parseSelector(raw: string): ProjectSelector {
 
 /** The workspace projects `project` depends on (its `workspace:` and in-workspace `link:`/`file:` dependencies). */
 export function workspaceDependencies(project: WorkspaceProject, projects: readonly WorkspaceProject[]): WorkspaceProject[] {
+  return workspaceDependencyIndex(projects).dependenciesOf(project);
+}
+
+/** Build the two lookup tables once when resolving many projects of one workspace. */
+export function workspaceDependencyIndex(projects: readonly WorkspaceProject[]) {
   const byName = new Map(projects.filter((p) => typeof p.manifest.name === 'string').map((p) => [p.manifest.name!, p]));
   const byDir = new Map(projects.map((p) => [p.dir, p]));
+  return { byDir, dependenciesOf: (project: WorkspaceProject) => dependenciesOf(project, byName, byDir) };
+}
+
+function dependenciesOf(project: WorkspaceProject, byName: ReadonlyMap<string, WorkspaceProject>, byDir: ReadonlyMap<string, WorkspaceProject>): WorkspaceProject[] {
   const found = new Set<WorkspaceProject>();
   for (const field of IMPORTER_FIELDS) {
     for (const [name, range] of Object.entries(project.manifest[field] ?? {})) {
@@ -147,7 +156,8 @@ export interface Selection {
  * (path selectors are relative to it; default the root).
  */
 export function selectProjects(projects: readonly WorkspaceProject[], filters: readonly string[], root: string, from: string = root): Selection {
-  const deps = new Map(projects.map((p) => [p, workspaceDependencies(p, projects)]));
+  const index = workspaceDependencyIndex(projects);
+  const deps = new Map(projects.map((p) => [p, index.dependenciesOf(p)]));
   const dependsOn = (p: WorkspaceProject) => deps.get(p) ?? [];
   const dependents = new Map<WorkspaceProject, WorkspaceProject[]>(projects.map((p) => [p, []]));
   for (const p of projects) for (const dep of dependsOn(p)) dependents.get(dep)!.push(p);

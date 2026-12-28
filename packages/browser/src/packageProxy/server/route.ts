@@ -19,7 +19,7 @@ const NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
 /** A spec is one URL path segment: no slash, nothing that could end the path early. */
 const SPEC = /^[\w.^~*+<>=|-]+$/;
 /** A subpath is plain path segments (`/client`, `/dist/index.js`): no `..`, no empty segment. */
-const SUBPATH = /^(?:\/[\w.~@+-]+)*$/;
+const SUBPATH_SEGMENT = /^[\w.~@+-]+$/;
 
 /** Split `<name>[@<spec>]` off the front of a path: `/@scope/pkg@1.2.3/sub` → name, spec, rest. */
 function splitPackagePath(pathname: string): { name: string; spec: string; rest: string } | undefined {
@@ -70,7 +70,7 @@ export function parseRoute(pathname: string, search: URLSearchParams): RouteResu
   if (!split || !NAME.test(split.name)) return { error: 'not a package path' };
   if (!SPEC.test(split.spec)) return { error: `bad version "${split.spec}"` };
   if (split.rest === '/package.json') return { route: { kind: 'manifest', name: split.name, spec: split.spec } };
-  if (!SUBPATH.test(split.rest)) return { error: 'bad subpath' };
+  if (split.rest && (!split.rest.startsWith('/') || !split.rest.slice(1).split('/').every((part) => SUBPATH_SEGMENT.test(part)))) return { error: 'bad subpath' };
   const pins = parsePins(search.get('deps'));
   if (!pins) return { error: `deps must be at most ${MAX_DEPS_PINS} name@exact-version pins` };
   return { route: { kind: 'module', name: split.name, spec: split.spec, subpath: split.rest, dev: search.has('dev'), pins } };

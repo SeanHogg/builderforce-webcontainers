@@ -41,6 +41,22 @@ describe('node builtins', () => {
     expect(output).toContain('100000 abc');
   });
 
+  it('preserves offsets and the file cursor across positional vectored writes and short reads', async () => {
+    const { output, code } = await runNode(script(`
+      const fs = require('fs');
+      fs.writeFileSync('/vector', '123456');
+      const fd = fs.openSync('/vector', 'r+');
+      const bytes = Buffer.from('_abc_');
+      fs.writevSync(fd, [bytes.subarray(1, 3), bytes.subarray(3, 4)], 1);
+      const out = Buffer.from('.....');
+      console.log(fs.readvSync(fd, [out.subarray(1, 3), out.subarray(3)], 4), out.toString());
+      console.log(fs.readvSync(fd, [out.subarray(0, 2), out.subarray(2)]), out.toString());
+      fs.closeSync(fd);
+    `));
+    expect(code).toBe(0);
+    expect(output).toBe('2 .56..\n5 1abc5\n');
+  });
+
   it('fs: vectored writev/readv in sync and callback forms', async () => {
     const { output, code } = await runNode(
       script(`

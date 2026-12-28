@@ -1,3 +1,4 @@
+import { mapLimit } from '../../shared/mapLimit.js';
 import { builtinModules } from 'node:module';
 import {
   PackageEsmError,
@@ -83,19 +84,20 @@ export function createPackageProxy(options: PackageProxyOptions): PackageProxy {
   /** The exact version each dependency of `manifest` imports as, pins first. */
   async function dependencyVersions(client: RegistryClient, manifest: PackageManifest, pins: Readonly<Record<string, string>>): Promise<Record<string, string>> {
     const ranges = dependencyRanges(manifest);
+    const dependencies = Object.entries(ranges).filter(([name, range]) => !(name in pins) && isRegistryRange(range));
+    const resolved = await mapLimit(dependencies, 8, async ([name, range]) => {
+      try {
+        return chooseVersion(await client.packument(name), range);
+      } catch (error) {
+        // An unpublished or optional dependency can still resolve to latest at import time.
+        options.onError?.(error, `resolving ${name}@${range} for ${manifest.name}@${manifest.version}`);
+        return undefined;
+      }
+    });
     const versions: Record<string, string> = {};
-    await Promise.all(
-      Object.entries(ranges)
-        .filter(([name, range]) => !(name in pins) && isRegistryRange(range))
-        .map(async ([name, range]) => {
-          try {
-            versions[name] = chooseVersion(await client.packument(name), range);
-          } catch (error) {
-            // an optional or unpublished dependency stays unversioned: its import resolves to `latest` when (if) it is loaded
-            options.onError?.(error, `resolving ${name}@${range} for ${manifest.name}@${manifest.version}`);
-          }
-        }),
-    );
+    dependencies.forEach(([name], i) => {
+      if (resolved[i] !== undefined) versions[name] = resolved[i];
+    });
     return { ...versions, ...pins };
   }
 

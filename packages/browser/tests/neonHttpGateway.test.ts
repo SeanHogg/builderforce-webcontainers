@@ -8,9 +8,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { neon, neonConfig, Pool } from '@neondatabase/serverless';
-import { connectWebSocket, type SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
+import { connectWebSocket, createChannelPair, type SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
 import { ServiceGraphPolicy, type ApplicationSpec, type DatabaseCredential, type ServiceHandle } from '@seanhogg/builderforce-webcontainers-core/app';
 import { createPgliteProvider } from '../src/app/pgliteProvider.js';
+import { WireClient } from '../src/database/neonWireClient.js';
+import { backendFrames, readyForQuery, typedMessage } from '../src/database/pgMessages.js';
 import { appHost } from './databaseHelpers.js';
 
 const PORT = 5471;
@@ -25,6 +27,34 @@ const db = spec.services[0]!;
 const api = spec.services[1]!;
 const caller: SecurityContext = { applicationId: 'a', serviceId: 'api' };
 const encoder = new TextEncoder();
+
+it('sends a whole parameterized batch in one exchange with only one Sync', async () => {
+  const [channel, server] = createChannelPair();
+  const requests: string[] = [];
+  let loggedIn = false;
+  server.onData((bytes) => {
+    if (!loggedIn) {
+      loggedIn = true;
+      server.send(readyForQuery('I'));
+      return;
+    }
+    if (bytes[0] === 88) return; // Terminate
+    const messages = [...backendFrames(bytes)].map(({ type }) => String.fromCharCode(type));
+    requests.push(messages.join(''));
+    for (const type of messages) {
+      if (type === 'E') server.send(typedMessage('C', 'SELECT 1'));
+      if (type === 'S') server.send(readyForQuery('T'));
+    }
+  });
+  const client = await WireClient.open(channel, { user: 'app', password: '', database: 'db' });
+  try {
+    const batch = Array.from({ length: 32 }, (_, i) => ({ query: 'SELECT $1', params: [i] }));
+    expect(await client.executeBatch(batch)).toHaveLength(batch.length);
+    expect(requests).toEqual(['PBDE'.repeat(batch.length) + 'S']);
+  } finally {
+    client.close();
+  }
+});
 
 describe('Neon SQL-over-HTTP gateway', () => {
   const runtime = appHost();
@@ -95,6 +125,13 @@ describe('Neon SQL-over-HTTP gateway', () => {
   it('runs a parameterised select', async () => {
     const sql = neon(url());
     expect(await sql('SELECT $1::int + 1 AS answer, $2::text AS word, NULL AS nothing', [41, 'hi'])).toEqual([{ answer: 42, word: 'hi', nothing: null }]);
+  });
+
+  it('preserves result order and parameter bindings across a pipelined batch', async () => {
+    const sql = neon(url());
+    const values = Array.from({ length: 32 }, (_, i) => i);
+    expect(await sql.transaction(values.map((i) => sql('SELECT $1::int AS n', [i]))))
+      .toEqual(values.map((n) => [{ n }]));
   });
 
   it('rolls a whole sql.transaction batch back when one statement fails', async () => {

@@ -84,8 +84,12 @@ export function createSyncFs(ctx: FsContext) {
 
   const writeFd = (fd: number, data: Data | Uint8Array, offset?: number | string | null, length?: number, position?: number | null): number => {
     const bytes = typeof data === 'string' ? encode(data, typeof offset === 'string' ? offset : undefined) : new Uint8Array(data.buffer, data.byteOffset + (typeof offset === 'number' ? offset : 0), length ?? data.byteLength - (typeof offset === 'number' ? offset : 0));
+    return writeBytes(fd, bytes, position, false);
+  };
+
+  const writeBytes = (fd: number, bytes: Uint8Array, position: number | null | undefined, owned: boolean): number => {
     if (fd === 1 || fd === 2) {
-      (fd === 1 ? ctx.stdout : ctx.stderr)(bytes.slice());
+      (fd === 1 ? ctx.stdout : ctx.stderr)(owned ? bytes : bytes.slice());
       return bytes.length;
     }
     const file = fds.get(fd);
@@ -95,7 +99,7 @@ export function createSyncFs(ctx: FsContext) {
     const at = file.flags.startsWith('a') ? size : position ?? file.position;
     if (exists && at === size) {
       // Writing at the end (a log written line by line): an append, not a copy of the whole file per write.
-      vfs.appendFile(file.path, bytes.slice());
+      vfs.appendFile(file.path, owned ? bytes : bytes.slice());
       if (position === undefined || position === null) file.position = at + bytes.length;
       return bytes.length;
     }
@@ -319,18 +323,31 @@ export function createSyncFs(ctx: FsContext) {
     writeSync: writeFd,
     // Vectored IO. Without `fs.writev`, tar/fs-minipass fall back to process.binding('fs').
     writevSync(fd: number, buffers: readonly ArrayBufferView[], position?: number | null): number {
-      let total = 0;
-      for (const buffer of buffers) total += writeFd(fd, buffer, 0, buffer.byteLength, position == null ? null : position + total);
-      return total;
+      if (!buffers.length) return 0;
+      if (buffers.length === 1) return writeFd(fd, buffers[0]!, 0, buffers[0]!.byteLength, position);
+      // Gather once. A positional write otherwise copies the entire file for every vector.
+      const data = new Uint8Array(buffers.reduce((n, buffer) => n + buffer.byteLength, 0));
+      let at = 0;
+      for (const buffer of buffers) {
+        data.set(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength), at);
+        at += buffer.byteLength;
+      }
+      return writeBytes(fd, data, position, true);
     },
     readvSync(fd: number, buffers: readonly ArrayBufferView[], position?: number | null): number {
-      let total = 0;
+      if (!buffers.length) return 0;
+      const file = fileOf(fd, 'read');
+      const bytes = bytesOf(file.path);
+      const start = position ?? file.position;
+      let at = start;
       for (const buffer of buffers) {
-        const read = api.readSync(fd, buffer, 0, buffer.byteLength, position == null ? null : position + total);
-        total += read;
-        if (read < buffer.byteLength) break;
+        if (at >= bytes.length) break;
+        const chunk = bytes.subarray(at, at + buffer.byteLength);
+        new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength).set(chunk);
+        at += chunk.length;
       }
-      return total;
+      if (position == null) file.position = at;
+      return at - start;
     },
     opendirSync(p: PathLike) {
       const path = resolve(p);

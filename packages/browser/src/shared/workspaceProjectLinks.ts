@@ -14,7 +14,7 @@
  * A workspace file or manifest that cannot be read is reported through `onWarning`, and then grants nothing.
  */
 import {
-  findWorkspaceRoot, join, parsePnpmWorkspace, PNPM_WORKSPACE_FILE, workspaceDependencies, workspaceProjects,
+  findWorkspaceRoot, join, parsePnpmWorkspace, PNPM_WORKSPACE_FILE, workspaceDependencyIndex, workspaceProjects,
   type WorkspaceProject, type WorkspaceReader,
 } from '@seanhogg/builderforce-webcontainers-core';
 
@@ -22,10 +22,11 @@ import {
 export type WorkspaceLinkResolver = (dir: string) => string[];
 
 export function workspaceLinkResolver(fs: WorkspaceReader, onWarning: (message: string) => void = () => undefined): WorkspaceLinkResolver {
-  const byRoot = new Map<string, WorkspaceProject[]>();
-  const projectsOf = (root: string): WorkspaceProject[] => {
-    let projects = byRoot.get(root);
-    if (projects) return projects;
+  const byRoot = new Map<string, ReturnType<typeof workspaceDependencyIndex>>();
+  const projectsOf = (root: string) => {
+    const cached = byRoot.get(root);
+    if (cached) return cached;
+    let projects: WorkspaceProject[];
     const file = join(root, PNPM_WORKSPACE_FILE);
     try {
       projects = workspaceProjects(fs, root, parsePnpmWorkspace(fs.readText(file) ?? '', file).packages);
@@ -33,8 +34,9 @@ export function workspaceLinkResolver(fs: WorkspaceReader, onWarning: (message: 
       onWarning(`${file}: its projects could not be read (${(error as Error).message}); workspace: dependencies are not readable from the services in it.`);
       projects = [];
     }
-    byRoot.set(root, projects);
-    return projects;
+    const index = workspaceDependencyIndex(projects);
+    byRoot.set(root, index);
+    return index;
   };
   return (dir) => {
     let root: string | undefined;
@@ -46,7 +48,7 @@ export function workspaceLinkResolver(fs: WorkspaceReader, onWarning: (message: 
     }
     if (root === undefined) return [];
     const projects = projectsOf(root);
-    const project = projects.find((candidate) => candidate.dir === dir);
-    return project ? workspaceDependencies(project, projects).map((linked) => linked.dir) : [];
+    const project = projects.byDir.get(dir);
+    return project ? projects.dependenciesOf(project).map((linked) => linked.dir) : [];
   };
 }

@@ -206,13 +206,15 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
     ...(plugin.style !== undefined ? { styleUrl: launcherPluginStylePath(plugin.id) } : {}),
     ...(plugin.config !== undefined ? { config: plugin.config } : {}),
   }));
-  const assets = await loadLauncherAssets(options.distDir ?? options.assetsDir);
+  const [assets, dotnet] = await Promise.all([
+    loadLauncherAssets(options.distDir ?? options.assetsDir),
+    resolveDotnetBundle(root, options.dotnetBundleDir),
+  ]);
   const projectId = projectIdOf(root);
   const labels = resolveLabels(options.labels);
   const token = randomBytes(24).toString('base64url');
   /** Signs `/preview` tickets (previewPage.ts). */
   const previewSecret = randomBytes(32);
-  const dotnet = resolveDotnetBundle(root, options.dotnetBundleDir);
   const tls = options.tls === undefined ? { storeDir: defaultCaStoreDir() } : options.tls;
   const ca = tls === false ? null : await loadOrCreateLocalCa(tls.storeDir);
   const scheme = ca ? 'https' : 'http';

@@ -30,9 +30,8 @@ import {
   localLinkTargets, MAX_LINKED_PACKAGES, MAX_MANIFEST_BYTES, normalizeRoot, ownerCandidates, OWNER_WALK_PROBES_PER_ROOT, PROBES_PER_ROOT,
   readCappedJsonc, readCappedManifest, serviceTsconfigTargets, TSCONFIG_NAMES, tsconfigParent,
 } from '../../shared/localLinks.js';
-import { workspaceLinkResolver, type WorkspaceLinkResolver } from '../../shared/workspaceProjectLinks.js';
 import { isExcludedPath, isUnlinkedDirectory } from './projectFiles.js';
-import { projectWorkspaceReader } from './projectWorkspaceReader.js';
+import { diskWorkspaceLinks } from './projectWorkspaceReader.js';
 import type { ProjectIgnore } from './projectIgnore.js';
 
 const decoder = new TextDecoder('utf-8');
@@ -54,7 +53,7 @@ interface Probes {
   left: number;
   walkLeft: number;
   /** The request's one `workspace:` resolver (project root at `/`). */
-  workspace: WorkspaceLinkResolver;
+  workspace: ReturnType<typeof diskWorkspaceLinks>;
 }
 
 /** A project-relative path of `name` in folder `rel`. */
@@ -183,7 +182,7 @@ async function linksOf(root: string, rel: string, options: LinkedRootsOptions, p
   if (manifest) {
     // `localLinkTargets` drops absolute paths, tarballs and `..` escapes; the project root itself is never a target.
     // Then the workspace projects its `workspace:` specs name (reader space: the project root is `/`).
-    const workspaceLinks = probes.workspace(`/${rel}`).map((dir) => dir.replace(/^\/+/, ''));
+    const workspaceLinks = (await probes.workspace(`/${rel}`)).map((dir) => dir.replace(/^\/+/, ''));
     for (const path of [...localLinkTargets(manifest, rel), ...workspaceLinks]) if (!(await consider(path))) break;
   }
   if (service && rel !== '' && !truncated) {
@@ -214,7 +213,7 @@ export async function expandLinkedRoots(root: string, first: readonly string[], 
   // Every path probed once per request (a package an earlier service linked is already in `result`); the cap and the
   // probe budgets are each service's own, so the links of one service never use up another's.
   const tried = new Set<string>();
-  const workspace = workspaceLinkResolver(projectWorkspaceReader(root), options.onWarning);
+  const workspace = diskWorkspaceLinks(root, options.onWarning);
   for (const raw of first) {
     const service = normalizeRoot(raw);
     if (service && !tried.has(service)) {
@@ -230,11 +229,12 @@ export async function expandLinkedRoots(root: string, first: readonly string[], 
         // The cap is reached with linked packages still to follow: if one of them links anything (`linksOf` with no room
         // then finds itself cut short), that link is dropped, and it is reported, never silently trimmed.
         let dropped: string | undefined;
-        for (let j = i; j < queue.length && dropped === undefined; j++) {
-          const next = queue[j] as string;
-          await linksOf(root, next, { ...options, onWarning: (message) => void (/cut short/.test(message) && (dropped = next)) }, probes, 0, false);
-        }
-        if (dropped !== undefined) options.onWarning?.(`${service || 'the project'}: its linked packages were cut short at ${maxExtra} (cap ${MAX_LINKED_PACKAGES} per service); what ${dropped} links (and any later linked package) is not read with it.`);
+        const next = queue[i]!;
+        await linksOf(root, next, { ...options, onWarning: (message) => {
+          if (/cut short/.test(message)) dropped = next;
+        } }, probes, 0, false);
+        if (dropped === undefined) continue;
+        options.onWarning?.(`${service || 'the project'}: its linked packages were cut short at ${maxExtra} (cap ${MAX_LINKED_PACKAGES} per service); what ${dropped} links (and any later linked package) is not read with it.`);
         break;
       }
       for (const link of await linksOf(root, queue[i] as string, options, probes, maxExtra - extra, i === 0)) {

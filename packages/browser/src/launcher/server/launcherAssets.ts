@@ -11,6 +11,8 @@
 import { access, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mapLimit } from '../../shared/mapLimit.js';
+import { READ_CONCURRENCY } from './projectPaths.js';
 import type { PreviewScript } from './previewHeaders.js';
 
 export interface LauncherAssets {
@@ -65,24 +67,26 @@ function missing(error: unknown): boolean {
 
 async function readPage(dir: string): Promise<LauncherAssets['page']> {
   const page: Record<string, string | Buffer> = {};
-  const assets = Object.entries(PAGE_FILES).map(async ([name, file]) => {
+  const readAsset = async ([name, file]: [string, PageFile]) => {
     try {
       page[name] = await readFile(join(dir, name), file.binary ? undefined : 'utf8');
     } catch (error) {
       if (!file.optional || !missing(error)) throw error;
     }
-  });
-  // Older launchers are a single page.js. Only expose generated modules,
-  // never the server code or source maps beside the launcher.
-  const chunks = join(dir, 'chunks');
-  const modules = readdir(chunks, { withFileTypes: true }).catch((error) => {
-    if (missing(error)) return [];
-    throw error;
-  }).then((entries) => Promise.all(entries.map(async (file) => {
-    if (!file.isFile() || !/^[A-Z0-9]{8}\.js$/.test(file.name)) return;
-    page[`chunks/${file.name}`] = await readFile(join(chunks, file.name));
-  })));
-  await Promise.all([...assets, modules]);
+  };
+  async function readModules() {
+    // A launcher from before code splitting has no chunks directory.
+    const chunks = join(dir, 'chunks');
+    const entries = await readdir(chunks, { withFileTypes: true }).catch((error) => {
+      if (missing(error)) return [];
+      throw error;
+    });
+    const modules = entries.filter((file) => file.isFile() && /^[A-Z0-9]{8}\.js$/.test(file.name));
+    await mapLimit(modules, READ_CONCURRENCY, async ({ name }) => {
+      page['chunks/' + name] = await readFile(join(chunks, name));
+    });
+  }
+  await Promise.all([mapLimit(Object.entries(PAGE_FILES), READ_CONCURRENCY, readAsset), readModules()]);
   return page;
 }
 

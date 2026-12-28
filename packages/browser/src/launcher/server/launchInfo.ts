@@ -68,7 +68,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
   return {
     projectId: input.projectId,
     projectDir: input.root,
-    runtimeVersion: readRuntimeVersion(),
+    runtimeVersion: await readRuntimeVersion(),
     environment: input.environment ?? null,
     ...(page !== undefined ? { page } : {}),
     ...(settings && settings.setup.length > 0 ? { setup: settings.setup } : {}),

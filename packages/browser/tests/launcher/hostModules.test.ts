@@ -207,6 +207,19 @@ describe('diagnostics writer', () => {
     expect(lines.map((line) => JSON.parse(line))).toEqual([{ a: 1 }, { a: 2 }]);
   });
 
+  it('appends concurrent entries in order and honours a change of diagnostics folder', async () => {
+    const root = tempDir();
+    let folder = 'first';
+    const writer = createDiagnosticsWriter(root, () => folder);
+    const values = Array.from({ length: 100 }, (_, i) => i);
+    const writes = values.map((n) => writer.write('log', n));
+    folder = 'second';
+    writes.push(writer.write('log', 'next'));
+    expect((await Promise.all(writes)).every(Boolean)).toBe(true);
+    expect(readFileSync(join(root, 'first', 'launcher-log.jsonl'), 'utf8')).toBe(values.join('\n') + '\n');
+    expect(readFileSync(join(root, 'second', 'launcher-log.jsonl'), 'utf8')).toBe('"next"\n');
+  });
+
   it('regression: refuses a folder that climbs out, a symlinked folder that leaves the project, a link as the file, and a bad kind', async () => {
     const root = tempDir();
     const outside = tempDir();

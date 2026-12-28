@@ -1,20 +1,22 @@
 /** Which builderforce-webcontainers build serves a launch: this package's own `version`, shown in the page header and in "Copy diagnostics". */
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
-let cached: string | undefined;
+let cached: Promise<string> | undefined;
 
 /**
  * The package's version, read once. `../../../package.json` is `packages/browser/package.json`
  * from both `src/launcher/server/` and `dist/launcher/server/`.
  */
-export function readRuntimeVersion(): string {
-  if (cached !== undefined) return cached;
+export function readRuntimeVersion(): Promise<string> {
+  return cached ??= loadVersion();
+}
+
+async function loadVersion(): Promise<string> {
   try {
-    const version = (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version;
-    cached = typeof version === 'string' && version ? version : 'unknown';
+    const version = (JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { version?: unknown }).version;
+    return typeof version === 'string' && version ? version : 'unknown';
   } catch {
     // Display-only: a missing or unreadable package.json must never stop a launch, so it reads as "unknown".
-    cached = 'unknown';
+    return 'unknown';
   }
-  return cached;
 }

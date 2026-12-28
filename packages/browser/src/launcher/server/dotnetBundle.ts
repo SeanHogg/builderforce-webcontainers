@@ -7,8 +7,7 @@
  * from that package when it resolves (beside the project, then beside this package);
  * with neither, the page declines .NET services with the reason below.
  */
-import { existsSync } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,17 +41,17 @@ function resolvePackageDir(from: string): string | undefined {
 }
 
 /** Where the bundle is: `explicit`, else the package beside `projectDir`, else beside this module. */
-export function resolveDotnetBundle(projectDir: string, explicit?: string): DotnetBundleSource {
+export async function resolveDotnetBundle(projectDir: string, explicit?: string): Promise<DotnetBundleSource> {
+  const hasManifest = (dir: string) => access(join(dir, 'manifest.json')).then(() => true, () => false);
   if (explicit) {
-    return existsSync(join(explicit, 'manifest.json'))
+    return await hasManifest(explicit)
       ? { dir: explicit }
       : { dir: null, reason: `dotnetBundleDir (${explicit}) holds no manifest.json.` };
   }
-  const here = fileURLToPath(new URL('.', import.meta.url));
-  for (const from of [projectDir, here]) {
-    const dir = resolvePackageDir(from);
-    if (dir && existsSync(join(dir, 'manifest.json'))) return { dir };
-  }
+  const project = resolvePackageDir(projectDir);
+  if (project && await hasManifest(project)) return { dir: project };
+  const bundled = resolvePackageDir(fileURLToPath(new URL('.', import.meta.url)));
+  if (bundled && bundled !== project && await hasManifest(bundled)) return { dir: bundled };
   return { dir: null, reason: `${DOTNET_BUNDLE_PACKAGE} is not installed (install it, or pass dotnetBundleDir).` };
 }
 

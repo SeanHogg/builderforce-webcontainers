@@ -103,7 +103,12 @@ const headerOf = (request: HttpRequestData, name: string): string | undefined =>
 
 /** Neon's response for one statement; rows are arrays when the driver asked for array mode, objects otherwise. */
 function neonResult(result: WireResult, arrayMode: boolean) {
-  const rows = arrayMode ? result.rows : result.rows.map((row) => Object.fromEntries(result.fields.map((field, index) => [field.name, row[index]])));
+  const record = (row: Array<string | null>) => {
+    const values: Record<string, string | null | undefined> = Object.create(null);
+    for (let i = 0; i < result.fields.length; i++) values[result.fields[i]!.name] = row[i];
+    return values;
+  };
+  const rows = arrayMode ? result.rows : result.rows.map(record);
   return { command: result.command, rowCount: result.rowCount, rows, rowAsArray: arrayMode, fields: result.fields };
 }
 
@@ -169,8 +174,7 @@ export function createNeonGateway(options: NeonGatewayOptions): NeonGateway {
       if (!parsed.batch) return json(200, neonResult(await client.execute(parsed.statements[0]!.query, parsed.statements[0]!.params), arrayMode));
       await client.simple(begin!);
       try {
-        const results: WireResult[] = [];
-        for (const statement of parsed.statements) results.push(await client.execute(statement.query, statement.params));
+        const results = await client.executeBatch(parsed.statements);
         await client.simple('COMMIT');
         return json(200, { results: results.map((result) => neonResult(result, arrayMode)) });
       } catch (error) {

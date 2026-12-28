@@ -85,8 +85,8 @@ function mayContain(dirs: string[], segments: (RegExp | '**')[]): boolean {
   return segments.length > dirs.length;
 }
 
-function readManifest(fs: WorkspaceReader, dir: string): PackageJson | undefined {
-  const text = fs.readText(join(dir, 'package.json'));
+/** Parse a workspace member read from disk or a VFS. */
+export function workspaceManifest(dir: string, text: string | undefined): PackageJson | undefined {
   if (text === undefined) return undefined;
   try {
     const parsed = JSON.parse(text) as unknown;
@@ -96,12 +96,8 @@ function readManifest(fs: WorkspaceReader, dir: string): PackageJson | undefined
   }
 }
 
-/**
- * The workspace's projects: the root (when it has a package.json), then every directory the `packages` globs take and
- * no `!` glob excludes, in walk order (sorted by name, parents first).
- */
-export function workspaceProjects(fs: WorkspaceReader, root: string, patterns: readonly string[]): WorkspaceProject[] {
-  const base = join('/', root);
+/** Shared pruning rules for virtual workspaces and the launcher's asynchronous disk reader. */
+export function workspaceTraversal(patterns: readonly string[]) {
   // Compile once per workspace, not once per directory and ancestor.
   const include = patterns.filter((p) => !p.trim().startsWith('!')).map(normalizeGlob).map((glob) => ({
     manifest: manifestPattern(glob),
@@ -116,22 +112,39 @@ export function workspaceProjects(fs: WorkspaceReader, root: string, patterns: r
     const targets = glob.endsWith('/**') ? prune : exclude;
     targets.push(manifestPattern(glob));
   }
+  return (rel: string, name: string) => {
+    if (NEVER_WALKED.has(name)) return undefined;
+    const child = rel ? rel + '/' + name : name;
+    const file = child + '/package.json';
+    if (prune.some((pattern) => pattern.test(file))) return undefined;
+    const read = !exclude.some((pattern) => pattern.test(file)) && include.some((pattern) => pattern.manifest.test(file));
+    const dirs = child.split('/');
+    const descend = include.some((pattern) => mayContain(dirs, pattern.segments));
+    return read || descend ? { child, read, descend } : undefined;
+  };
+}
+
+/**
+ * The workspace's projects: the root (when it has a package.json), then every directory the `packages` globs take and
+ * no `!` glob excludes, in walk order (sorted by name, parents first).
+ */
+export function workspaceProjects(fs: WorkspaceReader, root: string, patterns: readonly string[]): WorkspaceProject[] {
+  const base = join('/', root);
+  const visit = workspaceTraversal(patterns);
   const projects: WorkspaceProject[] = [];
-  const rootManifest = readManifest(fs, base);
+  const rootManifest = workspaceManifest(base, fs.readText(join(base, 'package.json')));
   if (rootManifest) projects.push({ dir: base, importer: '.', manifest: rootManifest });
   const walk = (dir: string, rel: string) => {
     for (const entry of fs.entries(dir)) {
-      if (entry.kind !== 'directory' || NEVER_WALKED.has(entry.name)) continue;
-      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.kind !== 'directory') continue;
+      const step = visit(rel, entry.name);
+      if (!step) continue;
       const child = join(dir, entry.name);
-      const file = childRel + '/package.json';
-      if (prune.some((pattern) => pattern.test(file))) continue;
-      if (!exclude.some((pattern) => pattern.test(file)) && include.some((pattern) => pattern.manifest.test(file))) {
-        const manifest = readManifest(fs, child);
-        if (manifest) projects.push({ dir: child, importer: childRel, manifest });
+      if (step.read) {
+        const manifest = workspaceManifest(child, fs.readText(join(child, 'package.json')));
+        if (manifest) projects.push({ dir: child, importer: step.child, manifest });
       }
-      const dirs = childRel.split('/');
-      if (include.some((pattern) => mayContain(dirs, pattern.segments))) walk(child, childRel);
+      if (step.descend) walk(child, step.child);
     }
   };
   walk(base, '');

@@ -1,4 +1,6 @@
-import { linkedPackages, hasDefaultExport, type PackageDependencyFields, type PackageManifest, type RegistryClient } from '@seanhogg/builderforce-webcontainers-core';
+import { dependencyRanges, hasDefaultExport, type PackageManifest, type RegistryClient } from '@seanhogg/builderforce-webcontainers-core';
+
+import { mapLimit } from '../../shared/mapLimit.js';
 
 /**
  * The `?deps=` pins that name a package's ONE build: the pins it links to, directly or
@@ -26,28 +28,35 @@ export async function canonicalPins(
   pins: Readonly<Record<string, string>>,
   onError?: (error: unknown, context: string) => void,
 ): Promise<CanonicalPins> {
-  const manifests: Record<string, PackageDependencyFields> = { [name]: manifest };
-  const unreadable = new Set<string>();
-  const declared = new Set(Object.keys(pins));
-  let linked = linkedPackages(name, manifests, declared);
-  for (;;) {
-    const unread = [...linked].filter((other) => !(other in manifests) && !unreadable.has(other));
-    if (unread.length === 0) break;
-    await Promise.all(
-      unread.map(async (other) => {
-        try {
-          const found = (await client.packument(other)).versions[pins[other]!];
-          if (found) manifests[other] = found;
-          else unreadable.add(other);
-        } catch (error) {
-          unreadable.add(other);
-          onError?.(error, `reading the manifest of pinned ${other}@${pins[other]}`);
-        }
-      }),
-    );
-    linked = linkedPackages(name, manifests, declared);
+  const linked = new Set<string>();
+  let complete = true;
+  function discover(source: PackageManifest): string[] {
+    const pending: string[] = [];
+    for (const other of Object.keys(dependencyRanges(source))) {
+      if (other === name || linked.has(other) || !Object.hasOwn(pins, other)) continue;
+      linked.add(other);
+      pending.push(other);
+    }
+    return pending;
   }
-  return { pins: Object.fromEntries(Object.entries(pins).filter(([other]) => linked.has(other))), complete: unreadable.size === 0 };
+
+  // Visit each reachable manifest once. A shared descendant is queued by its first parent.
+  const readPin = async (other: string) => {
+    try {
+      const found = (await client.packument(other)).versions[pins[other]!];
+      if (found) return found;
+    } catch (error) {
+      onError?.(error, `reading the manifest of pinned ${other}@${pins[other]}`);
+    }
+    complete = false;
+    return undefined;
+  };
+  let pending = discover(manifest);
+  while (pending.length) {
+    const loaded = await mapLimit(pending, 8, readPin);
+    pending = loaded.flatMap((source) => source ? discover(source) : []);
+  }
+  return { pins: Object.fromEntries(Object.entries(pins).filter(([other]) => linked.has(other))), complete };
 }
 
 /** Whether `pins` already is the canonical set (the same names and versions). */

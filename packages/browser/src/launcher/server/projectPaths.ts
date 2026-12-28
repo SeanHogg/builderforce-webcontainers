@@ -43,16 +43,22 @@ export function parseFirstRoots(values: readonly string[]): string[] | null {
   return values.some(invalid) ? null : values.map(normalizeRoot).filter(Boolean);
 }
 
-/** Whether `absolute` is a directory inside `root` reached through no symlink (a link is never followed). A missing path is not one. */
-export async function isUnlinkedDirectory(root: string, absolute: string): Promise<boolean> {
-  if (!isInside(root, absolute)) return false;
+/** Distinguish missing paths from links. Only an unlinked directory can be walked. */
+export async function projectEntry(root: string, absolute: string): Promise<'directory' | 'file' | 'missing' | 'other'> {
+  if (!isInside(root, absolute)) return 'other';
   try {
-    return (await realpath(absolute)) === absolute && (await lstat(absolute)).isDirectory();
+    const info = await lstat(absolute);
+    if (info.isFile()) return 'file';
+    return info.isDirectory() && await realpath(absolute) === absolute ? 'directory' : 'other';
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
     throw error;
   }
+}
+
+export async function isUnlinkedDirectory(root: string, absolute: string): Promise<boolean> {
+  return await projectEntry(root, absolute) === 'directory';
 }
 
 /**

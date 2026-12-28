@@ -17,9 +17,9 @@ export { parseLockfile, buildLockfile, lockMatchesPackage } from './lockfile.js'
 export type { Lockfile, LockEntry } from './lockfile.js';
 export { installWorkspace, OutdatedLockfileError } from './workspaceInstall.js';
 export type { WorkspaceInstallOptions, WorkspaceInstallResult } from './workspaceInstall.js';
-export { parsePnpmWorkspace, findWorkspaceRoot, workspaceProjects, PNPM_WORKSPACE_FILE } from './pnpmWorkspace.js';
+export { parsePnpmWorkspace, findWorkspaceRoot, workspaceProjects, workspaceTraversal, workspaceManifest, PNPM_WORKSPACE_FILE } from './pnpmWorkspace.js';
 export type { PnpmWorkspaceConfig, WorkspaceProject, WorkspaceReader } from './pnpmWorkspace.js';
-export { selectProjects, parseSelector, workspaceDependencies } from './workspaceFilter.js';
+export { selectProjects, parseSelector, workspaceDependencyIndex, workspaceDependencies } from './workspaceFilter.js';
 export type { ProjectSelector, Selection } from './workspaceFilter.js';
 export { applyPatch, applyFilePatch, parsePatch, PatchError } from './applyPatch.js';
 export type { FilePatch, Hunk, HunkLine } from './applyPatch.js';

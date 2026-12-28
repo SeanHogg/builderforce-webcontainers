@@ -8,12 +8,11 @@
  * and so does one the integrator named in `ignoredDirs`, any caller-supplied set holding `dist` (only the default
  * sets count, see {@link isDefaultExcludedSet}), or `.gitignore` ignores.
  */
-import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { containedFile, readContained } from '../../shared/containedFile.js';
 import { MAX_MANIFEST_BYTES, readCappedManifest } from '../../shared/localLinks.js';
 import type { ProjectIgnore } from './projectIgnore.js';
-import { EXCLUDED, isDefaultExcludedSet, isExcludedPath, isUnlinkedDirectory } from './projectPaths.js';
+import { EXCLUDED, isDefaultExcludedSet, isExcludedPath, projectEntry } from './projectPaths.js';
 
 const DIST = 'dist';
 
@@ -46,18 +45,10 @@ export const canOwnDist = (directory: string): boolean => directory !== '' && !d
  * nothing under it is read.
  */
 async function unlinkedAncestor(root: string, directory: string): Promise<string | null> {
-  for (let current = directory; ; current = current.slice(0, Math.max(current.lastIndexOf('/'), 0))) {
-    const absolute = join(root, ...(current === '' ? [] : current.split('/')));
-    if (await isUnlinkedDirectory(root, absolute)) return current;
-    try {
-      await lstat(absolute);
-      return null; // it exists, yet is a link, a file or outside the project
-    } catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
-    }
-    if (current === '') return null;
-  }
+  const kind = await projectEntry(root, join(root, directory));
+  if (kind === 'directory') return directory;
+  if (kind !== 'missing' || !directory) return null;
+  return unlinkedAncestor(root, directory.slice(0, Math.max(directory.lastIndexOf('/'), 0)));
 }
 
 /** Whether `directory` holds a `package.json` (inside the project) declaring an entry under `dist/`. */

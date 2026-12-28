@@ -125,10 +125,6 @@ export function dependencyRanges(manifest: PackageDependencyFields): Record<stri
   return { ...manifest.optionalDependencies, ...manifest.peerDependencies, ...manifest.dependencies };
 }
 
-function importsPackage(manifest: PackageDependencyFields, name: string): boolean {
-  return name in dependencyRanges(manifest);
-}
-
 /**
  * The declared packages `name` links to, directly or through another declared
  * package, per the loaded manifests. esm.sh names a linked package's build by the
@@ -143,8 +139,8 @@ export function linkedPackages(name: string, manifests: Record<string, PackageDe
   for (let current = queue.pop(); current !== undefined; current = queue.pop()) {
     const manifest = manifests[current];
     if (!manifest) continue;
-    for (const other of declared) {
-      if (other === name || linked.has(other) || !importsPackage(manifest, other)) continue;
+    for (const other of Object.keys(dependencyRanges(manifest))) {
+      if (other === name || linked.has(other) || !declared.has(other)) continue;
       linked.add(other);
       queue.push(other);
     }

@@ -17,7 +17,7 @@ import { mapLimit } from '../../shared/mapLimit.js';
 import type { FilesScanLine } from '../filesStream.js';
 import { canOwnDist, isDefaultDist, readsPackageDist } from './packageDist.js';
 import type { ProjectIgnore } from './projectIgnore.js';
-import { isAssetPath, isExcludedPath, isManifestStateEntry, isUnlinkedDirectory, READ_CONCURRENCY, toProjectPath } from './projectPaths.js';
+import { isAssetPath, isExcludedPath, isManifestStateEntry, projectEntry, READ_CONCURRENCY, toProjectPath } from './projectPaths.js';
 import type { ReadScope } from './readScope.js';
 import { reserveCandidates, type Probe } from './reserveCandidates.js';
 import { createScanReporter } from './scanReporter.js';
@@ -90,12 +90,16 @@ export async function selectProjectTree(input: SelectionInput, report: (line: Fi
   /** Load the ignore rules of `directory` and every directory above it. */
   async function loadRulesAbove(directory: string): Promise<void> {
     const segments = directory === '' ? [] : directory.split('/');
-    for (let i = 0; i <= segments.length; i++) {
-      const dir = segments.slice(0, i).join('/');
-      if (loaded.has(dir)) continue;
-      loaded.add(dir);
-      await ignore.refresh(dir);
+    const pending: string[] = [];
+    let dir = '';
+    if (!loaded.has(dir)) pending.push(dir);
+    for (const segment of segments) {
+      dir = dir ? dir + '/' + segment : segment;
+      if (!loaded.has(dir)) pending.push(dir);
     }
+    if (!pending.length) return;
+    await mapLimit(pending, READ_CONCURRENCY, (path) => ignore.refresh(path));
+    for (const path of pending) loaded.add(path);
   }
 
   /** Phase 1, one directory: its entries as source candidates (in `sources`), asset candidates (in `assets`) and subdirectories (in `subdirectories`). */
@@ -195,12 +199,14 @@ export async function selectProjectTree(input: SelectionInput, report: (line: Fi
 
   // Each `first` root reads its sources, then its assets, before the next root and the rest of
   // the project: a cap cuts assets before sources within a root, and later roots before earlier ones.
-  for (const folder of first.map(normalizeRoot)) {
-    if (!folder || isExcludedPath(folder, excluded) || isManifestStateEntry(folder, true)) continue;
+  const folders = first.map(normalizeRoot).filter((folder) =>
+    folder && !isExcludedPath(folder, excluded) && !isManifestStateEntry(folder, true));
+  const entries = await mapLimit(folders, READ_CONCURRENCY, (folder) => projectEntry(root, join(root, folder)));
+  for (const [index, folder] of folders.entries()) {
     await loadRulesAbove(folder);
-    if (!ignore.ignoresWithin(folder, true) && (await isUnlinkedDirectory(root, join(root, folder)))) {
+    if (entries[index] === 'directory' && !ignore.ignoresWithin(folder, true)) {
       await selectCandidates(await walk(folder));
-    } else if (scope && !ignore.ignores(folder, false) && (await lstat(join(root, folder)).then((stat) => stat.isFile(), () => false))) {
+    } else if (entries[index] === 'file' && scope && !ignore.ignores(folder, false)) {
       // A declared read may name one file: with a scope nothing else would read it.
       await selectCandidates([{ path: folder, absolute: join(root, folder) }]);
     }

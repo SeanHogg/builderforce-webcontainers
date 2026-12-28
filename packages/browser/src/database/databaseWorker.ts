@@ -126,7 +126,10 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
       { idleInTransactionTimeoutMs: message.idleInTransactionTimeoutMs },
     );
     ready = start().then(async (instance) => {
-      const rows = (await instance.query<{ name: string; setting: string }>(`SELECT name, setting FROM pg_settings WHERE name IN (${ANNOUNCED.map((name) => `'${name}'`).join(', ')})`)).rows;
+      const names = ANNOUNCED.map((name) => "'" + name + "'").join(', ');
+      const rows = (await instance.query<{ name: string; setting: string }>(
+        `SELECT name, setting FROM pg_settings WHERE name IN (${names}) LIMIT ${ANNOUNCED.length}`,
+      )).rows;
       Object.assign(parameters, Object.fromEntries(rows.map((row) => [row.name, row.setting])), { is_superuser: 'on', session_authorization: 'postgres' });
       isReady = true;
       deps.post({ type: 'db-ready', serverVersion: parameters.server_version ?? '' });

@@ -13,6 +13,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import ignore, { type Ignore } from 'ignore';
+import { mapLimit } from '../../shared/mapLimit.js';
+import { READ_CONCURRENCY } from './projectPaths.js';
 import { isEnvFile } from '../../shared/secretFiles.js';
 
 export interface ProjectIgnore {
@@ -86,8 +88,10 @@ export function createProjectIgnore(root: string, options: ProjectIgnoreOptions 
   const self: ProjectIgnore = {
     async refresh(dir, present = true) {
       const base = dir === '' ? root : join(root, ...dir.split('/'));
-      const exclude = dir === '' ? await readOptional(join(root, '.git', 'info', 'exclude')) : null;
-      const rules = present ? await readOptional(join(base, '.gitignore')) : null;
+      const [exclude, rules] = await Promise.all([
+        dir === '' ? readOptional(join(root, '.git', 'info', 'exclude')) : null,
+        present ? readOptional(join(base, '.gitignore')) : null,
+      ]);
       known.add(dir);
       if (exclude === null && rules === null) {
         matchers.delete(dir); // a deleted .gitignore drops its rules
@@ -100,10 +104,8 @@ export function createProjectIgnore(root: string, options: ProjectIgnoreOptions 
     },
     async ensureLoaded(path) {
       const segments = path.split('/');
-      for (let i = 0; i < segments.length; i++) {
-        const dir = segments.slice(0, i).join('/');
-        if (!known.has(dir)) await self.refresh(dir);
-      }
+      const missing = segments.map((_, i) => segments.slice(0, i).join('/')).filter((dir) => !known.has(dir));
+      if (missing.length) await mapLimit(missing, READ_CONCURRENCY, (dir) => self.refresh(dir));
     },
     ignores(path, isDirectory) {
       return decide(path, isDirectory) && !kept(path, isDirectory);

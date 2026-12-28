@@ -69,13 +69,13 @@ describe('expandLinkedRoots with workspace: dependencies', () => {
 });
 
 describe('projectWorkspaceReader', () => {
-  it('reads the project with its root at /, and never through a symlink', () => {
+  it('reads the project with its root at /, and never through a symlink', async () => {
     const root = project(FILES);
     const reader = projectWorkspaceReader(root);
-    expect(reader.isFile('/pnpm-workspace.yaml')).toBe(true);
-    expect(reader.readText('/packages/tools/package.json')).toBe(pkg('@acme/tools'));
-    expect(reader.entries('/packages').map((e) => e.name)).toEqual(['other', 'tools', 'ui']);
-    expect(reader.isFile('/../outside')).toBe(false);
+    expect(await reader.isFile('/pnpm-workspace.yaml')).toBe(true);
+    expect(await reader.readText('/packages/tools/package.json')).toBe(pkg('@acme/tools'));
+    expect((await reader.entries('/packages')).map((e) => e.name)).toEqual(['other', 'tools', 'ui']);
+    expect(await reader.isFile('/../outside')).toBe(false);
     let linked = false;
     try {
       symlinkSync(join(root, 'packages', 'tools'), join(root, 'packages', 'alias'), 'junction');
@@ -85,8 +85,8 @@ describe('projectWorkspaceReader', () => {
       expect(error).toBeInstanceOf(Error);
     }
     if (linked) {
-      expect(reader.isFile('/packages/alias/package.json')).toBe(false);
-      expect(reader.entries('/packages').map((e) => e.name)).toEqual(['other', 'tools', 'ui']);
+      expect(await reader.isFile('/packages/alias/package.json')).toBe(false);
+      expect((await reader.entries('/packages')).map((e) => e.name)).toEqual(['other', 'tools', 'ui']);
     }
   });
 });
