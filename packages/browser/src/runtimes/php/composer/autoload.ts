@@ -21,14 +21,26 @@ export interface ComposerFiles {
   remove(path: string): void;
 }
 
-const DECLARATION = /^\s*(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+([A-Za-z_\x80-￿][A-Za-z0-9_\x80-￿]*)/gm;
+const DECLARATION = /(class|interface|trait|enum)\s+([A-Za-z_\x80-￿][A-Za-z0-9_\x80-￿]*)/y;
 const NAMESPACE = /^\s*namespace\s+([A-Za-z_\\][A-Za-z0-9_\\]*)\s*[;{]/m;
 
 /** Class names a PHP file declares (namespace-qualified). */
 export function declaredClasses(source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|#).*$/gm, '');
   const namespace = NAMESPACE.exec(code)?.[1];
-  return [...code.matchAll(DECLARATION)].map((match) => (namespace ? `${namespace}\\${match[2]}` : match[2]!));
+  const names: string[] = [];
+  const line = /^[^\S\r\n]*(?=\S)/gm;
+  const modifier = /(?:abstract|final|readonly)\s+/y;
+  while (line.test(code)) {
+    let at = line.lastIndex;
+    modifier.lastIndex = at;
+    while (modifier.test(code)) at = modifier.lastIndex;
+    DECLARATION.lastIndex = at;
+    const name = DECLARATION.exec(code)?.[2];
+    if (name) names.push(namespace ? namespace + '\\' + name : name);
+    line.lastIndex = at + 1;
+  }
+  return names;
 }
 
 interface Maps {
@@ -46,13 +58,21 @@ function addAutoload(maps: Maps, files: ComposerFiles, projectDir: string, dir: 
   for (const [prefix, paths] of Object.entries(autoload['psr-0'] ?? {})) (maps.psr0[prefix] ??= []).push(...[paths].flat().map(at));
   for (const file of autoload.files ?? []) maps.files.push(at(file));
   const excluded = (autoload['exclude-from-classmap'] ?? []).map(at);
-  for (const entry of autoload.classmap ?? []) {
-    const target = at(entry);
-    const candidates = files.isDir(target) ? files.list(target).filter((path) => /\.(php|inc|hh)$/.test(path)) : [target];
-    for (const path of candidates) {
-      if (excluded.some((prefix) => path.startsWith(prefix))) continue;
-      for (const name of declaredClasses(files.read(path) ?? '')) maps.classmap[name] ??= path;
+  const paths = new Set<string>();
+  const targets = new Set((autoload.classmap ?? []).map(at));
+  for (const target of targets) {
+    if (!files.isDir(target)) paths.add(target);
+    else {
+      for (const path of files.list(target)) {
+        if (/\.(php|inc|hh)$/.test(path)) paths.add(path);
+      }
     }
+  }
+  // Overlapping classmap entries share one read and declaration scan per file.
+  const isExcluded = (path: string) => excluded.some((prefix) => path.startsWith(prefix));
+  for (const path of paths) {
+    if (isExcluded(path)) continue;
+    for (const name of declaredClasses(files.read(path) ?? '')) maps.classmap[name] ??= path;
   }
 }
 

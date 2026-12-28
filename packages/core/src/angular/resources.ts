@@ -76,17 +76,20 @@ export async function resourceEdits({ source, masked }: Pick<ScannedSource, 'sou
     const close = matchBracket(masked, open);
     if (close < 0) continue;
     const properties = objectProperties(source, masked, open, close);
-    const byKey = (key: string) => properties.find((property) => property.key === key);
+    const byKey = new Map<string, ObjectProperty>();
+    for (const property of properties) {
+      if (property.key && !byKey.has(property.key)) byKey.set(property.key, property);
+    }
 
-    const template = byKey('templateUrl');
+    const template = byKey.get('templateUrl');
     if (template) {
       const url = literalOf(source, template);
       if (url === undefined) throw new Error(`${request.path}: templateUrl must be a string literal.`);
       edits.push({ start: template.range.start, end: template.range.end, text: `template: ${JSON.stringify(readOrThrow(request, 'templateUrl', url))}` });
     }
 
-    const single = byKey('styleUrl');
-    const list = byKey('styleUrls');
+    const single = byKey.get('styleUrl');
+    const list = byKey.get('styleUrls');
     if (!single && !list) continue;
     const urls: Array<{ field: string; url: string }> = [];
     if (single) {
@@ -98,12 +101,14 @@ export async function resourceEdits({ source, masked }: Pick<ScannedSource, 'sou
     const compiled: string[] = [];
     for (const { field, url } of urls) compiled.push(JSON.stringify(await compileStyle(request, field, url)));
 
-    const inline = byKey('styles');
+    const inline = byKey.get('styles');
     const styles = `styles: [${[...(inline ? existingStyles(source, masked, inline) : []), ...compiled].join(', ')}]`;
     // The first url property becomes `styles`; the other url property and the old `styles` go.
-    const [first, ...rest] = [single, list].filter((p): p is ObjectProperty => !!p).sort((a, b) => a.range.start - b.range.start);
-    edits.push({ start: first!.range.start, end: first!.range.end, text: styles });
-    for (const property of [...rest, ...(inline ? [inline] : [])]) edits.push(removal(masked, property));
+    const first = single && (!list || single.range.start < list.range.start) ? single : list!;
+    const other = first === list ? single : list;
+    edits.push({ start: first.range.start, end: first.range.end, text: styles });
+    if (other) edits.push(removal(masked, other));
+    if (inline) edits.push(removal(masked, inline));
   }
   return edits;
 }

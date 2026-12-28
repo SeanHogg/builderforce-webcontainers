@@ -24,7 +24,7 @@ export interface ServiceStepRow {
 
 export interface ServiceStepRowsInput {
   planned: readonly PlannedService[];
-  snapshots: readonly ServiceSnapshot[];
+  snapshots: ReadonlyMap<string, ServiceSnapshot>;
   /** When each service's current attempt was first seen under way (ms, the tracker's clock). */
   firstSeenAt: ReadonlyMap<string, number>;
   /** When each service last settled (see {@link isSettledState}). */
@@ -49,7 +49,7 @@ export function serviceStepRowsOf(step: LaunchStepId, input: ServiceStepRowsInpu
   return input.planned
     .filter((service) => stepListsService(step, service.oneShot))
     .map((service) => {
-      const snapshot = input.snapshots.find((entry) => entry.id === service.id);
+      const snapshot = input.snapshots.get(service.id);
       const first = input.firstSeenAt.get(service.id);
       const settled = input.settledAt.get(service.id);
       const lastLine = input.lastLines.get(service.id);

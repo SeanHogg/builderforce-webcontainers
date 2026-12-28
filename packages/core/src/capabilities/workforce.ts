@@ -38,7 +38,7 @@ export const OBJECTIVE_PERIODS = ['day', 'week', 'month', 'quarter'] as const;
 export type ObjectivePeriod = (typeof OBJECTIVE_PERIODS)[number];
 
 /** A tool key (same shape as `TOOL_KEY_PATTERN`, kept here to avoid importing `./agents.js`). */
-const TOOL_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+const TOOL_KEY = /^[a-z][a-z0-9_]*\.[a-z0-9_](?:\.?[a-z0-9_])*$/;
 /** An id: a letter, then letters, digits, `_` and `-` (the manifest's `SERVICE_ID`). */
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 

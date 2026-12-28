@@ -24,7 +24,7 @@ export interface CheckProject {
 
 /** Tool configs (`vite.config.ts`…) describe the build, which runs elsewhere: not checked. */
 const TOOL_CONFIG = /(^|\/)(vite|vitest|svelte|tailwind|postcss|eslint|prettier|playwright)\.config\.[cm]?[jt]s$/;
-const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
+const SOURCE_EXTENSION = /\.(?:tsx?|[mc]ts)$/;
 /** "No inputs were found in config file" — a reference covering only tool configs. */
 const NO_INPUTS = 18003;
 
@@ -63,17 +63,50 @@ function forCheck(options: TS.CompilerOptions): TS.CompilerOptions {
   };
 }
 
-/** A tsconfig `include`/`exclude` spec as a matcher; a bare directory means everything under it. */
-function specMatcher(root: string, spec: string): RegExp {
+/** A tsconfig `include`/`exclude` spec as an absolute glob; a bare directory means everything under it. */
+function specPattern(root: string, spec: string): string {
   let abs = join(root, spec);
   const last = abs.slice(abs.lastIndexOf('/') + 1);
   if (!/[*?]/.test(last) && !extname(last)) abs = `${abs === '/' ? '' : abs}/**/*`;
-  return globToRegExp(abs);
+  return abs;
+}
+
+function lowerBound(paths: readonly string[], key: string): number {
+  let lo = 0, hi = paths.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (paths[mid]! < key) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Includes may reach sibling projects via ../. Narrow by the common literal directory only. */
+function includedDirectory(patterns: readonly string[]): string {
+  let prefix = patterns[0]?.split(/[?*]/, 1)[0] ?? '';
+  prefix = prefix.slice(0, prefix.lastIndexOf('/') + 1);
+  for (const pattern of patterns) {
+    if (pattern.startsWith(prefix)) continue;
+    let i = 0;
+    while (i < prefix.length && prefix[i] === pattern[i]) i++;
+    prefix = prefix.slice(0, i);
+    prefix = prefix.slice(0, prefix.lastIndexOf('/') + 1);
+  }
+  return prefix;
+}
+
+function anyPattern(patterns: readonly string[]) {
+  const matchers = patterns.map(globToRegExp);
+  return (path: string) => matchers.some((pattern) => pattern.test(path));
 }
 
 /** The ParseConfigHost the config parser reads through: the VFS plus fetched `extends` packages. */
 export function createParseConfigHost(fs: VirtualFileSystem, store: TypeStore): TS.ParseConfigHost {
   return configHost(fs, store, () => fs.list());
+}
+
+function hasExtension(path: string, extensions: readonly string[]): boolean {
+  return extensions.some((extension) => path.endsWith(extension));
 }
 
 function configHost(fs: VirtualFileSystem, store: TypeStore, list: () => string[]): TS.ParseConfigHost {
@@ -82,14 +115,21 @@ function configHost(fs: VirtualFileSystem, store: TypeStore, list: () => string[
     fileExists: (path) => fs.isFile(path) || store.read(path) !== undefined,
     readFile: (path) => fs.readText(path) ?? store.read(path),
     readDirectory(rootDir, extensions, excludes, includes) {
-      const include = (includes ?? ['**/*']).map((spec) => specMatcher(rootDir, spec));
-      const exclude = (excludes ?? []).map((spec) => specMatcher(rootDir, spec));
-      return list().filter((path) =>
-        !path.includes('/node_modules/') &&
-        extensions.some((ext) => path.endsWith(ext)) &&
-        include.some((re) => re.test(path)) &&
-        !exclude.some((re) => re.test(path)),
-      );
+      const patterns = (includes ?? ['**/*']).map((spec) => specPattern(rootDir, spec));
+      if (!patterns.length) return [];
+      const included = anyPattern(patterns);
+      const excluded = anyPattern((excludes ?? []).map((spec) => specPattern(rootDir, spec)));
+      const prefix = includedDirectory(patterns);
+      const paths = list();
+      const matches: string[] = [];
+      // VFS listings are sorted. Stop at the first sibling instead of scanning every project.
+      for (let i = lowerBound(paths, prefix); i < paths.length; i++) {
+        const path = paths[i]!;
+        if (!path.startsWith(prefix)) break;
+        if (path.includes('/node_modules/') || !hasExtension(path, extensions)) continue;
+        if (included(path) && !excluded(path)) matches.push(path);
+      }
+      return matches;
     },
   };
 }
@@ -118,7 +158,7 @@ export function resolveCheckProjects(ts: typeof TS, fs: VirtualFileSystem, store
   const root = ['/tsconfig.json', '/jsconfig.json'].find((path) => fs.isFile(path));
 
   if (!root) {
-    const rootNames = fs.list().filter((path) => SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext)) && !path.includes('/node_modules/') && !TOOL_CONFIG.test(path));
+    const rootNames = fs.list().filter((path) => SOURCE_EXTENSION.test(path) && !path.includes('/node_modules/') && !TOOL_CONFIG.test(path));
     return rootNames.length ? [{ options: defaultCompilerOptions(ts, jsxImportSource), rootNames, errors: [] }] : [];
   }
 

@@ -55,13 +55,16 @@ const CORP = 'cross-origin-resource-policy';
 const EMBEDDER_POLICIES: ReadonlySet<string> = new Set(['require-corp', 'credentialless']);
 
 /** An egress source the host may declare: an https or wss origin, optionally `*.`-wildcarded, no path. */
-const EGRESS_SOURCE = /^(?:https|wss):\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/i;
+const EGRESS_SOURCE = /^(?:https|wss):\/\/(?:\*\.)?([a-z0-9.-]+)(?::\d{1,5})?$/i;
 
 /** At most this many egress sources per preview; the rest are dropped (never widened to a wildcard). */
 export const MAX_EGRESS = 64;
 
 /** Whether `entry` is an egress source the host may declare (see {@link egressSources}). */
-export const isEgressSource = (entry: unknown): entry is string => typeof entry === 'string' && EGRESS_SOURCE.test(entry);
+export function isEgressSource(entry: unknown): entry is string {
+  const host = typeof entry === 'string' && EGRESS_SOURCE.exec(entry)?.[1];
+  return !!host && host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label));
+}
 
 /**
  * Whether a query names any key more than once (`?egress=a&egress=b`). The host writes each key once, so a repeat is a

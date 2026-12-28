@@ -32,6 +32,13 @@ export function inherits(ctor: { prototype: object; super_?: unknown }, superCto
   Object.setPrototypeOf(ctor.prototype, superCtor.prototype);
 }
 
+function consumeEqual(candidates: Set<unknown>, value: object, seen: Map<object, object>): boolean {
+  for (const candidate of candidates) {
+    if (isDeepStrictEqual(value, candidate, new Map(seen))) return candidates.delete(candidate);
+  }
+  return false;
+}
+
 export function isDeepStrictEqual(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
@@ -49,7 +56,18 @@ export function isDeepStrictEqual(a: unknown, b: unknown, seen = new Map<object,
   if (a instanceof Set) {
     const s = b as Set<unknown>;
     if (a.size !== s.size) return false;
-    for (const v of a) if (!s.has(v) && ![...s].some((w) => isDeepStrictEqual(v, w, seen))) return false;
+    // Remove identity matches first. Each remaining object may match only one candidate.
+    if (a.size === 0) return true;
+    let unmatched: Set<unknown> | undefined;
+    for (const v of a) {
+      if (s.has(v)) continue;
+      if (v === null || typeof v !== 'object') return false;
+      if (!unmatched) {
+        unmatched = new Set(s);
+        for (const item of a) unmatched.delete(item);
+      }
+      if (!consumeEqual(unmatched, v, seen)) return false;
+    }
     return true;
   }
   if (ArrayBuffer.isView(a)) {

@@ -207,6 +207,37 @@ function splitLines(content: string): Lines {
 const matchesAt = (rows: readonly Row[], old: readonly string[], at: number): boolean =>
   at >= 0 && at + old.length <= rows.length && old.every((text, k) => rows[at + k]!.text === text);
 
+/** Prefer the exact offset. On drift, use a linear prefix search even for repeated lines.
+ * Equidistant matches prefer the later one, as in the original outward search. */
+function hunkOffset(rows: readonly Row[], old: readonly string[], expected: number, floor: number, atEnd: boolean): number {
+  const last = rows.length - old.length;
+  if (last < floor) return -1;
+  if (atEnd) return matchesAt(rows, old, last) ? last : -1;
+  if (!old.length) return Math.max(floor, Math.min(expected, last));
+  if (expected >= floor && matchesAt(rows, old, expected)) return expected;
+
+  const prefix = new Uint32Array(old.length);
+  let matched = 0;
+  for (let i = 1; i < old.length; i++) {
+    while (matched && old[i] !== old[matched]) matched = prefix[matched - 1]!;
+    if (old[i] === old[matched]) matched++;
+    prefix[i] = matched;
+  }
+  let best = -1;
+  matched = 0;
+  for (let i = floor; i < rows.length; i++) {
+    const text = rows[i]!.text;
+    while (matched && text !== old[matched]) matched = prefix[matched - 1]!;
+    if (text === old[matched]) matched++;
+    if (matched !== old.length) continue;
+    const at = i + 1 - matched;
+    if (best < 0 || Math.abs(at - expected) <= Math.abs(best - expected)) best = at;
+    if (at >= expected) break;
+    matched = prefix[matched - 1]!;
+  }
+  return best;
+}
+
 /**
  * Apply one file's hunks to `content` (undefined: the file does not exist). The new content, or undefined when the
  * patch deletes the file.
@@ -225,12 +256,7 @@ export function applyFilePatch(content: string | undefined, file: FilePatch, nam
     const expected = (hunk.oldLines === 0 ? hunk.oldStart : hunk.oldStart - 1) + delta;
     const fail = (detail: string) => new PatchError(name, where, `hunk ${index + 1} (${hunk.header}) does not apply: ${detail}`);
     // `\ No newline at end of file` on the old side: the hunk's last old line is the file's last line.
-    const fits = (at: number) => matchesAt(out, old, at) && (!hunk.oldNoNewline || at + old.length === out.length);
-    let at = -1;
-    for (let distance = 0; at < 0 && (expected - distance >= floor || expected + distance <= out.length); distance++) {
-      if (expected + distance >= floor && fits(expected + distance)) at = expected + distance;
-      else if (distance > 0 && expected - distance >= floor && fits(expected - distance)) at = expected - distance;
-    }
+    const at = hunkOffset(out, old, expected, floor, hunk.oldNoNewline);
     if (at < 0) {
       const firstDiff = expected < 0 ? -1 : old.findIndex((text, k) => out[expected + k]?.text !== text);
       if (firstDiff < 0 && expected >= floor) throw fail('the patch says its last line ends the file, but more lines follow it');

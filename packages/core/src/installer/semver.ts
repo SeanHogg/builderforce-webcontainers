@@ -26,11 +26,11 @@ interface Comparator {
 /** OR of AND sets; an empty AND set matches every (non-prerelease) version. */
 type Range = Comparator[][];
 
-const VERSION = /^\s*[v=]*\s*(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-.]+)?\s*$/;
-const PARTIAL = /^[v=]*(\d+|[xX*])?(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-.]+)?$/;
+const VERSION = /^[v=]*\s*(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-](?:\.?[0-9A-Za-z-])*))?(?:\+[0-9A-Za-z-.]+)?\s*$/;
+const PARTIAL = /^[v=]*(\d+|[xX*])?(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z-](?:\.?[0-9A-Za-z-])*))?(?:\+[0-9A-Za-z-.]+)?$/;
 
 export function parseVersion(input: string): SemVer | null {
-  const m = VERSION.exec(input);
+  const m = VERSION.exec(input.trimStart());
   if (!m) return null;
   const prerelease = m[4] ? m[4].split('.').map((id) => (/^\d+$/.test(id) ? Number(id) : id)) : [];
   return make(Number(m[1]), Number(m[2]), Number(m[3]), prerelease);
@@ -126,6 +126,17 @@ function hyphen(from: string, to: string): Comparator[] | null {
   return upperC ? [...lower, ...upperC] : null;
 }
 
+function comparatorSet(part: string): Comparator[] | null {
+  const comparators: Comparator[] = [];
+  for (const token of part.split(/\s+/)) {
+    if (!token) continue;
+    const expanded = expand(token);
+    if (!expanded) return null;
+    comparators.push(...expanded);
+  }
+  return comparators;
+}
+
 const cache = new Map<string, Range | null>();
 
 export function parseRange(input: string): Range | null {
@@ -135,10 +146,7 @@ export function parseRange(input: string): Range | null {
   for (const raw of input.split('||')) {
     const part = raw.trim().replace(/(<=|>=|<|>|=|~>?|\^)\s+/g, '$1');
     const h = /^(\S+)\s+-\s+(\S+)$/.exec(part);
-    const set = h ? hyphen(h[1]!, h[2]!) : part.split(/\s+/).filter(Boolean).reduce<Comparator[] | null>((acc, token) => {
-      const c = acc && expand(token);
-      return c ? [...acc!, ...c] : null;
-    }, []);
+    const set = h ? hyphen(h[1]!, h[2]!) : comparatorSet(part);
     if (!set) {
       range = null;
       break;

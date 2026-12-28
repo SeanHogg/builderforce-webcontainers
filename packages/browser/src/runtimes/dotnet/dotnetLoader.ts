@@ -185,7 +185,7 @@ async function readManifestText(bundleUrl: string, fetchFn: typeof fetch): Promi
 }
 
 /** A framework's directory in the index: `.` (the root) or a plain relative path, never an escape or an absolute URL. */
-const SAFE_BUNDLE_DIR = /^(\.|[\w-][\w.-]*(\/[\w-][\w.-]*)*)$/;
+const SAFE_SEGMENT = /^[\w-][\w.-]*$/;
 
 /**
  * Where a framework's bundle is served. Without `framework`, `bundleUrl` is itself one bundle's directory. With it,
@@ -206,7 +206,7 @@ export async function resolveBundleBase(bundleUrl: string, framework: string | u
   if (index?.format !== DOTNET_BUNDLE.indexFormat || !frameworks || typeof frameworks !== 'object' || Array.isArray(frameworks)) throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} has an unreadable ${DOTNET_BUNDLE.index} (format ${String(index?.format)}; this runtime reads format ${DOTNET_BUNDLE.indexFormat}). To get one this runtime reads, ${DOTNET_BUNDLE_SOURCE}.`);
   const dir = frameworks[framework];
   if (dir === undefined) throw new DotnetBundleError(`The .NET runtime bundle at ${bundleUrl} has no ${framework} bundle (it holds: ${Object.keys(frameworks).join(', ') || 'none'}). To get one that does, ${DOTNET_BUNDLE_SOURCE}.`);
-  if (typeof dir !== 'string' || !SAFE_BUNDLE_DIR.test(dir) || dir.split('/').includes('..')) throw new DotnetBundleError(`The .NET runtime bundle's ${DOTNET_BUNDLE.index} (${url}) names an unusable directory for ${framework}: ${JSON.stringify(dir)}.`);
+  if (typeof dir !== 'string' || (dir !== '.' && !dir.split('/').every((segment) => SAFE_SEGMENT.test(segment)))) throw new DotnetBundleError(`The .NET runtime bundle's ${DOTNET_BUNDLE.index} (${url}) names an unusable directory for ${framework}: ${JSON.stringify(dir)}.`);
   return dir === '.' ? root : `${root}${dir}/`;
 }
 

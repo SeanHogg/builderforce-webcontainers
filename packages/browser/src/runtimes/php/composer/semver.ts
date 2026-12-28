@@ -126,6 +126,18 @@ function atom(text: string): Constraint | undefined {
 const lowest = (values: Array<Stability | undefined>): Stability | undefined =>
   values.reduce<Stability | undefined>((low, value) => (value && (!low || RANK[value] < RANK[low]) ? value : low), undefined);
 
+function conjunctionOf(text: string): Constraint | undefined {
+  const terms: Constraint[] = [];
+  for (const token of text.split(/[,\s]+/)) {
+    if (!token) continue;
+    const term = atom(token);
+    if (!term) return undefined;
+    terms.push(term);
+  }
+  if (!terms.length) return undefined;
+  return { test: (v) => terms.every((entry) => entry.test(v)), stability: lowest(terms.map((entry) => entry.stability)) };
+}
+
 /** Parse a constraint string; undefined when it cannot be read. */
 export function parseConstraint(text: string): Constraint | undefined {
   const alternatives = text.trim().split(/\s*\|\|?\s*/);
@@ -143,10 +155,9 @@ export function parseConstraint(text: string): Constraint | undefined {
       parsed.push({ test: both(ge(at(written(hyphen[1]!))), upper) });
       continue;
     }
-    const atoms = tidy.split(/\s*,\s*|\s+/).filter(Boolean).map(atom);
-    if (!atoms.length || atoms.some((entry) => !entry)) return undefined;
-    const conjunction = atoms as Constraint[];
-    parsed.push({ test: (v) => conjunction.every((entry) => entry.test(v)), stability: lowest(conjunction.map((entry) => entry.stability)) });
+    const conjunction = conjunctionOf(tidy);
+    if (!conjunction) return undefined;
+    parsed.push(conjunction);
   }
   return { test: (v) => parsed.some((entry) => entry.test(v)), stability: lowest(parsed.map((entry) => entry.stability)) };
 }

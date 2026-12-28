@@ -1,3 +1,4 @@
+import { skipString } from './angular/scanner.js';
 import type { VirtualFileSystem } from './vfs.js';
 import { stripComments } from './projectConfig.js';
 import { normalizePath } from './paths.js';
@@ -10,7 +11,6 @@ import { normalizePath } from './paths.js';
  * literals ending in `.html`. Anything computed is not seen.
  */
 const CONFIG_FILES = ['/vite.config.ts', '/vite.config.mts', '/vite.config.js', '/vite.config.mjs', '/vite.config.cts', '/vite.config.cjs'];
-const STRING = /(["'`])((?:\\.|(?!\1)[^\\])*)\1/g;
 
 /** The end of the expression that starts at `start`: the matching bracket, or the next top-level `,` / closing bracket. */
 function expressionEnd(text: string, start: number): number {
@@ -55,12 +55,17 @@ export function readViteHtmlInputs(fs: VirtualFileSystem): string[] {
   const file = CONFIG_FILES.find((path) => fs.isFile(path));
   const expression = file && inputExpression(stripComments(fs.readText(file) ?? ''));
   if (!expression) return [];
-  const pages: string[] = [];
-  for (const match of expression.matchAll(STRING)) {
-    const literal = match[2]!;
+  const pages = new Set<string>();
+  for (let i = 0; i < expression.length; i++) {
+    const quote = expression[i];
+    if (quote !== '\'' && quote !== '"' && quote !== '`') continue;
+    const end = skipString(expression, i);
+    if (expression[end - 1] !== quote) break;
+    const literal = expression.slice(i + 1, end - 1);
+    i = end - 1;
     if (!/\.html$/i.test(literal) || literal.includes('${')) continue;
     const path = pagePath(literal);
-    if (fs.isFile(path) && !pages.includes(path)) pages.push(path);
+    if (fs.isFile(path)) pages.add(path);
   }
-  return pages;
+  return [...pages];
 }

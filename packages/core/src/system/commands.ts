@@ -62,10 +62,12 @@ export function findExecutable(fs: VirtualFileSystem, command: string, cwd: stri
  */
 export function shebangCommand(fs: VirtualFileSystem, path: string): string | undefined {
   const firstLine = (fs.readText(path) ?? '').split('\n', 1)[0] ?? '';
-  const match = /^#!\s*(\S+)(?:\s+(?:-\S+\s+)*(\S+))?/.exec(firstLine);
-  if (!match) return undefined;
-  const program = match[1]!.split('/').pop()!;
-  return program === 'env' ? match[2] : program;
+  if (!firstLine.startsWith('#!')) return undefined;
+  const [interpreter, ...args] = firstLine.slice(2).trim().split(/\s+/);
+  if (!interpreter) return undefined;
+  const program = interpreter.split('/').pop()!;
+  if (program !== 'env') return program;
+  return args.find((arg) => !arg.startsWith('-') || arg === '-') ?? args.at(-1);
 }
 
 /** How to run a script file: its interpreter and arguments. */

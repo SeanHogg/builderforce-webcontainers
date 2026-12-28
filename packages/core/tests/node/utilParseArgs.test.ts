@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseArgs } from '../../src/node/utilParseArgs.js';
-import { createUtilModule } from '../../src/node/util.js';
+import { createUtilModule, isDeepStrictEqual } from '../../src/node/util.js';
 import { runNode } from './helpers.js';
 
 const plain = (r: ReturnType<typeof parseArgs>) => ({ values: { ...r.values }, positionals: r.positionals });
@@ -143,6 +143,11 @@ describe('util.parseArgs', () => {
 });
 
 describe('util surface', () => {
+  it('matches each object in an unordered set only once', () => {
+    const values = new Set([{ n: 1 }, { n: 1 }]);
+    expect(isDeepStrictEqual(values, new Set([{ n: 1 }, { n: 2 }]))).toBe(false);
+    expect(isDeepStrictEqual(values, new Set([{ n: 1 }, { n: 1 }]))).toBe(true);
+  });
   const util = createUtilModule(() => ({}), () => undefined) as Record<string, any>;
 
   it("exposes Node 20's exports", () => {

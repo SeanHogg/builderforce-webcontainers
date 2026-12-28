@@ -185,3 +185,10 @@ rename to to.js
     expect(() => applyPatch(seed(), PKG, '--- /dev/null\n+++ b/../escape.js\n@@ -0,0 +1 @@\n+x\n', 'p.patch')).toThrow(/leaves the package/);
   });
 });
+
+it('prefers the later match on equal drift and handles very distant patch offsets', () => {
+  const [tie] = parsePatch('--- a/x\n+++ b/x\n@@ -2 +2 @@\n-old\n+new\n');
+  expect(applyFilePatch('old\nother\nold\n', tie!)).toBe('old\nother\nnew\n');
+  const [far] = parsePatch('--- a/x\n+++ b/x\n@@ -1000000000,3 +1000000000,3 @@\n same\n same\n-old\n+new\n');
+  expect(applyFilePatch('same\n'.repeat(5000) + 'old\n', far!)).toBe('same\n'.repeat(5000) + 'new\n');
+});

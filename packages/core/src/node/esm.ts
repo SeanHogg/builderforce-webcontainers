@@ -188,8 +188,10 @@ export function esmToCjs(source: string): string {
     const parts: string[] = [];
     let bindings = 0;
     const braces = /\{([\s\S]*)\}/.exec(clause);
-    const outside = clause.replace(/\{[\s\S]*\}/, '').split(',').map((s) => s.trim()).filter(Boolean);
-    for (const item of outside) {
+    const outside = braces ? clause.slice(0, braces.index) + clause.slice(braces.index + braces[0].length) : clause;
+    for (const part of outside.split(',')) {
+      const item = part.trim();
+      if (!item) continue;
       const star = /^\*\s*as\s+(\S+)$/.exec(item);
       if (star) loads.push(`const ${star[1]} = ${ns};`);
       else {
@@ -210,21 +212,22 @@ export function esmToCjs(source: string): string {
     edits.push({ start: imp.ss, end: imp.se, text: parts.join(' ') });
   }
 
-  const listStatements = new Map<number, number>();
+  let listEnd = -1;
   for (const exp of exports) {
+    // The lexer emits a record for each name in an export list, in source order.
+    if (exp.s < listEnd) {
+      getters.set(exp.n, exp.ln ?? exp.n);
+      continue;
+    }
     const kw = exportKeywordBefore(source, exp.s);
     if (kw < 0 || reexportStarts.has(kw)) continue;
     const between = source.slice(kw + 6, exp.s);
     if (/^\s*\{/.test(between)) {
       // `export { a, b as c }`: drop the statement, keep the bindings as getters.
-      if (!listStatements.has(kw)) {
-        const close = source.indexOf('}', kw);
-        let end = close + 1;
-        const semi = /^\s*;/.exec(source.slice(end));
-        if (semi) end += semi[0].length;
-        listStatements.set(kw, end);
-        edits.push({ start: kw, end, text: '' });
-      }
+      listEnd = source.indexOf('}', kw) + 1;
+      const semi = /^\s*;/.exec(source.slice(listEnd));
+      if (semi) listEnd += semi[0].length;
+      edits.push({ start: kw, end: listEnd, text: '' });
       getters.set(exp.n, exp.ln ?? exp.n);
       continue;
     }

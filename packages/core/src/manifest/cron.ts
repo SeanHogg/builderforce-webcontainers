@@ -105,7 +105,7 @@ export function parseCron(expression: string): CronParseResult {
   const dayOfMonthRestricted = !parts[2]!.startsWith('*');
   const dayOfWeekRestricted = !parts[4]!.startsWith('*');
   // A day of month no chosen month has (`31 2`) never fires, unless the day of week can fire instead.
-  if (dayOfMonthRestricted && !dayOfWeekRestricted && !months.some((month) => daysOfMonth.some((day) => day <= MAX_DAYS_IN_MONTH[month - 1]!))) {
+  if (dayOfMonthRestricted && !dayOfWeekRestricted && Math.min(...daysOfMonth) > Math.max(...months.map((month) => MAX_DAYS_IN_MONTH[month - 1]!))) {
     return { ok: false, reason: `"${source}" never fires: no chosen month has the chosen day.` };
   }
   return { ok: true, schedule: { source, minutes, hours, daysOfMonth, months, daysOfWeek, dayOfMonthRestricted, dayOfWeekRestricted } };

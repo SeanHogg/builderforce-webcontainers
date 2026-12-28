@@ -11,14 +11,14 @@ const planned: PlannedService[] = [
   { id: 'db', type: 'database', oneShot: false, dependsOn: [] },
 ];
 const snapshot = (id: string, state: ServiceSnapshot['state'], extra: Partial<ServiceSnapshot> = {}): ServiceSnapshot => ({ id, type: 'application', runtime: 'node', role: 'backend', state, restarts: 0, ...extra }) as ServiceSnapshot;
-const input = (extra: Partial<ServiceStepRowsInput> = {}): ServiceStepRowsInput => ({
+const input = (extra: Partial<Omit<ServiceStepRowsInput, 'snapshots'>> & { snapshots?: ServiceSnapshot[] } = {}): ServiceStepRowsInput => ({
   planned,
-  snapshots: [],
   firstSeenAt: new Map(),
   settledAt: new Map(),
   lastLines: new Map(),
   now: 10_000,
   ...extra,
+  snapshots: new Map(extra.snapshots?.map((service) => [service.id, service])),
 });
 
 describe('serviceStepRowsOf', () => {

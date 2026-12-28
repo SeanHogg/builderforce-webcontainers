@@ -74,9 +74,10 @@ export function pickVersion(versions: readonly PackageVersion[], constraints: re
 /** Every version of `versions` allowed by `constraints`, best first. */
 export function rankVersions(versions: readonly PackageVersion[], constraints: readonly Constraint[], options: Pick<ResolveOptions, 'minimumStability' | 'preferStable'>, preferred?: string): PackageVersion[] {
   const allowed = constraints.reduce<Stability>((minimum, constraint) => (constraint.stability && stabilityAtLeast({ parts: [], stability: minimum, pre: 0 }, constraint.stability) ? constraint.stability : minimum), options.minimumStability);
+  const accepts = (version: Version) => stabilityAtLeast(version, allowed) && constraints.every((constraint) => constraint.test(version));
   const candidates = versions
     .map((pkg) => ({ pkg, version: versionOf(pkg) }))
-    .filter((entry): entry is { pkg: PackageVersion; version: Version } => !!entry.version && stabilityAtLeast(entry.version, allowed) && constraints.every((constraint) => constraint.test(entry.version!)))
+    .filter((entry): entry is { pkg: PackageVersion; version: Version } => !!entry.version && accepts(entry.version))
     .sort((a, b) => compareVersions(b.version, a.version));
   const ranked = options.preferStable ? [...candidates.filter((entry) => entry.version.stability === 'stable'), ...candidates.filter((entry) => entry.version.stability !== 'stable')] : candidates;
   const first = preferred === undefined ? -1 : ranked.findIndex((entry) => entry.pkg.version === preferred);
@@ -84,15 +85,18 @@ export function rankVersions(versions: readonly PackageVersion[], constraints: r
   return ranked.map((entry) => entry.pkg);
 }
 
-function parsedConstraints(name: string, requirements: readonly Requirement[]): Constraint[] {
-  return requirements.map((entry) => {
-    const parsed = parseConstraint(entry.constraint);
-    if (!parsed) throw new ResolveError(`Cannot read the version constraint "${entry.constraint}" on ${name} (required by ${entry.from}).`);
-    return parsed;
-  });
-}
-
 export async function resolvePackages(root: readonly Requirement[], source: PackageSource, options: ResolveOptions, rootLinks: RootLinks = {}): Promise<Resolution> {
+  // Backtracking revisits the same constraints. Bound the cache to this resolution.
+  const constraints = new Map<string, Constraint | undefined>();
+  const constraintOf = (text: string) => {
+    if (!constraints.has(text)) constraints.set(text, parseConstraint(text));
+    return constraints.get(text);
+  };
+  const required = (entry: Requirement) => {
+    const parsed = constraintOf(entry.constraint);
+    if (!parsed) throw new ResolveError(`Cannot read the version constraint "${entry.constraint}" on ${entry.name} (required by ${entry.from}).`);
+    return parsed;
+  };
   const rootStandsIn = new Set(linkNames(rootLinks));
   const budget = { steps: options.maxSteps ?? 20_000 };
   /** The failure seen deepest in the search (most packages placed), for the report. */
@@ -111,19 +115,29 @@ export async function resolvePackages(root: readonly Requirement[], source: Pack
   };
 
   const conflicts = (chosen: ReadonlyMap<string, PackageVersion>): string | undefined => {
+    if (!rootLinks.conflict && ![...chosen.values()].some((pkg) => pkg.conflict)) return undefined;
+    const providers = new Map<string, { pkg: PackageVersion; given: string }[]>();
+    for (const pkg of chosen.values()) {
+      const seen = new Set<string>();
+      for (const [key, given] of Object.entries({ ...pkg.provide, ...pkg.replace })) {
+        const name = key.toLowerCase();
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const entries = providers.get(name) ?? [];
+        entries.push({ pkg, given });
+        providers.set(name, entries);
+      }
+    }
     const rules = [{ from: 'root', conflict: rootLinks.conflict }, ...[...chosen.values()].map((pkg) => ({ from: pkg.name, conflict: pkg.conflict as Record<string, string> | undefined }))];
     for (const { from, conflict } of rules) {
       for (const [rawName, constraint] of Object.entries(conflict ?? {})) {
         const name = rawName.toLowerCase();
-        const parsed = parseConstraint(constraint);
+        const parsed = constraintOf(constraint);
         const target = chosen.get(name);
         const version = target && versionOf(target);
         if (version && parsed?.test(version)) return `${from} conflicts with ${target!.name} ${constraint}`;
         // A name only provided or replaced conflicts at the version the provider gives it (`self.version`: its own).
-        for (const pkg of chosen.values()) {
-          const links = { ...pkg.provide, ...pkg.replace };
-          const given = Object.entries(links).find(([key]) => key.toLowerCase() === name)?.[1];
-          if (given === undefined) continue;
+        for (const { pkg, given } of providers.get(name) ?? []) {
           const asVersion = parseVersion(given === 'self.version' ? (pkg.version_normalized ?? pkg.version) : given.replace(/^[=\s]+/, ''));
           if (asVersion && parsed?.test(asVersion)) return `${from} conflicts with ${name} ${constraint} (${pkg.name} ${given === 'self.version' ? 'replaces/provides it' : `provides ${given}`})`;
         }
@@ -138,14 +152,19 @@ export async function resolvePackages(root: readonly Requirement[], source: Pack
     const byName = new Map<string, Requirement[]>();
     for (const requirement of [...root, ...[...chosen.values()].flatMap(requirementsOf)]) {
       if (isPlatformPackage(requirement.name)) continue;
-      byName.set(requirement.name, [...(byName.get(requirement.name) ?? []), requirement]);
+      const group = byName.get(requirement.name);
+      if (group) group.push(requirement);
+      else byName.set(requirement.name, [requirement]);
     }
     const standing = new Set([...rootStandsIn, ...[...chosen.values()].flatMap(linkNames)]);
     for (const [name, pkg] of chosen) {
       const requirements = byName.get(name) ?? [];
       const version = versionOf(pkg)!;
-      const parsed = parsedConstraints(name, requirements);
-      const broken = requirements.find((_, index) => !parsed[index]!.test(version));
+      let broken: Requirement | undefined;
+      for (const requirement of requirements) {
+        const rule = required(requirement);
+        if (!broken && !rule.test(version)) broken = requirement;
+      }
       if (broken) {
         fail(chosen.size, `${name} ${pkg.version} was chosen, but ${broken.from} requires ${name} ${broken.constraint}.`);
         return undefined;
@@ -171,7 +190,7 @@ export async function resolvePackages(root: readonly Requirement[], source: Pack
       return undefined;
     }
     const requirements = byName.get(next)!;
-    const candidates = rankVersions((await versionsOf(next))!, parsedConstraints(next, requirements), options, options.preferred?.get(next));
+    const candidates = rankVersions((await versionsOf(next))!, requirements.map(required), options, options.preferred?.get(next));
     if (!candidates.length) {
       fail(chosen.size, `No version of ${next} satisfies ${requirements.map((entry) => `${entry.constraint} (required by ${entry.from})`).join(' and ')} at minimum-stability ${options.minimumStability}.`);
       return undefined;

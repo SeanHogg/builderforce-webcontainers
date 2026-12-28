@@ -35,9 +35,9 @@ const nextFrame = (draw: () => void): void => {
 };
 
 /** A runtime snapshot as the launch log reads it: its state, port and exit code, and whether the manifest plans it as a one-shot. */
-function serviceReportOf(snapshot: ServiceSnapshot, planned: readonly PlannedService[]): ServiceReport {
+function serviceReportOf(snapshot: ServiceSnapshot, oneShot: boolean): ServiceReport {
   const { id, state, port, exitCode } = snapshot;
-  return { id, state, oneShot: planned.find((entry) => entry.id === id)?.oneShot ?? false, ...(port !== undefined ? { port } : {}), ...(exitCode !== undefined ? { exitCode } : {}) };
+  return { id, state, oneShot, ...(port !== undefined ? { port } : {}), ...(exitCode !== undefined ? { exitCode } : {}) };
 }
 
 export function createLoadingController(options: LoadingControllerOptions) {
@@ -52,7 +52,6 @@ export function createLoadingController(options: LoadingControllerOptions) {
   let plan: FilesPlan | undefined;
   let progress: FilesProgress | undefined;
   let filesDone = false;
-  let snapshots: readonly ServiceSnapshot[] = [];
   let finished = false;
   let queued = false;
   let stoppedAt: number | undefined;
@@ -61,7 +60,7 @@ export function createLoadingController(options: LoadingControllerOptions) {
   let headlineId: LaunchStepId | undefined;
 
   const stepServices = (): StepService[] =>
-    planned.map((entry) => ({ id: entry.id, oneShot: entry.oneShot, state: snapshots.find((snapshot) => snapshot.id === entry.id)?.state ?? 'discovered' }));
+    planned.map((entry) => ({ id: entry.id, oneShot: entry.oneShot, state: tracker.stateOf(entry.id) ?? 'discovered' }));
 
   /**
    * Redraw the panel; `withStatus` also writes the header, but only while the files step is the active one: after that
@@ -131,10 +130,9 @@ export function createLoadingController(options: LoadingControllerOptions) {
     },
     /** The runtime's services changed: the steps follow them; the panel goes away once the intended site is running. Service ready/finished lines keep being logged after that. */
     observe(list: readonly ServiceSnapshot[]): void {
-      snapshots = list;
       tracker.observe(list);
       // The log keeps recording each service's first ready / finished after the panel is gone.
-      log.services(list.map((snapshot) => serviceReportOf(snapshot, planned)));
+      log.services(list.map((snapshot) => serviceReportOf(snapshot, tracker.isOneShot(snapshot.id))));
       request();
     },
     /** A service wrote output: its last non-empty line (ANSI stripped) shows in the step's services table. A no-op once the panel ended. */

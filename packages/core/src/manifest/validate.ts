@@ -101,22 +101,43 @@ function validateReadiness(readiness: unknown, path: string, issues: Issues): vo
 /** A project path as its segments (`/scripts/lib`, `scripts\lib/` → `['scripts', 'lib']`). */
 const pathSegments = (path: string): string[] => path.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.');
 
+interface RootOwner { id: string; order: number }
+
+/** Index service roots once, retaining manifest order for overlapping roots. */
+function rootOwners(services: Record<string, unknown>) {
+  const owners = new Map<string, RootOwner[]>();
+  let order = 0;
+  for (const [id, service] of Object.entries(services)) {
+    if (!isRecord(service) || typeof service.root !== 'string') continue;
+    const path = pathSegments(service.root).join('/');
+    if (!path) continue;
+    const atPath = owners.get(path) ?? [];
+    atPath.push({ id, order: order++ });
+    owners.set(path, atPath);
+  }
+  return owners;
+}
+
 /** Why a service may not declare `read` in its `reads`, or undefined when it may. */
-function readPathProblem(read: string, serviceId: string, services: Record<string, unknown>): string | undefined {
+function readPathProblem(read: string, serviceId: string, owners: Map<string, RootOwner[]>): string | undefined {
   const segments = pathSegments(read);
   if (segments.length === 0) return 'Expected a path below the project root, such as "/scripts/lib".';
   if (segments.includes('..')) return 'It has a ".." segment.';
   if (segments.includes('.bfwc')) return 'It is inside .bfwc, which belongs to the runtime.';
-  for (const [otherId, other] of Object.entries(services)) {
-    if (otherId === serviceId || !isRecord(other) || typeof other.root !== 'string') continue;
-    const root = pathSegments(other.root);
-    // A service without a root (or rooted at the project) owns no directory of its own to keep others out of.
-    if (root.length > 0 && root.every((segment, at) => segments[at] === segment)) return `It is inside the root of service "${otherId}"; one service never reads another's directory.`;
+  let owner: RootOwner | undefined;
+  let path = '';
+  for (const segment of segments) {
+    path = path ? path + '/' + segment : segment;
+    const candidates = owners.get(path);
+    const candidate = candidates?.[0]?.id === serviceId ? candidates[1] : candidates?.[0];
+    if (candidate && (!owner || candidate.order < owner.order)) owner = candidate;
   }
+  if (owner) return `It is inside the root of service "${owner.id}"; one service never reads another's directory.`;
   return undefined;
 }
 
 function validateServices(services: Record<string, unknown>, resources: Record<string, unknown>, issues: Issues): void {
+  const owners = rootOwners(services);
   const portOwners = new Map<number, string[]>();
   for (const [id, entry] of Object.entries(services)) {
     const path = `services.${id}`;
@@ -144,7 +165,7 @@ function validateServices(services: Record<string, unknown>, resources: Record<s
       if (!hasOwnKey(services, dependency)) issues.push(manifestIssue('unknown-service', `${path}.dependsOn`, { value: dependency }));
     }
     stringArray(entry.reads, `${path}.reads`, issues).forEach((read, index) => {
-      const detail = readPathProblem(read, id, services);
+      const detail = readPathProblem(read, id, owners);
       if (detail) issues.push(manifestIssue('invalid-value', `${path}.reads.${index}`, { value: read, detail }));
     });
     validateReadiness(entry.readiness, `${path}.readiness`, issues);

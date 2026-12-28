@@ -40,14 +40,16 @@ export function createServiceProgressTracker(options: ServiceProgressTrackerOpti
   const firstSeenAt = new Map<string, number>();
   const settledAt = new Map<string, number>();
   const lastLines = new Map<string, string>();
-  let snapshots: readonly ServiceSnapshot[] = [];
+  const snapshots = new Map<string, ServiceSnapshot>();
 
   return {
     /** The runtime's services changed: note first-under-way and settled times. A restart (settled, then under way again) counts afresh. */
     observe(list: readonly ServiceSnapshot[]): void {
-      snapshots = list;
+      snapshots.clear();
       const at = now();
-      for (const { id, state } of list) {
+      for (const snapshot of list) {
+        const { id, state } = snapshot;
+        snapshots.set(id, snapshot);
         const oneShot = oneShotOf.get(id) ?? false;
         const settled = isSettledState(oneShot, state);
         const underWay = UNDER_WAY.has(state);
@@ -64,6 +66,8 @@ export function createServiceProgressTracker(options: ServiceProgressTrackerOpti
       lastLines.set(entry.serviceId, line);
       return true;
     },
+    stateOf: (id: string) => snapshots.get(id)?.state,
+    isOneShot: (id: string) => oneShotOf.get(id) ?? false,
     /** Whether `step` lists `serviceId`. */
     lists(step: LaunchStepId, serviceId: string): boolean {
       const oneShot = oneShotOf.get(serviceId);

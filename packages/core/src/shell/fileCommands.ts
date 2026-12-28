@@ -40,8 +40,26 @@ export const ls: Command = async (ctx) => {
     const shown = names.map((n) => colour(n, ctx.fs.isDirectory(join(dir, n))));
     return shown.length ? shown.join(one ? '\n' : '  ') + '\n' : '';
   };
+  // Cache only repeated directory operands so a wide listing can still stream.
+  const paths = targets.map((target) => resolvePath(ctx, target));
+  const repeated = new Set<string>();
+  const seen = new Set<string>();
+  for (const path of paths) {
+    if (seen.has(path)) repeated.add(path);
+    else seen.add(path);
+  }
+  const listings = new Map<string, string>();
+  function listing(path: string): string {
+    const cached = listings.get(path);
+    if (cached !== undefined) return cached;
+    let names = ctx.fs.readdir(path).filter((name) => all || !name.startsWith('.'));
+    if (flags.has('a')) names = ['.', '..', ...names];
+    const output = render(path, names);
+    if (repeated.has(path)) listings.set(path, output);
+    return output;
+  }
   for (const [index, target] of targets.entries()) {
-    const path = resolvePath(ctx, target);
+    const path = paths[index]!;
     if (ctx.fs.isFile(path)) {
       ctx.io.stdout(render(dirname(path), [basename(path)]).replace(basename(path), target));
       continue;
@@ -51,10 +69,8 @@ export const ls: Command = async (ctx) => {
       status = 2;
       continue;
     }
-    let names = ctx.fs.readdir(path).filter((n) => all || !n.startsWith('.'));
-    if (flags.has('a')) names = ['.', '..', ...names];
     if (targets.length > 1) ctx.io.stdout(`${index ? '\n' : ''}${target}:\n`);
-    ctx.io.stdout(render(path, names));
+    ctx.io.stdout(listing(path));
   }
   return status;
 };

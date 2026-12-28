@@ -41,6 +41,7 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
   let started = false;
   // What the manifest declares, listed until the runtime reports a service of the same id (then the real card replaces it).
   let planned: readonly PlannedService[] = [];
+  let plannedById = new Map<string, PlannedService>();
   let filesLoading = false;
 
   const filterButton = (value: ServiceFilter) => {
@@ -121,7 +122,7 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
         ...(start ? { start: () => start(view.id) } : {}),
       });
     const empty = !started ? labels.notStarted : shown.length === 0 ? labels.noServices : labels.noRunningServices;
-    const items = environment.services.flatMap((view) => (visibleIds.has(view.id) ? [card(view)] : reportedIds.has(view.id) ? [] : [createPlannedServiceItem(view, labels, filesLoading, planned.find((entry) => entry.id === view.id)?.dependsOn)]));
+    const items = environment.services.flatMap((view) => (visibleIds.has(view.id) ? [card(view)] : reportedIds.has(view.id) ? [] : [createPlannedServiceItem(view, labels, filesLoading, plannedById.get(view.id)?.dependsOn)]));
     replaceChildren(list, items.length > 0 ? items : [el('li', { className: 'bf-empty', text: empty })]);
     hiddenText.textContent = formatLabel(labels.servicesHidden, { count: hidden.length });
     hiddenNote.hidden = hidden.length === 0;
@@ -139,6 +140,7 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
     /** The manifest's services, listed before the runtime reports them; `filesLoading` says what the unblocked ones wait for. */
     setPlanned(entries: readonly PlannedService[], loadingFiles: boolean): void {
       planned = entries;
+      plannedById = new Map(entries.map((entry) => [entry.id, entry]));
       filesLoading = loadingFiles;
       draw();
     },

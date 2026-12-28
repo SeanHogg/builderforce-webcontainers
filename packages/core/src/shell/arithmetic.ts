@@ -33,7 +33,8 @@ const MAX_VARIABLE_DEPTH = 16;
 const ASSIGN_OPS = new Set(['=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '^=', '|=']);
 /** Binary operators, loosest first; `**` is handled with the unary level. */
 const LEVELS: string[][] = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<', '<=', '>', '>='], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
-const OPERATORS = ['<<=', '>>=', '**', '++', '--', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||', '+=', '-=', '*=', '/=', '%=', '&=', '^=', '|=', '+', '-', '*', '/', '%', '<', '>', '&', '|', '^', '!', '~', '?', ':', '=', ',', '(', ')'];
+// Longest tokens first, so a shift assignment is never split into two operators.
+const OPERATOR = /^(?:<<=|>>=|\*\*|\+\+|--|<<|>>|&&|\|\||[<>!=+*\/%&^|-]=|[+*\/%<>&|^!~?:=,()-])/;
 
 interface Token {
   kind: 'num' | 'name' | 'op';
@@ -61,7 +62,7 @@ function tokenize(source: string): Token[] {
       i += name[0].length;
       continue;
     }
-    const op = OPERATORS.find((o) => rest.startsWith(o));
+    const op = OPERATOR.exec(rest)?.[0];
     if (!op) throw new ArithmeticError(`${source.trim()}: syntax error: invalid arithmetic operator (error token is "${rest}")`);
     tokens.push({ kind: 'op', text: op });
     i += op.length;

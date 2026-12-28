@@ -177,8 +177,14 @@ export function serviceEnv(spec: ApplicationSpec, serviceId: string, options: Se
     const urls: string[] = [];
     const httpUrls: string[] = [];
     const caches: string[] = [];
+    const databases = new Map<string, typeof service>();
+    if (service.dependsOn?.length) {
+      for (const candidate of spec.services) {
+        if (candidate.type === 'database') databases.set(candidate.id, candidate);
+      }
+    }
     for (const dependency of service.dependsOn ?? []) {
-      const database = spec.services.find((candidate) => candidate.id === dependency && candidate.type === 'database');
+      const database = databases.get(dependency);
       if (!database?.database || !mayConnectToDatabase(service, database)) continue;
       const url = databaseUrl(database, database.database, options.databaseCredentials?.(database, service));
       if (!url) continue;

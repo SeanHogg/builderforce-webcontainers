@@ -44,7 +44,16 @@ const QUERY_DECORATORS: Partial<Record<SignalFunction, string>> = {
 const local = (decorator: string) => `ɵɵngJit${decorator}`;
 
 /** A field declaration up to its `=`: modifiers, name, `?`/`!`, an optional type annotation. */
-const MEMBER_HEAD = /^\s*((?:(?:public|private|protected|readonly|override|declare|accessor|static)\s+)*)([A-Za-z_$][\w$]*)\s*[?!]?\s*(?::([\s\S]*))?$/;
+const MEMBER_NAME = /^([A-Za-z_$][\w$]*)\s*(?:[?!]\s*)?(?::([\s\S]*))?$/;
+const MEMBER_MODIFIER = /(?:public|private|protected|readonly|override|declare|accessor|static)\s+(?=[A-Za-z_$])/y;
+
+function memberHead(text: string) {
+  let at = skipSpace(text, 0);
+  MEMBER_MODIFIER.lastIndex = at;
+  while (MEMBER_MODIFIER.test(text)) at = MEMBER_MODIFIER.lastIndex;
+  const name = MEMBER_NAME.exec(text.slice(at));
+  return name && { modifiers: text.slice(0, at), name: name[1]!, type: name[2] };
+}
 
 /** Text that can be a type annotation: no statement end, no assignment, brackets balanced. */
 function isTypeText(text: string): boolean {
@@ -71,10 +80,10 @@ function fieldBefore(masked: string, bodyOpen: number, depths: Int32Array, eq: n
     const before = masked[p - 1]!;
     const hard = p - 1 === bodyOpen || before === ';' || before === '}';
     if (!hard && before !== '\n') continue;
-    const head = MEMBER_HEAD.exec(masked.slice(p, eq));
-    if (head && (head[3] === undefined || isTypeText(head[3]))) {
-      if (/\bstatic\b/.test(head[1]!)) return undefined;
-      return { start: skipSpace(masked, p), name: head[2]! };
+    const head = memberHead(masked.slice(p, eq));
+    if (head && (head.type === undefined || isTypeText(head.type))) {
+      if (/\bstatic\b/.test(head.modifiers)) return undefined;
+      return { start: skipSpace(masked, p), name: head.name };
     }
     if (hard) return undefined;
   }

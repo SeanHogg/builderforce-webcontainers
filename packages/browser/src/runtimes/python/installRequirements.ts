@@ -28,11 +28,18 @@ export interface InstallOptions {
 
 /** Names micropip reports it has no usable wheel for (`Can't find a pure Python 3 wheel for: 'a', 'b'`). */
 export function packagesWithoutWheels(message: string): string[] {
-  const names: string[] = [];
-  for (const match of message.matchAll(/(?:pure Python 3 wheel|pure Python wheel|wheel compatible with Pyodide)[^:'"]*:?\s*((?:['"][^'"]+['"](?:,\s*)?)+)/gi)) {
-    for (const quoted of match[1]!.matchAll(/['"]([^'"]+)['"]/g)) names.push(normalizeName(quoted[1]!.split(/[<>=!~;[ ]/)[0]!));
+  const names = new Set<string>();
+  const prefix = /(?:pure Python 3 wheel|pure Python wheel|wheel compatible with Pyodide)[^:'"]*:?\s*/gi;
+  const quoted = /['"]([^'"]+)['"](?:,\s*)?/y;
+  while (prefix.test(message)) {
+    quoted.lastIndex = prefix.lastIndex;
+    let item;
+    while ((item = quoted.exec(message))) {
+      names.add(normalizeName(item[1]!.split(/[<>=!~;[ ]/)[0]!));
+      prefix.lastIndex = quoted.lastIndex;
+    }
   }
-  return [...new Set(names)];
+  return [...names];
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));

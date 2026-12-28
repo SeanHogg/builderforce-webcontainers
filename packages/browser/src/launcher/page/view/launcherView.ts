@@ -113,10 +113,12 @@ export function createLauncherView(container: HTMLElement, labels: LauncherLabel
   }
 
   function update(list: readonly ServiceSnapshot[]): void {
-    for (const [id, seenDown] of restartAsked) {
-      const running = list.find((service) => service.id === id)?.state === 'running';
-      if (!running) restartAsked.set(id, true);
-      else if (seenDown) restartAsked.delete(id);
+    if (restartAsked.size) {
+      const running = new Set(list.filter((service) => service.state === 'running').map((service) => service.id));
+      for (const [id, seenDown] of restartAsked) {
+        if (!running.has(id)) restartAsked.set(id, true);
+        else if (seenDown) restartAsked.delete(id);
+      }
     }
     const { target, waiting, lost } = selection.resolve(list);
     const note = waiting

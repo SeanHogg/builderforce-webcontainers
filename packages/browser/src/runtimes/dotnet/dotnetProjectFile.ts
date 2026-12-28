@@ -152,7 +152,16 @@ export function parseXml(text: string): XmlElement {
 const named = (element: XmlElement, name: string) => element.name.toLowerCase() === name.toLowerCase();
 const childrenNamed = (element: XmlElement, name: string) => element.children.filter((child) => named(child, name));
 const valueOf = (element: XmlElement) => element.text.trim();
-const hasDescendant = (element: XmlElement, names: readonly string[]): boolean => element.children.some((child) => names.some((name) => named(child, name)) || hasDescendant(child, names));
+const BUILD_GROUPS = new Set(['propertygroup', 'itemgroup']);
+function containsBuildGroup(element: XmlElement): boolean {
+  const pending = [...element.children];
+  while (pending.length) {
+    const child = pending.pop()!;
+    if (BUILD_GROUPS.has(child.name.toLowerCase())) return true;
+    for (const nested of child.children) pending.push(nested);
+  }
+  return false;
+}
 
 /** `$(Name)` replaced from `values` (lower-cased names); unknown ones become empty, as MSBuild does. */
 export function expandProperties(text: string, values: Record<string, string>): string {
@@ -200,7 +209,7 @@ export function parseProjectFile(text: string, path: string, configuration: stri
   if (!root) throw new Error(`${name} is not an MSBuild project (no <Project> element).`);
   const sdk = root.attrs.sdk ?? childrenNamed(root, 'Sdk')[0]?.attrs.name ?? childrenNamed(root, 'Import').find((element) => element.attrs.sdk)?.attrs.sdk;
   if (!sdk) throw new Error(`${name} is not an SDK-style project (no Sdk attribute): the browser runtime builds SDK-style projects only.`);
-  if (childrenNamed(root, 'Target').some((target) => hasDescendant(target, ['PropertyGroup', 'ItemGroup']))) {
+  if (childrenNamed(root, 'Target').some(containsBuildGroup)) {
     throw new Error(`${name} sets properties or items inside a <Target>: the browser runtime does not run MSBuild targets, so it cannot build this project as MSBuild would.`);
   }
   const dir = dirname(path);

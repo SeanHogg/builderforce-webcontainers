@@ -35,8 +35,24 @@ const TOKEN_DECORATORS = new Set(['Inject', 'Attribute']);
 const WRAPPERS: Record<string, string> = { string: 'String', number: 'Number', boolean: 'Boolean' };
 /** Keywords and literal types: no runtime value a type reference could name. */
 const NOT_VALUES = new Set(['bigint', 'symbol', 'object', 'any', 'unknown', 'never', 'void', 'undefined', 'null', 'this', 'true', 'false']);
-const TYPE_REFERENCE = /^([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*(<[\s\S]*>)?$/;
-const MODIFIERS = /^(?:(?:public|private|protected|readonly|override)\s+)*/;
+const MODIFIER = /(?:public|private|protected|readonly|override)\s+/y;
+
+/** A dotted TypeScript name, allowing whitespace around the dots. */
+function qualifiedName(text: string, start: number, end: number) {
+  const identifier = /[A-Za-z_$][\w$]*/y;
+  const parts: string[] = [];
+  let at = start;
+  while (at < end) {
+    identifier.lastIndex = at;
+    const part = identifier.exec(text);
+    if (!part || identifier.lastIndex > end) return undefined;
+    parts.push(part[0]);
+    at = skipSpace(text, identifier.lastIndex);
+    if (at >= end || text[at] !== '.') return { name: parts.join('.'), end: at };
+    at = skipSpace(text, at + 1);
+  }
+  return undefined;
+}
 
 interface ParamDecorator {
   /** The decorator expression as written (`Inject`, an alias, `ng.Inject`). */
@@ -58,16 +74,16 @@ function readDecorators(source: string, masked: string, range: Range, core: Modu
   const decorators: ParamDecorator[] = [];
   let i = skipSpace(masked, range.start);
   while (i < range.end && masked[i] === '@') {
-    const m = /^@\s*([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*/.exec(masked.slice(i, range.end));
-    if (!m) break;
-    i += m[0].length;
+    const reference = qualifiedName(masked, skipSpace(masked, i + 1), range.end);
+    if (!reference) break;
+    i = reference.end;
     let args: string | undefined;
     if (masked[i] === '(') {
       const close = matchBracket(masked, i);
       args = source.slice(i + 1, close).trim();
       i = skipSpace(masked, close + 1);
     }
-    const expression = m[1]!.replace(/\s+/g, '');
+    const expression = reference.name;
     const angular = exportNamed(core, expression);
     decorators.push({ expression, angular: angular && PARAM_DECORATORS.has(angular) ? angular : undefined, args });
   }
@@ -76,7 +92,9 @@ function readDecorators(source: string, masked: string, range: Range, core: Modu
 
 function readParameter(source: string, masked: string, range: Range, core: ModuleValues): Parameter {
   const { decorators, rest } = readDecorators(source, masked, range, core);
-  let i = rest + (MODIFIERS.exec(masked.slice(rest, range.end))?.[0].length ?? 0);
+  let i = rest;
+  MODIFIER.lastIndex = rest;
+  while (i < range.end && MODIFIER.test(masked)) i = MODIFIER.lastIndex;
   const head = /^(\.\.\.)?\s*([A-Za-z_$][\w$]*)\s*\??\s*/.exec(masked.slice(i, range.end));
   if (!head || head[1]) return { decorators };
   i += head[0].length;
@@ -124,9 +142,11 @@ function typeExpression(source: string, masked: string, typeOnly: ReadonlySet<st
   }
   if (WRAPPERS[shape]) return WRAPPERS[shape];
   if (/\]$/.test(shape) || /^readonly\s/.test(shape)) return 'Array';
-  const m = TYPE_REFERENCE.exec(text);
-  if (!m) return shape.includes('=>') ? 'Function' : undefined;
-  const name = m[1]!.replace(/\s+/g, '');
+  const reference = qualifiedName(text, 0, text.length);
+  if (!reference || (reference.end < text.length && !(text[reference.end] === '<' && text.endsWith('>')))) {
+    return shape.includes('=>') ? 'Function' : undefined;
+  }
+  const name = reference.name;
   // A name imported with `import type` (or `import { type X }`) has no value at
   // runtime: referencing it would throw a ReferenceError when Angular reads
   // ctorParameters. Without @Inject such a parameter is not injectable anyway,

@@ -105,12 +105,14 @@ const ROOT_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 
 /** Do the lockfile's root ranges match package.json exactly? (`npm ci`'s precondition.) */
 export function lockMatchesPackage(lock: Lockfile, pkg: PackageJson): boolean {
   const root = lock.packages[''] ?? {};
-  return ROOT_FIELDS.every((field) => {
+  for (const field of ROOT_FIELDS) {
     const a = pkg[field] ?? {};
     const b = (root as Record<string, Record<string, string> | undefined>)[field] ?? {};
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-    return [...keys].every((k) => a[k] === b[k]);
-  });
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) if (a[key] !== b[key]) return false;
+  }
+  return true;
 }
 
 const nonEmpty = <T extends object>(record: T | undefined): T | undefined => (record && Object.keys(record).length ? record : undefined);

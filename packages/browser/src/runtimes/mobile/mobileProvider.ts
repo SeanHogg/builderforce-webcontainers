@@ -76,10 +76,13 @@ const runs = (words: readonly string[], command: string): boolean => command.spl
 export function acceptsMobileWebService(runtime: MobileWebRuntime, service: ServiceSpec): Acceptance {
   const node = acceptsNodeService(service);
   if (!node.ok) return node;
-  const declined = Object.entries(MOBILE_WEB_PROFILES[runtime].declined);
+  const declined = MOBILE_WEB_PROFILES[runtime].declined;
   for (const words of simpleCommands(service.command ?? '', service.args ?? []).map(invocation)) {
-    const match = declined.find(([command]) => runs(words, command));
-    if (match) return { ok: false, reason: `Service "${service.id}": ${match[1]}` };
+    const [program, subcommand] = words;
+    if (!program) continue;
+    const command = subcommand ? program + ' ' + subcommand : program;
+    const reason = Object.hasOwn(declined, program) ? declined[program] : Object.hasOwn(declined, command) ? declined[command] : undefined;
+    if (reason) return { ok: false, reason: `Service "${service.id}": ${reason}` };
   }
   return { ok: true };
 }

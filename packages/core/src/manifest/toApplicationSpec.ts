@@ -159,6 +159,10 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
   const databaseIds = new Set<string>();
   const takenPorts = new Set(active.flatMap(([, service]) => (service.port === undefined ? [] : [service.port])));
 
+  const redisQueues = new Set<string>();
+  for (const resource of Object.values(resources)) {
+    if (resource.type === 'queue' && resource.engine === 'redis' && resource.on) redisQueues.add(resource.on);
+  }
   for (const [id, resource] of Object.entries(resources)) {
     const capability = resourceCapability(resource.type, environment.target);
     if (!capability.supported) {
@@ -170,7 +174,7 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
       specServices.push(databaseService(id, resource, capability.provider, freePort(defaultPort, takenPorts), durability));
       databaseIds.add(id);
     } else if (environment.target === 'browser' && resource.type === 'redis') {
-      const queueBacked = Object.values(resources).some(value => value.type === 'queue' && value.engine === 'redis' && value.on === id);
+      const queueBacked = redisQueues.has(id);
       if (queueBacked && resource.persistent === false) {
         declined.push({ id, reason: 'A Redis queue requires persistent message storage.' });
         continue;

@@ -52,6 +52,8 @@ export function outcomeText(labels: LauncherLabels, outcome: LaunchEnd): string 
 
 export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
   const startedAt = now();
+  const stepsById = new Map<LaunchStepId, LaunchTimings['steps'][number]>();
+  const logged = { ready: new Set<string>(), finished: new Set<string>() };
   const timings: LaunchTimings = { steps: [] };
   let milestone = 0;
   let lastScanAt: number | undefined;
@@ -88,9 +90,10 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
     steps(steps: readonly LaunchStep[]): void {
       for (const step of steps) {
         if (step.state === 'pending') continue;
-        let entry = timings.steps.find((known) => known.id === step.id);
+        let entry = stepsById.get(step.id);
         if (!entry) {
           entry = { id: step.id, startMs: elapsed() };
+          stepsById.set(step.id, entry);
           timings.steps.push(entry);
           line(formatLabel(labels.launchLogStepStarted, { name: stepName(labels, step.id) }));
         }
@@ -107,7 +110,8 @@ export function createLaunchLog({ labels, now, write }: LaunchLogOptions) {
     services(list: readonly ServiceReport[]): void {
       for (const service of list) {
         const event = service.oneShot ? (service.state === 'stopped' && service.exitCode === 0 ? 'finished' : undefined) : service.state === 'running' ? 'ready' : undefined;
-        if (!event || (timings.services ?? []).some((known) => known.id === service.id && known.event === event)) continue;
+        if (!event || logged[event].has(service.id)) continue;
+        logged[event].add(service.id);
         (timings.services ??= []).push({ id: service.id, event, atMs: elapsed() });
         line(
           event === 'finished'

@@ -29,13 +29,19 @@ export interface BindableService {
  * runtime only lets a service reach the services it depends on), or when the binding names an entrypoint (not supported yet).
  */
 export function resolveServiceBindings(service: ServiceSpec, bindings: readonly ServiceBindingConfig[], siblings: readonly BindableService[]): ServiceBindingTarget[] {
+  const workers = new Map<string, BindableService>();
+  for (const sibling of siblings) {
+    const name = sibling.workerName;
+    if (sibling.spec.id !== service.id && name !== undefined && !workers.has(name)) workers.set(name, sibling);
+  }
+  const dependencies = new Set(service.dependsOn);
   return bindings.map(({ binding, service: workerName, entrypoint }) => {
     const named = `Service "${service.id}": its service binding ${binding} names the Worker "${workerName}"`;
     if (entrypoint) throw new Error(`${named} with the entrypoint "${entrypoint}"; the in-browser workers runtime binds a Worker's default export only, not a named entrypoint.`);
-    const target = siblings.find((sibling) => sibling.spec.id !== service.id && sibling.workerName === workerName);
+    const target = workers.get(workerName);
     if (!target) throw new Error(`${named}, which no workers service of this application runs. Add the service whose wrangler config has name = "${workerName}" to the manifest.`);
     if (target.spec.port === undefined) throw new Error(`${named}, which service "${target.spec.id}" runs without a port; give it one.`);
-    if (!(service.dependsOn ?? []).includes(target.spec.id)) throw new Error(`${named}, which service "${target.spec.id}" runs. Add "${target.spec.id}" to the dependsOn of "${service.id}", so it is running and reachable first.`);
+    if (!dependencies.has(target.spec.id)) throw new Error(`${named}, which service "${target.spec.id}" runs. Add "${target.spec.id}" to the dependsOn of "${service.id}", so it is running and reachable first.`);
     return { binding, serviceId: target.spec.id, port: target.spec.port };
   });
 }

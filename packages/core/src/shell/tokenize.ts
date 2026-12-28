@@ -23,16 +23,27 @@ const SPECIAL_VARS = /^[?$#@*!0-9]/;
 /** Unquoted characters that end a word. */
 const WORD_BREAK = /[;|&<>()]/;
 
+/** Last character of a shell quote. Single quotes contain literal backslashes. */
+export function quoteEnd(input: string, start: number): number {
+  if (input[start] === "'") {
+    const end = input.indexOf("'", start + 1);
+    return end < 0 ? input.length : end;
+  }
+  for (let i = start + 1; i < input.length; i++) {
+    if (input[i] === '"') return i;
+    if (input[i] === '\\') i++;
+  }
+  return input.length;
+}
+
 /** Find the `)` closing a `$(` at `start` (just after the paren), honouring quotes and nesting. */
 function matchParen(input: string, start: number): number {
   let depth = 1;
   for (let i = start; i < input.length; i++) {
     const ch = input[i];
     if (ch === '\\') i++;
-    else if (ch === "'") i = input.indexOf("'", i + 1) < 0 ? input.length : input.indexOf("'", i + 1);
-    else if (ch === '"') {
-      for (i++; i < input.length && input[i] !== '"'; i++) if (input[i] === '\\') i++;
-    } else if (ch === '(') depth++;
+    else if (ch === "'" || ch === '"') i = quoteEnd(input, i);
+    else if (ch === '(') depth++;
     else if (ch === ')' && --depth === 0) return i;
   }
   throw new ShellSyntaxError('unexpected end of input: missing )', true);

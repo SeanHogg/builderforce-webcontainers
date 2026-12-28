@@ -13,7 +13,7 @@
  *   see each program a shell line runs.
  */
 import type { Word } from './ast.js';
-import { ShellSyntaxError, tokenize, type Token } from './tokenize.js';
+import { quoteEnd, ShellSyntaxError, tokenize, type Token } from './tokenize.js';
 
 export type CommandLine =
   /** Plain words: `argv[0]` is the program, the rest its leading arguments. */
@@ -51,11 +51,8 @@ function scanRaw(raw: string): RawScan {
   const url = raw.includes('://');
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i]!;
-    if (c === "'") {
-      const end = raw.indexOf("'", i + 1);
-      i = end < 0 ? raw.length : end;
-    } else if (c === '"') {
-      for (i++; i < raw.length && raw[i] !== '"'; i++) if (raw[i] === '\\') i++;
+    if (c === "'" || c === '"') {
+      i = quoteEnd(raw, i);
     } else if (c === '\\') {
       if (ORDINARY.test(raw[i + 1] ?? '')) scan.strayBackslash = true;
       i++;

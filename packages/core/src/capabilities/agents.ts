@@ -15,7 +15,7 @@ import { WORKFORCE_CAPABILITY } from './workforce.js';
 export const AGENTS_CAPABILITY_ID = 'agents';
 
 /** A tool catalog key: dotted lowercase segments, no wildcards (`env.fs.read`). */
-export const TOOL_KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+export const TOOL_KEY_PATTERN = /^[a-z][a-z0-9_]*\.[a-z0-9_](?:\.?[a-z0-9_])*$/;
 
 /** A workforce event name (`opportunity.detected`): the tool key's shape, dotted lowercase segments, no wildcards. */
 export const EVENT_NAME_PATTERN = TOOL_KEY_PATTERN;

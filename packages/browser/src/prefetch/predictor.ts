@@ -15,6 +15,7 @@
 
 import type {
   PrefetchContext,
+  PrefetchEdge,
   PrefetchGraph,
   PrefetchPrediction,
   PrefetchStrategy,
@@ -44,31 +45,27 @@ export function predictFromGraph(
   if (!graph || graph.edges.length === 0) return [];
   const out: PrefetchPrediction[] = [];
   const seen = new Set<string>([rootId]);
-  const confidence = new Map<string, number>([[rootId, 1]]);
-
-  // Breadth-first so the strongest (shortest) path wins.
-  let frontier: string[] = [rootId];
-  for (let depth = 0; depth < 8 && frontier.length > 0; depth += 1) {
-    const next: string[] = [];
-    for (const from of frontier) {
-      const fromConfidence = confidence.get(from) ?? 1;
-      for (const edge of graph.edges) {
-        if (edge.from !== from) continue;
-        if (seen.has(edge.to)) continue;
-        const weight = clamp01(edge.weight ?? 1);
-        const conf = clamp01(fromConfidence * weight);
-        seen.add(edge.to);
-        confidence.set(edge.to, conf);
-        next.push(edge.to);
-        out.push({
-          target: targetFor(index, edge.to),
-          strategy: 'static-graph',
-          confidence: conf,
-          reason: `static graph: ${from} -> ${edge.to} (depth ${depth + 1})`,
-        });
-      }
+  const edges = new Map<string, PrefetchEdge[]>();
+  for (const edge of graph.edges) {
+    const outgoing = edges.get(edge.from);
+    if (outgoing) outgoing.push(edge);
+    else edges.set(edge.from, [edge]);
+  }
+  // Process each vertex once in breadth-first order, preserving edge order for ties.
+  const queue = [{ from: rootId, confidence: 1, depth: 0 }];
+  for (const { from, confidence, depth } of queue) {
+    for (const edge of edges.get(from) ?? []) {
+      if (seen.has(edge.to)) continue;
+      seen.add(edge.to);
+      const conf = clamp01(confidence * clamp01(edge.weight ?? 1));
+      if (depth + 1 < 8) queue.push({ from: edge.to, confidence: conf, depth: depth + 1 });
+      out.push({
+        target: targetFor(index, edge.to),
+        strategy: 'static-graph',
+        confidence: conf,
+        reason: `static graph: ${from} -> ${edge.to} (depth ${depth + 1})`,
+      });
     }
-    frontier = next;
   }
   return out;
 }
@@ -155,11 +152,23 @@ export function predictFromContext(
   // Labels are a coarse workload fingerprint. Same-label targets are likely.
   const labels = profile?.labels ?? [];
   if (labels.length > 0) {
+    // Index the profile once. Preserve its ordering and repeated labels in each explanation.
+    const positions = new Map<string, number[]>();
+    labels.forEach((label, i) => {
+      const existing = positions.get(label);
+      if (existing) existing.push(i);
+      else positions.set(label, [i]);
+    });
     for (const candidate of index.values()) {
       const candidateLabels = candidate.meta?.labels;
       if (!Array.isArray(candidateLabels)) continue;
-      const overlap = labels.filter((l) => (candidateLabels as unknown[]).includes(l));
-      if (overlap.length === 0) continue;
+      const matches: number[] = [];
+      for (const label of new Set(candidateLabels)) {
+        const indices = positions.get(label);
+        if (indices) for (const i of indices) matches.push(i);
+      }
+      if (!matches.length) continue;
+      const overlap = matches.sort((a, b) => a - b).map((i) => labels[i]);
       out.push({
         target: candidate,
         strategy: 'context',

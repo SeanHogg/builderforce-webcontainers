@@ -18,7 +18,14 @@ export interface PreviewErrorText {
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 /** Angular runtime (`NG0303`, `NG02100`) and compiler (`NG8001`) codes. */
 const ANGULAR_CODE = /\bNG\d{4,5}\b/;
-const LEADING_NOISE = /^(?:\s*(?:ERROR\b:?|[A-Za-z]*Error:|Uncaught(?: \(in promise\))?:?))+\s*/;
+const NOISE = /\s*(?:ERROR\b:?|[A-Za-z]*Error:|Uncaught(?: \(in promise\))?:?)/y;
+
+function stripNoise(line: string): string {
+  let start = 0;
+  NOISE.lastIndex = 0;
+  while (NOISE.test(line)) start = NOISE.lastIndex;
+  return line.slice(start).trim();
+}
 
 export const stripAnsi = (text: string): string => text.replace(ANSI, '');
 
@@ -28,7 +35,7 @@ export function previewErrorText(message: string, stack?: string): PreviewErrorT
     const match = ANGULAR_CODE.exec(text);
     if (!match) continue;
     const line = text.split('\n').find((candidate) => candidate.includes(match[0]))!;
-    return { message: line.replace(LEADING_NOISE, '').trim(), code: match[0] };
+    return { message: stripNoise(line), code: match[0] };
   }
   return { message: clean };
 }

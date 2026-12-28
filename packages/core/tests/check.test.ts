@@ -78,6 +78,14 @@ const check = (files: Record<string, string>, log?: string[]): Promise<Typecheck
 const REACT_PKG = JSON.stringify({ dependencies: { react: '^18.3.1', tiny: '^1.0.0', 'left-pad': '' } });
 
 describe('typecheckProject', () => {
+  it('preserves sibling includes and excludes when searching a sorted project listing', () => {
+    const fs = new VirtualFileSystem();
+    fs.writeFile('/tsconfig.json', '{"references":[{"path":"./a"}]}');
+    fs.writeFile('/a/tsconfig.json', '{"include":["src/**/*.ts","../shared/**/*.ts"],"exclude":["../shared/private"]}');
+    for (const path of ['/a/src/a.ts', '/shared/util.ts', '/shared/private/b.ts', '/shared2/unrelated.ts']) fs.writeFile(path, 'export {};');
+    expect(resolveCheckProjects(ts, fs, new TypeStore())[0]?.rootNames).toEqual(['/a/src/a.ts', '/shared/util.ts']);
+  });
+
   it('lists files once across references and sees new files on the next check', () => {
     const fs = new VirtualFileSystem();
     fs.writeFile('/tsconfig.json', JSON.stringify({ references: [{ path: './a' }, { path: './b' }] }));

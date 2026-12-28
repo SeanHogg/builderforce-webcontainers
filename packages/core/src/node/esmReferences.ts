@@ -189,6 +189,11 @@ function opensObjectLiteral(tokens: Token[], open: number): boolean {
   return before.kind === 'ident' ? VALUE_KEYWORDS.has(before.text) : before.kind === 'punct' && VALUE_PUNCT.has(before.text);
 }
 
+function hasNewline(text: string, start: number, end: number): boolean {
+  for (let at = start; at < end; at++) if (text.charCodeAt(at) === 10) return true;
+  return false;
+}
+
 const isPunct = (token: Token | undefined, text: string) => token?.kind === 'punct' && token.text === text;
 
 /**
@@ -210,21 +215,33 @@ export function scanReferences(source: string, names: ReadonlySet<string>, skip:
   const params = new Set<number>();
   for (const [open, close] of matches) if (tokens[open]!.text === '(' && isParameterList(tokens, open, close)) params.add(open);
   // `catch (e)` has no body-brace test of its own beyond the rule above; `const { a } = …` / `let [a] = …` bind names too.
-  const patterns: Array<readonly [number, number]> = [];
+  const bindings = new Set(params);
   tokens.forEach((token, index) => {
     if (token.kind === 'ident' && (token.text === 'const' || token.text === 'let' || token.text === 'var') && (isPunct(tokens[index + 1], '{') || isPunct(tokens[index + 1], '['))) {
       const close = matches.get(index + 1);
-      if (close !== undefined) patterns.push([index + 1, close]);
+      if (close !== undefined) bindings.add(index + 1);
     }
   });
 
   const enclosing: number[] = [];
-  const skipped = (at: number) => skip.some(([start, end]) => at >= start && at < end);
+  let bindingDepth = 0;
+  // Tokens arrive in order. Discard each completed import/export span just once.
+  const spans = [...skip].sort(([a], [b]) => a - b);
+  let cursor = 0;
+  const skipped = (at: number) => {
+    while (cursor < spans.length && spans[cursor]![1] <= at) cursor++;
+    return cursor < spans.length && spans[cursor]![0] <= at;
+  };
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!;
     if (token.kind === 'punct') {
-      if (token.text === '(' || token.text === '[' || token.text === '{' || token.text === '${') enclosing.push(index);
-      else if (token.text === ')' || token.text === ']' || token.text === '}') enclosing.pop();
+      if (token.text === '(' || token.text === '[' || token.text === '{' || token.text === '${') {
+        enclosing.push(index);
+        if (bindings.has(index)) bindingDepth++;
+      } else if (token.text === ')' || token.text === ']' || token.text === '}') {
+        const open = enclosing.pop();
+        if (open !== undefined && bindings.has(open)) bindingDepth--;
+      }
       continue;
     }
     if (token.kind !== 'ident' || !names.has(token.text) || skipped(token.start)) continue;
@@ -241,10 +258,9 @@ export function scanReferences(source: string, names: ReadonlySet<string>, skip:
       isPunct(following, '=>') ||
       (isPunct(following, '=') && !isPunct(tokens[index + 2], '=')) ||
       // Another word right after it on the same line is a contextual keyword (`get x`, `async function`); on the next line it is just the next statement.
-      (following?.kind === 'ident' && !WORD_OPERATORS.has(following.text) && !source.slice(token.end, following.start).includes('\n')) ||
+      (following?.kind === 'ident' && !WORD_OPERATORS.has(following.text) && !hasNewline(source, token.end, following.start)) ||
       ((isPunct(prev, '{') || isPunct(prev, ';') || isPunct(prev, '}')) && isPunct(following, ';')) ||
-      enclosing.some((open) => params.has(open)) ||
-      patterns.some(([open, close]) => index > open && index < close);
+      bindingDepth > 0;
     if (declared) {
       unsafe.add(name);
       continue;

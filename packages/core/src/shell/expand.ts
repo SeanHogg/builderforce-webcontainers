@@ -60,12 +60,13 @@ const GLOB_CHARS = /[*?[]/;
 export function patternToRegExp(pattern: string, options: { slash?: boolean } = {}): RegExp {
   const any = options.slash ? '.' : '[^/]';
   let source = '';
+  const lastClose = pattern.lastIndexOf(']');
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!;
     if (c === '*') source += `${any}*`;
     else if (c === '?') source += any;
     else if (c === '[') {
-      const end = pattern.indexOf(']', i + 1);
+      const end = i < lastClose ? pattern.indexOf(']', i + 1) : -1;
       if (end < 0) source += '\\[';
       else {
         source += '[' + pattern.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\') + ']';

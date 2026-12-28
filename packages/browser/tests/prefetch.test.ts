@@ -61,6 +61,16 @@ describe('prediction strategies', () => {
     expect(predictions[0]!.confidence).toBeGreaterThan(0);
   });
 
+  it('keeps the profile order and multiplicity while matching candidate labels once', () => {
+    const target = { ...TOKENIZER, meta: { labels: ['b', 'a', 'b'] } };
+    const [prediction] = predictFromContext(
+      { target: MODEL.id, profile: { labels: ['a', 'c', 'b', 'a'] } },
+      new Map([[target.id, target]]),
+    );
+    expect(prediction?.reason).toBe('context: shares workload label(s) a, b, a');
+    expect(prediction?.confidence).toBeCloseTo(0.9);
+  });
+
   it('context predicts from the workload profile', () => {
     const index = new Map([[TOKENIZER.id, TOKENIZER]]);
     const predictions = predictFromContext(

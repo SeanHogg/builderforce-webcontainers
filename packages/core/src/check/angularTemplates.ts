@@ -70,9 +70,12 @@ export function templateArrowOffsets(template: string): number[] {
     const start = match.index + 2;
     arrowsIn(text, start, start + match[1]!.length, found);
   }
-  for (const match of text.matchAll(BINDING)) {
-    const start = match.index + match[0].length;
-    const close = text.indexOf(match[1]!, start);
+  const bindings = new RegExp(BINDING);
+  let binding;
+  while ((binding = bindings.exec(text))) {
+    const start = bindings.lastIndex;
+    const close = text.indexOf(binding[1]!, start);
+    bindings.lastIndex = close < 0 ? text.length : close;
     let end = close === -1 ? text.length : close;
     if (text[end - 1] === '\\') end--;
     arrowsIn(text, start, end, found);

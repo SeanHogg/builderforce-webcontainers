@@ -78,9 +78,11 @@ export class RecoveryCheckpointError extends Error {
 /** `participants` by stage, then by dependency. Throws for a duplicate id, an unknown or later-stage dependency, or a cycle. */
 function orderParticipants(participants: readonly RecoveryParticipant[]): RecoveryParticipant[] {
   const byId = new Map<string, RecoveryParticipant>();
+  const stages = new Map(RECOVERY_STAGES.map((stage) => [stage, [] as string[]]));
   for (const participant of participants) {
     if (byId.has(participant.id)) throw new Error(`Recovery participant "${participant.id}" is registered twice.`);
     byId.set(participant.id, participant);
+    stages.get(participant.stage)?.push(participant.id);
   }
   const rank = (participant: RecoveryParticipant) => RECOVERY_STAGES.indexOf(participant.stage);
   for (const participant of participants) {
@@ -91,9 +93,9 @@ function orderParticipants(participants: readonly RecoveryParticipant[]): Recove
     }
   }
   return RECOVERY_STAGES.flatMap((stage) => {
-    const ids = participants.filter((participant) => participant.stage === stage).map((participant) => participant.id);
+    const ids = stages.get(stage)!;
     // Dependencies of an earlier stage are not in `ids`: unknown here, so ignored (their stage already ran).
-    const ordered = orderByDependencies(ids, (id) => (ids.includes(id) ? (byId.get(id)!.dependsOn ?? []) : undefined));
+    const ordered = orderByDependencies(ids, (id) => (byId.get(id)?.stage === stage ? (byId.get(id)!.dependsOn ?? []) : undefined));
     if (!ordered.ok) throw new Error(`Recovery participants depend on each other in a cycle: ${ordered.cycle.join(' → ')}.`);
     return ordered.order.map((id) => byId.get(id)!);
   });
