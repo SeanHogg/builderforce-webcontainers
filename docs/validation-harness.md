@@ -1,6 +1,6 @@
 # Validation harness
 
-A real-browser check of BuilderForce WebContainers, run from this repo's own build. One command, one report.
+A real-browser check of BuilderForce Runtime, run from this repo's own build. One command, one report.
 
 ```sh
 pnpm install

@@ -1,7 +1,7 @@
 # @seanhogg/builderforce-webcontainers-core
 
 The runtime-agnostic half of
-[BuilderForce WebContainers](https://github.com/SeanHogg/builderforce-webcontainers):
+[BuilderForce Runtime](https://github.com/SeanHogg/builderforce-webcontainers):
 everything that needs no browser, so it also runs and tests in Node.
 
 - **Dev server.** Turns a project held in a `VirtualFileSystem` into

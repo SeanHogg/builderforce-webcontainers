@@ -1,4 +1,4 @@
-# BuilderForce WebContainers
+# BuilderForce Runtime
 
 **Run apps, servers, and autonomous AI agents entirely in the browser. MIT, no COOP/COEP, no session cap.**
 
@@ -220,7 +220,7 @@ project, use [`diagnostics()`](packages/browser/README.md#diagnostics).
 ## How it compares
 
 
-| | BuilderForce WebContainers | StackBlitz WebContainers |
+| | BuilderForce Runtime | StackBlitz WebContainers |
 |---|---|---|
 | Licence | MIT. Fork it, ship it, sell it. A small badge is on by default; `attribution: false` switches it off ([Attribution](#attribution)). | Proprietary. Free tier non-commercial, attribution required. |
 | Session cap | None | 25,000 API sessions/month on the free tier |

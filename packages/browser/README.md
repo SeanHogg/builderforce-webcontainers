@@ -1,7 +1,7 @@
 # @seanhogg/builderforce-webcontainers
 
 The browser runtime of
-[BuilderForce WebContainers](https://github.com/SeanHogg/builderforce-webcontainers):
+[BuilderForce Runtime](https://github.com/SeanHogg/builderforce-webcontainers):
 preview a project in an iframe, run its Node programs, and run whole multi-service
 applications (Node, Python, PHP, .NET, Rust, Workers, Postgres, Valkey) with agents
 inside, all in the page. No COOP/COEP headers, no session caps, MIT licensed.
