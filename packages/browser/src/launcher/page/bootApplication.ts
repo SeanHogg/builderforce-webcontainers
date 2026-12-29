@@ -11,6 +11,7 @@
 import type { RuntimeProvider } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { FileTree, PackageCdnFactory } from '@seanhogg/builderforce-webcontainers-core';
 import type { ApplicationRuntime, ApplicationRuntimeOptions, PhpHostOptions } from '../../app.js';
+import type { ImageSource } from '../../containers/imageSource.js';
 import type { HostRelay } from '../../app/hostRelay.js';
 import type { PreviewOriginOption } from '../../previewOrigin.js';
 import type { PreviewRuntime, PreviewRuntimeOptions } from '../../runtimeOptions.js';
@@ -18,16 +19,24 @@ import { LAUNCH_PROJECT_ROOT, type LaunchInfo, type ProjectSnapshot } from '../p
 import { requestPersistentStorage, type StoragePersistence } from '../../shared/storagePersistence.js';
 import type { LaunchPlan } from './launchPlan.js';
 
+/** What the providers need of this launch beside the runtime. */
+export interface ProviderLaunch {
+  info: Pick<LaunchInfo, 'projectId' | 'containers'>;
+  /** Where containers get their images, over the launch's token; absent: containers are declined. */
+  images?: ImageSource;
+}
+
 export interface BootDeps {
   startPreviewRuntime(options: PreviewRuntimeOptions): Promise<PreviewRuntime>;
   previewOriginTemplate(template: string): PreviewOriginOption;
   startApplicationRuntime(spec: Extract<LaunchPlan, { kind: 'ready' }>['spec'], options: ApplicationRuntimeOptions): ApplicationRuntime;
   /** Every provider, over the booted runtime. */
-  providers(runtime: PreviewRuntime): RuntimeProvider[];
+  providers(runtime: PreviewRuntime, launch: ProviderLaunch): RuntimeProvider[];
   /** The ONE PHP options object: given to the runtime and to the `php` provider, so both judge the same PHP. */
   phpOptions: PhpHostOptions;
   /** The host's model relay (`LaunchClient.hostRelay`); used only when the launch says the host supplies one. */
   hostRelay?: HostRelay;
+  images?: ImageSource;
   /** The package CDN with `pins` (`name -> range`) laid over the project's ranges (`withPinnedDependencies`); absent: pins are not applied. */
   pinnedCdn?(pins: Record<string, string>): PackageCdnFactory;
   /** Asks the browser to keep durable data; default `requestPersistentStorage`. Injected for tests. */
@@ -93,10 +102,10 @@ export async function bootApplication(
   try {
     runtime.writeTree(snapshotTree(snapshot));
     // Durable data (the default; `capabilities.state.durability`) lives in IndexedDB: ask the browser not to evict it.
-    if (plan.spec.services.some((service) => service.database?.persistent)) void (deps.requestPersistentStorage ?? requestPersistentStorage)();
+    if (plan.spec.services.some((service) => service.database?.persistent || service.container?.volumes)) void (deps.requestPersistentStorage ?? requestPersistentStorage)();
     const application = deps.startApplicationRuntime(plan.spec, {
       runtime,
-      providers: deps.providers(runtime),
+      providers: deps.providers(runtime, { info, images: deps.images }),
       ...(info.aiRelay && deps.hostRelay ? { hostRelay: deps.hostRelay } : {}),
     });
     return { runtime, application };

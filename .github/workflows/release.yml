@@ -38,7 +38,7 @@ jobs:
         id: detect
         run: |
           publish=false
-          for dir in packages/core packages/browser; do
+          for dir in packages/core packages/linux-image packages/browser; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if [ "$(npm view "$name@$version" version 2>/dev/null)" != "$version" ]; then
@@ -118,18 +118,27 @@ jobs:
           wait "$tests" || status=1
           exit "$status"
 
-      # npm takes a version once: a tarball without its licence texts has to stop here.
-      - name: Check the licence files in both tarballs
-        run: node scripts/check-packed-licenses.mjs --keep "$RUNNER_TEMP/packed" packages/core packages/browser
+      # The Linux system containers start from is not in git: built from pinned downloads, checked, and booted once.
+      # `--sources` fetches the source its licences ask us to offer.
+      - name: Build and boot the Linux image
+        working-directory: packages/linux-image
+        run: |
+          node scripts/build-image.mjs --sources
+          pnpm check:image
+          pnpm test:boot
 
-      # Publishes @seanhogg/builderforce-webcontainers-core, then @seanhogg/builderforce-webcontainers.
+      # npm takes a version once: a tarball without its licence texts has to stop here.
+      - name: Check the licence files in the tarballs
+        run: node scripts/check-packed-licenses.mjs --keep "$RUNNER_TEMP/packed" packages/core packages/linux-image packages/browser
+
+      # Publishes core, then the Linux image, then the browser package that depends on both.
       # pnpm resolves `workspace:^` to a real range at pack time. Idempotent: a version
       # npm already has is skipped, so re-running a half-failed release is safe.
       # The files published are the tarballs checked above. npm, not pnpm: pnpm 9.1.0 ignores the file it is given and
       # publishes the current folder, with `workspace:^` in it.
       - name: Publish
         run: |
-          for dir in packages/core packages/browser; do
+          for dir in packages/core packages/linux-image packages/browser; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if [ "$(npm view "$name@$version" version 2>/dev/null)" = "$version" ]; then
@@ -155,6 +164,15 @@ jobs:
             git tag -a "v$VERSION" -m "v$VERSION" "${{ github.sha }}"
             git push origin "refs/tags/v$VERSION"
           fi
+
+      # GPL-2.0: whoever gets the image from npm can get its source from the same release.
+      - name: Offer the Linux image's source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: |
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes "Source of the software in @seanhogg/builderforce-linux-image."
+          gh release upload "v$VERSION" packages/linux-image/sources/* --clobber
 
   # The .NET runtime bundle (~73 MiB: Mono browser-wasm, the host program, ASP.NET Core, Roslyn, Npgsql,
   # reference packs) is not part of the browser package. It is published on its own as

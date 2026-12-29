@@ -30,7 +30,7 @@ import { createListeners } from './listeners.js';
 import { createServiceLogs } from './serviceLogs.js';
 import { startClosure, stopClosure } from './serviceClosure.js';
 import { superviseService, type SupervisedService } from './superviseService.js';
-import { ApplicationStartError, type ApplicationRuntime, type ApplicationRuntimeOptions, type ServiceError } from './types.js';
+import { ApplicationStartError, type ApplicationRuntime, type ApplicationRuntimeOptions, type ServiceError, type ServiceSnapshot } from './types.js';
 
 const DEFAULTS = { readinessTimeoutMs: 120_000, dependencyTimeoutMs: 600_000, stopTimeoutMs: 5_000, stableAfterMs: 10_000 };
 
@@ -148,6 +148,12 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
     const found = services.get(serviceId);
     if (!found) throw new Error(`No service "${serviceId}" in this application.`);
     return found;
+  };
+  /** A service's measured usage: its provider's own (a database), else its processes'; undefined when the runtime does not measure. */
+  const resourcesOf = (serviceId: string) => service(serviceId).resources() ?? processes.resourceUsage?.(applicationId, serviceId);
+  const snapshotOf = (serviceId: string): ServiceSnapshot => {
+    const resources = resourcesOf(serviceId);
+    return { ...service(serviceId).snapshot(), ...(resources ? { resources } : {}) };
   };
   const assertLive = () => {
     if (disposed) throw new Error('This application runtime was disposed.');
@@ -305,10 +311,10 @@ export function startApplicationRuntime(spec: ApplicationSpec, options: Applicat
       stopWarnings?.();
       logs.close();
     },
-    getService: (serviceId) => services.get(serviceId)?.snapshot(),
-    listServices: () => graph.startOrder.map((id) => service(id).snapshot()),
+    getService: (serviceId) => (services.has(serviceId) ? snapshotOf(serviceId) : undefined),
+    listServices: () => graph.startOrder.map(snapshotOf),
     diagnostics: () =>
-      applicationDiagnostics(graph.startOrder.map((id) => service(id).snapshot()), logs, undefined, processes.resourceUsage && ((id) => processes.resourceUsage!(applicationId, id))),
+      applicationDiagnostics(graph.startOrder.map(snapshotOf), logs),
     getUrl: (serviceId) => services.get(serviceId)?.url(),
     logs: (serviceId) => logs.stream(serviceId),
     onStateChange: (listener) => stateChanges.on(listener),

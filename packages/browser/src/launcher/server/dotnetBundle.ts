@@ -7,13 +7,10 @@
  * from that package when it resolves (beside the project, then beside this package);
  * with neither, the page declines .NET services with the reason below.
  */
-import { access, readFile, realpath, stat } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { dirname, extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { extname } from 'node:path';
 // The bundle's declaration imports nothing (scripts load it directly), so the Node-side launcher may import it.
 import { DOTNET_BUNDLE } from '../../runtimes/dotnet/dotnetBundle.js';
-import { isInside } from '../../shared/containedFile.js';
+import { findPackageDir, holdsFile, readBundleFile } from './packageBundle.js';
 
 /** The bundle's npm package: spelled once, in `DOTNET_BUNDLE.npmPackage`. */
 export const DOTNET_BUNDLE_PACKAGE = DOTNET_BUNDLE.npmPackage;
@@ -32,40 +29,19 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function resolvePackageDir(from: string): string | undefined {
-  try {
-    return dirname(createRequire(join(from, 'noop.js')).resolve(`${DOTNET_BUNDLE_PACKAGE}/package.json`));
-  } catch {
-    return undefined;
-  }
-}
-
 /** Where the bundle is: `explicit`, else the package beside `projectDir`, else beside this module. */
 export async function resolveDotnetBundle(projectDir: string, explicit?: string): Promise<DotnetBundleSource> {
-  const hasManifest = (dir: string) => access(join(dir, 'manifest.json')).then(() => true, () => false);
   if (explicit) {
-    return await hasManifest(explicit)
+    return await holdsFile(explicit, 'manifest.json')
       ? { dir: explicit }
       : { dir: null, reason: `dotnetBundleDir (${explicit}) holds no manifest.json.` };
   }
-  const project = resolvePackageDir(projectDir);
-  if (project && await hasManifest(project)) return { dir: project };
-  const bundled = resolvePackageDir(fileURLToPath(new URL('.', import.meta.url)));
-  if (bundled && bundled !== project && await hasManifest(bundled)) return { dir: bundled };
-  return { dir: null, reason: `${DOTNET_BUNDLE_PACKAGE} is not installed (install it, or pass dotnetBundleDir).` };
+  const dir = await findPackageDir(DOTNET_BUNDLE_PACKAGE, projectDir, 'manifest.json');
+  return dir ? { dir } : { dir: null, reason: `${DOTNET_BUNDLE_PACKAGE} is not installed (install it, or pass dotnetBundleDir).` };
 }
 
 /** A file of the bundle at `relativePath` (`_framework/dotnet.js`, `net11.0/_framework/dotnet.js`); null when it is missing or outside the bundle. */
 export async function readDotnetBundleFile(dir: string, relativePath: string): Promise<{ body: Buffer; contentType: string } | null> {
-  if (!relativePath || relativePath.split('/').some((segment) => segment === '..' || segment === '' || segment.includes('\\'))) return null;
-  let root: string;
-  let real: string;
-  try {
-    root = await realpath(dir);
-    real = await realpath(join(root, ...relativePath.split('/')));
-  } catch {
-    return null;
-  }
-  if (!isInside(root, real) || !(await stat(real)).isFile()) return null;
-  return { body: await readFile(real), contentType: CONTENT_TYPES[extname(real).toLowerCase()] ?? 'application/octet-stream' };
+  const file = await readBundleFile(dir, relativePath);
+  return file && { body: file.body, contentType: CONTENT_TYPES[extname(file.path).toLowerCase()] ?? 'application/octet-stream' };
 }

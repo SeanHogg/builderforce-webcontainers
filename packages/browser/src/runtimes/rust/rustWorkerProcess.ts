@@ -24,6 +24,8 @@ import { runRustModule } from './rustProgram.js';
 
 export interface RustWorkerProcessDeps {
   post(message: WorkerToHost): void;
+  /** This process has the realm to itself (true in a real Worker). */
+  ownsRealm?: boolean;
   /** Virtual TCP. Default: the process protocol's dialled connections. */
   dial?: Dial;
 }
@@ -33,6 +35,8 @@ const addressInUse = (port: number) => `Error: Address already in use (os error 
 export function createRustWorkerProcess(deps: RustWorkerProcessDeps): { receive(message: HostToWorker): void } {
   const dialer = deps.dial ? undefined : createWorkerDialer(deps.post);
   const dial = createRustDial(deps.dial ?? ((port) => dialer!.dial(port)));
+
+  let memory: WebAssembly.Memory | undefined;
 
   return createInterpreterProcess(deps.post, (context) => ({
     addressInUse,
@@ -52,11 +56,13 @@ export function createRustWorkerProcess(deps: RustWorkerProcessDeps): { receive(
             env: message.env,
             io: context.io,
             dial,
+            instantiated: (exported) => (memory = exported),
             ended: (code) => context.exit(code),
           });
         },
       };
     },
     receive: (message) => !!dialer?.receive(message),
-  }));
+    wasmBytes: () => memory?.buffer.byteLength,
+  }), deps);
 }

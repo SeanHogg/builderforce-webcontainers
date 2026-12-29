@@ -14,11 +14,15 @@ import { createEngineScheduler } from './engineScheduler.js';
 import { durableEngine } from './durableEngine.js';
 import { serveGatewayConnection, type GatewayConnection } from './pgGateway.js';
 import { RelayedChannels } from '../node/relayedChannels.js';
+import { startEngineUsageReporter } from '../node/usageReporter.js';
+import { wasmHeapBytes } from '../runtimes/emscripten/wasmHeap.js';
 import type { DatabaseOpenMessage, DatabaseOperation, FromDatabase, ToDatabase } from './databaseProtocol.js';
 import type { OpenPGlite, PGliteLike } from './pgliteLoader.js';
 
 export interface DatabaseWorkerDeps {
   post(message: FromDatabase): void;
+  /** This process has the realm to itself (true in a real Worker). */
+  ownsRealm?: boolean;
   /** Open PGlite (`pgliteFrom(url)` in a real Worker). Receives the open message's `pgliteUrl`. */
   openPGlite(pgliteUrl: string | undefined): OpenPGlite;
   /** Remove a persistent database's stored files (`deletePgliteStorage`). */
@@ -34,6 +38,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
   let settings!: DatabaseOpenMessage;
   let open!: OpenPGlite;
   let db: Promise<PGliteLike> = new Promise(() => undefined);
+  let current: PGliteLike | undefined;
   let parameters: Record<string, string> = {};
   let ready: Promise<void> = new Promise(() => undefined);
   let isReady = false;
@@ -50,6 +55,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
     const opening = open({ dataDir: settings.dataDir, extensions: settings.extensions, relaxedDurability: settings.relaxedDurability, loadDataDir });
     db = opening;
     return opening.then((instance) => {
+      current = instance;
       log(`PGlite ready (${settings.dataDir}) in ${Date.now() - startedAt}ms.`);
       return instance;
     });
@@ -125,6 +131,7 @@ export function createDatabaseWorker(deps: DatabaseWorkerDeps): { receive(messag
       },
       { idleInTransactionTimeoutMs: message.idleInTransactionTimeoutMs },
     );
+    if (deps.ownsRealm) startEngineUsageReporter((report) => deps.post({ type: 'db-usage', report }), () => wasmHeapBytes(current?.Module)); // ends with the Worker
     ready = start().then(async (instance) => {
       const names = ANNOUNCED.map((name) => "'" + name + "'").join(', ');
       const rows = (await instance.query<{ name: string; setting: string }>(

@@ -30,6 +30,8 @@ export interface RustRunContext {
   env: Record<string, string>;
   io: { stdout(data: StdioChunk): void; stderr(data: StdioChunk): void };
   dial: Dial;
+  /** The module was instantiated: its linear memory, when it exports one. */
+  instantiated?(memory: WebAssembly.Memory | undefined): void;
   /** A served module trapped or exited after it started serving: the process ends with `code`. */
   ended(code: number): void;
 }
@@ -92,6 +94,7 @@ export async function runRustModule(invocation: RustInvocation, ctx: RustRunCont
   const missing = missingImports(module, { wasi_snapshot_preview1: wasi.wasiImport, bfwc: bridge.imports });
   if (missing.length) return fail(`${invocation.module} imports ${missing.join(', ')}, which the Rust runtime does not provide.`);
   const instance = await WebAssembly.instantiate(module, { ...stubImports(module), wasi_snapshot_preview1: wasi.wasiImport, bfwc: bridge.imports });
+  ctx.instantiated?.(instance.exports.memory as WebAssembly.Memory | undefined);
 
   if (shape.kind === 'command') {
     try {

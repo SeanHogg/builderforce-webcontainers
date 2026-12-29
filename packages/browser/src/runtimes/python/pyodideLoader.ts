@@ -9,6 +9,8 @@
  * public types never depend on the `pyodide` package.
  */
 
+import type { EmscriptenHeap } from '../emscripten/wasmHeap.js';
+
 /** The Pyodide release this runtime is built and tested against. */
 export const PYODIDE_VERSION = '314.0.7';
 
@@ -48,6 +50,8 @@ export interface EmscriptenFs {
 }
 
 export interface PyodideLike {
+  /** Its Emscripten module: read for the interpreter's memory use. */
+  readonly _module?: EmscriptenHeap;
   readonly FS: EmscriptenFs;
   readonly globals: PyProxyLike;
   runPython(code: string, options?: { globals?: PyProxyLike }): unknown;

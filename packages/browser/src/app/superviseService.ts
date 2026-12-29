@@ -28,7 +28,7 @@ import { createRestartScheduler } from './restartScheduler.js';
 import { abandonProcess, endAttributed, exitWithin, stopRun, type ServiceRun } from './stopService.js';
 import type { ServiceLogs } from './serviceLogs.js';
 import type { AttributedProcesses, ServiceError, ServiceErrorPhase, ServiceSnapshot } from './types.js';
-import type { SecurityContext } from '@seanhogg/builderforce-webcontainers-core';
+import type { SecurityContext, ServiceResources } from '@seanhogg/builderforce-webcontainers-core';
 
 export interface SuperviseOptions {
   spec: ServiceSpec;
@@ -64,6 +64,8 @@ export interface SupervisedService extends ReadinessSource {
   /** Stop, then start — unless another stop arrives meanwhile. Dependents waiting for it keep waiting. */
   restart(): Promise<void>;
   url(): string | undefined;
+  /** The running service's own measurements, when its provider takes them (a database). */
+  resources(): ServiceResources | undefined;
   /** The running process's database operations, when it is a database. */
   database(): DatabaseControl | undefined;
   snapshot(): ServiceSnapshot;
@@ -366,6 +368,7 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
     onChange: (listener) => changes.on(listener),
     outputDrained: () => (lastRun?.exitCode === undefined ? Promise.resolve() : outputOf(lastRun, lastRun.exitCode)),
     url: () => active?.handle?.url(),
+    resources: () => active?.handle?.resources?.(),
     database: () => active?.handle?.database,
     snapshot: () => ({
       id: spec.id,
@@ -375,6 +378,7 @@ export function superviseService(options: SuperviseOptions): SupervisedService {
       state: lifecycle.state,
       ...(spec.preview === true ? { preview: true as const } : {}),
       port: spec.port,
+      ...(spec.container ? { container: spec.container } : {}),
       url: active?.handle?.url(),
       restarts: attempt,
       exitCode,

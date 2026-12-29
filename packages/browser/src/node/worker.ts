@@ -63,6 +63,7 @@ const startProcess = () =>
 
 const startDatabase = () =>
   createDatabaseWorker({
+    ownsRealm: true,
     post: (message) => scope.postMessage(message),
     openPGlite: (url) => pgliteFrom(url),
     deleteStorage: (dataDir) => deletePgliteStorage(dataDir),

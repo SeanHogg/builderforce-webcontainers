@@ -42,6 +42,9 @@ async function releasingOnFailure<T>(sync: LiveSync, step: Promise<T>): Promise<
   }
 }
 
+/** How often the cards' CPU and memory are rewritten; the runtimes report as often. */
+const USAGE_REFRESH_MS = 2000;
+
 async function pumpLogs(stream: ReadableStream<ServiceLogEntry>, logs: LogPanel, reporter: LogReporter, onEntry?: (entry: ServiceLogEntry) => void): Promise<void> {
   const reader = stream.getReader();
   for (;;) {
@@ -143,8 +146,9 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
     sync,
     bootApplication(plan, info, snapshot, {
       ...runtimeDeps,
-      ...(schedule ? { providers: (booted) => schedule.providers(booted, runtimeDeps.providers(booted)) } : {}),
+      ...(schedule ? { providers: (booted, launch) => schedule.providers(booted, runtimeDeps.providers(booted, launch)) } : {}),
       hostRelay: client.hostRelay(info),
+      images: client.images(),
     }),
   );
   sync.attach(runtime.fs);
@@ -168,7 +172,9 @@ async function run(client: LaunchClient, info: LaunchInfo, view: LauncherView, l
     channel.notify();
   }).catch((error: unknown) => view.problems.add({ severity: 'warning', kind: 'issue', text: messageOf(error) }));
 
+  const usageTimer = setInterval(() => view.services.refreshUsage(application.listServices()), USAGE_REFRESH_MS);
   disposal.current = () => {
+    clearInterval(usageTimer);
     schedule?.dispose();
     void application.dispose().finally(() => runtime.dispose());
   };

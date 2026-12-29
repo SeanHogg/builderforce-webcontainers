@@ -38,6 +38,10 @@ import { enforceLanToken, lanWarning, LAN_TOKEN_QUERY, resolveBind } from './lan
 import { createReportSink } from './reportRoute.js';
 import { createStaticSite, type StaticSite } from './staticSite.js';
 import { resolveDotnetBundle } from './dotnetBundle.js';
+import { createDiskPackageCache } from '../../packageProxy/server/diskCache.js';
+import { createGuardedDownload } from './guardedDownload.js';
+import { createImageRegistry } from './imageRegistry.js';
+import { resolveLinuxBundle } from './linuxBundle.js';
 import { classifyHostname, launcherHosts, type LauncherHosts } from './hosts.js';
 import { requestUrl, sendText } from './httpResponses.js';
 import { loadLauncherAssets } from './launcherAssets.js';
@@ -67,6 +71,9 @@ export function defaultCaStoreDir(): string {
   return join(homedir(), '.builderforce', 'launcher-ca');
 }
 
+/** Where pulled container images are kept, shared by every project. */
+export const defaultImageCacheDir = (): string => join(homedir(), '.builderforce', 'images');
+
 export interface LocalLauncherOptions {
   /** The project directory: its `builderforce.json` and its files. */
   projectDir: string;
@@ -86,6 +93,8 @@ export interface LocalLauncherOptions {
   labels?: Partial<LauncherLabels>;
   /** The .NET runtime bundle's directory; default `@seanhogg/builderforce-webcontainers-dotnet` when it resolves. */
   dotnetBundleDir?: string;
+  /** Where pulled container images are kept (default {@link defaultImageCacheDir}). */
+  imageCacheDir?: string;
   /** This package's built `dist/` (default: found beside this module). `assetsDir` is the same directory under its PRD 49 name. */
   distDir?: string;
   /** Alias of `distDir`: the built asset directory the launcher serves. */
@@ -211,10 +220,13 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
     ...(plugin.style !== undefined ? { styleUrl: launcherPluginStylePath(plugin.id) } : {}),
     ...(plugin.config !== undefined ? { config: plugin.config } : {}),
   }));
-  const [assets, dotnet] = await Promise.all([
+  const [assets, dotnet, linux] = await Promise.all([
     loadLauncherAssets(options.distDir ?? options.assetsDir),
     resolveDotnetBundle(root, options.dotnetBundleDir),
+    resolveLinuxBundle(root),
   ]);
+  const download = createGuardedDownload();
+  const registry = createImageRegistry(download, createDiskPackageCache(options.imageCacheDir ?? defaultImageCacheDir()));
   const projectId = projectIdOf(root);
   const labels = resolveLabels(options.labels);
   const token = randomBytes(24).toString('base64url');
@@ -252,7 +264,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
   };
   const buildLaunchInfoFor = () =>
     buildLaunchInfo({
-      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, platformRelay: options.platformFetch !== undefined, labels: options.labels, plugins: pluginInfo,
+      root, projectId, hosts: hosts!, frameAncestors, environment: options.environment, manifestText: options.manifestText, page, dotnet, linux, aiRelay: options.forwardAi !== undefined, sourceRelay: options.fetchSource !== undefined, platformRelay: options.platformFetch !== undefined, labels: options.labels, plugins: pluginInfo,
       host: {
         overrides: { ingress: options.ingress, ingressAllowedHosts: options.ingressAllowedHosts, setup: options.setup, startPage: options.startPage, egress: options.egress, cdnPins: options.cdnPins },
         onSettings: (read) => void (settings = read),
@@ -281,6 +293,7 @@ export async function createLocalLauncher(options: LocalLauncherOptions): Promis
         platformFetch: options.platformFetch,
         workforceStateApplicationId: options.workforceStateApplicationId,
         report: sink,
+        containers: { registry, linuxDir: linux.dir, download, egress: () => settings?.egress ?? [] },
         environment,
         plugins: pluginFiles,
         launchInfo: buildInfo,

@@ -5,13 +5,14 @@
  * produced `ApplicationSpec` can tell (readiness that needs a port, dependency
  * cycles) is left to `validateSpec`, which `toApplicationSpec` runs.
  */
-import { POSTGRES_EXTENSIONS } from '../app/spec.js';
+import { CONTAINER_RUNTIME, POSTGRES_EXTENSIONS } from '../app/spec.js';
 import { hasMalformedReference } from '../app/serviceEnv.js';
 import { BUILTIN_CAPABILITIES } from '../capabilities/agents.js';
 import type { CapabilityRegistry } from '../capabilities/registry.js';
 import { validateAgents, validateCapabilities } from './agents.js';
 import { validateWorkforce } from './workforce.js';
 import { isResourceType } from './capabilities.js';
+import { validateContainer } from './container.js';
 import { checkDuration, checkEnum, checkIds, checkSchedule, checkTimeZone, checkType, isNonEmptyString, required, section, stringArray, type Issues } from './checks.js';
 import { validateHostSettings } from './hostSettings.js';
 import { manifestIssue, type ManifestIssue } from './issues.js';
@@ -147,8 +148,10 @@ function validateServices(services: Record<string, unknown>, resources: Record<s
     }
     if (hasOwnKey(resources, id)) issues.push(manifestIssue('duplicate-id', path, { value: id }));
     if (!isNonEmptyString(entry.runtime)) issues.push(manifestIssue('missing-field', path, { value: 'runtime' }));
-    if (!isNonEmptyString(entry.command)) issues.push(manifestIssue('missing-field', path, { value: 'command' }));
-    else issues.push(...commandLineIssues(path, entry.command, Array.isArray(entry.args) ? entry.args : undefined));
+    const imageHasCommand = entry.runtime === CONTAINER_RUNTIME && entry.command === undefined;
+    if (!imageHasCommand && !isNonEmptyString(entry.command)) issues.push(manifestIssue('missing-field', path, { value: 'command' }));
+    else if (isNonEmptyString(entry.command)) issues.push(...commandLineIssues(path, entry.command, Array.isArray(entry.args) ? entry.args : undefined));
+    validateContainer(entry, path, issues);
     checkType(entry.root, 'string', `${path}.root`, issues);
     stringArray(entry.args, `${path}.args`, issues);
     if (entry.port !== undefined) {

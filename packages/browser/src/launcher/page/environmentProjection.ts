@@ -37,6 +37,7 @@ function servicesOf(planned: readonly PlannedService[], snapshots: readonly Serv
       runtime: live?.runtime ?? '',
       ...(entry.role ? { role: entry.role as ServiceRole } : {}),
       ...(!live && entry.port !== undefined ? { port: entry.port } : {}),
+      ...(live?.container ? { container: live.container } : {}),
       dependsOn: [...entry.dependsOn],
       readiness: entry.oneShot ? { kind: 'exit-zero' } : { kind: 'started' },
     };
@@ -50,6 +51,7 @@ function servicesOf(planned: readonly PlannedService[], snapshots: readonly Serv
       runtime: snapshot.runtime,
       role: snapshot.role,
       ...(snapshot.port !== undefined ? { port: snapshot.port } : {}),
+      ...(snapshot.container ? { container: snapshot.container } : {}),
       readiness: { kind: 'started' },
     }));
   return [...fromPlan, ...unplanned];

@@ -6,12 +6,12 @@
  * What it cannot run it declines with a reason, so a host can pick another target.
  */
 import { readinessOf, shellCommandWords, type Acceptance, type ReadinessKind, type RuntimeProvider, type ServiceHandle, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
-import { portHeld, untilHttpHealthy, type NodeServiceHost } from './nodeReadiness.js';
+import { portHeld, untilHttpHealthy, untilReady, type NodeServiceHost } from './nodeReadiness.js';
 import { NUXT_DECLINED_REASON, type RuntimeProcess, type ServerAddress } from '@seanhogg/builderforce-webcontainers-core';
 
 /** Commands the browser runtime cannot host, by name, with the reason it gives. */
 export const NODE_DECLINED_COMMANDS: Readonly<Record<string, string>> = {
-  docker: 'Docker cannot run in the browser runtime.',
+  docker: 'Docker cannot run in the browser runtime. Give the service "runtime": "container" to run an image without it.',
   'docker-compose': 'Docker cannot run in the browser runtime.',
   wrangler: '`wrangler dev` needs workerd (Miniflare), which cannot run in the browser runtime. Give the service "runtime": "workers" to run the Worker without it.',
   miniflare: 'Miniflare needs workerd, which cannot run in the browser runtime.',
@@ -107,28 +107,16 @@ export function createNodeProvider(host: NodeServiceHost, options: NodeProviderO
         context.signal.removeEventListener('abort', stopProbing);
         return code;
       });
-      const exitsBefore = (what: string) =>
-        exit.then((code): never => {
-          throw new Error(`Exited with code ${code} before ${what}.`);
-        });
-
       let readiness$: Promise<void> | undefined;
-      const ready = (): Promise<void> => {
-        switch (readiness.kind) {
-          case 'port':
-            return Promise.race([portOpen, exitsBefore(`opening port ${port}`)]);
-          case 'http':
-            return Promise.race([portOpen.then(() => untilHttpHealthy(host, port!, readiness.path, probeIntervalMs, probing.signal, as)), exitsBefore(`answering ${readiness.path}`)]);
-          case 'exit-zero':
-            return exit.then((code) => {
-              if (code !== 0) throw new Error(`Exited with code ${code}.`);
-            });
-          case 'started':
-            return Promise.resolve();
-          case 'query':
-            return Promise.reject(new Error('The node runtime cannot check "query" readiness.'));
-        }
-      };
+      const ready = () =>
+        untilReady(readiness, {
+          runtime: 'node',
+          port,
+          started: Promise.resolve(),
+          portOpen,
+          exit,
+          healthy: (path) => untilHttpHealthy(host, port!, path, probeIntervalMs, probing.signal, as),
+        });
 
       return {
         output: child.combinedOutput,

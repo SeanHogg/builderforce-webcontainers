@@ -15,6 +15,7 @@ export function serviceStateOf(snapshot: ServiceSnapshot): ServiceStateInput {
     ...(snapshot.port !== undefined ? { port: snapshot.port } : {}),
     ...(snapshot.url !== undefined ? { url: snapshot.url } : {}),
     ...(snapshot.exitCode !== undefined ? { exitCode: snapshot.exitCode } : {}),
+    ...(snapshot.resources ? { resources: snapshot.resources } : {}),
     ...(error ? { lastError: { phase: error.phase, message: error.message, willRestart: error.willRestart, ...(error.exitCode !== undefined ? { exitCode: error.exitCode } : {}) } } : {}),
   };
 }

@@ -68,6 +68,10 @@ importers:
       workers-qb:
         specifier: 1.16.0
         version: 1.16.0
+    optionalDependencies:
+      '@seanhogg/builderforce-linux-image':
+        specifier: workspace:^
+        version: link:../linux-image
     devDependencies:
       '@aws-sdk/client-s3':
         specifier: ^3.1182.0
@@ -126,6 +130,9 @@ importers:
       typescript-7:
         specifier: npm:typescript@^7.0.2
         version: typescript@7.0.2
+      v86:
+        specifier: 0.5.553
+        version: 0.5.553
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@20.19.43)(esbuild@0.28.2)(less@4.9.1)(sass@1.105.2)(yaml@2.9.1)
@@ -220,6 +227,15 @@ importers:
       zone.js:
         specifier: 0.15.1
         version: 0.15.1
+
+  packages/linux-image:
+    devDependencies:
+      '@seanhogg/builderforce-webcontainers-core':
+        specifier: workspace:^
+        version: link:../core
+      v86:
+        specifier: 0.5.553
+        version: 0.5.553
 
 packages:
 
@@ -1985,6 +2001,9 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  v86@0.5.553:
+    resolution: {integrity: sha512-Hs23htRH7TNutGL18d17D5wH0pbO9avuKqd98cGy+PNBRfDJJ6SxWXuSjaiMCut0zQ0v59i5f6FjpQp7TyP5Ww==}
+
   verkit@0.5.0:
     resolution: {integrity: sha512-u4J1hr6Y+C/hit34GwL3eIcUf3wngT8TlYUjK7tk0jxydKLAq3sYvifjdTDA6U3KCKRcQCQDGf/srjxfZF3l7g==}
     engines: {node: '>=18.12.0'}
@@ -3740,6 +3759,8 @@ snapshots:
       browserslist: 4.29.6
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  v86@0.5.553: {}
 
   verkit@0.5.0: {}
 

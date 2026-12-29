@@ -7,7 +7,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FilesLine } from '../filesStream.js';
 import type { LauncherLabels } from '../labels.js';
-import { FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange } from '../protocol.js';
+import { serveContainerApi, type ContainerRouteContext } from './containerRoutes.js';
+import { CONTAINER_WORKER_PATH, FILES_FIRST_PARAM, FILES_ONLY_PARAM, LAUNCH_PATHS, LAUNCH_TOKEN_HEADER, PAGE_ASSET_PREFIX, PREVIEW_PAGE_PATH, PREVIEW_PROBE_PATH, PREVIEW_SCRIPT_PREFIX, type LaunchInfo, type ProjectChange } from '../protocol.js';
 import { serveFilesStream } from './filesRoute.js';
 import type { LauncherHosts } from './hosts.js';
 import { serveAiRelay, type LauncherForwardAi } from './aiRelay.js';
@@ -50,6 +51,8 @@ export interface PageRouteContext {
   workforceStateApplicationId?: string;
   /** Where `POST /__bf/report` goes (`reportRoute.ts`); absent, it is a 404. */
   report?: ReportSink;
+  /** The container API (`containerRoutes.ts`). */
+  containers: ContainerRouteContext;
   /** The environment channel (`GET /__bf/commands`, `POST /__bf/environment`); absent, both are 404s. */
   environment?: EnvironmentChannel;
   /** The host's page plugins' files by name (`<id>.js`, `<id>.css`; `plugin.ts`), served under `/launcher/plugins/`. */
@@ -72,6 +75,7 @@ async function serveApi(req: IncomingMessage, res: ServerResponse, url: URL, con
     sendText(req, res, 403, apiHeaders('text/plain; charset=utf-8'), 'The launch token is missing or wrong.');
     return;
   }
+  if (await serveContainerApi(req, res, url, context.containers)) return;
   if (url.pathname === LAUNCH_PATHS.ai) {
     return context.forwardAi ? serveAiRelay(req, res, context.forwardAi) : sendText(req, res, 404, apiHeaders('text/plain; charset=utf-8'), 'Not found.');
   }
@@ -147,5 +151,6 @@ export async function servePageOrigin(req: IncomingMessage, res: ServerResponse,
     if (file && name !== 'index.html' && assets.page[name] !== undefined) return send(req, res, 200, headersFor(file.type), assets.page[name]);
   }
   if (url.pathname === `${PREVIEW_SCRIPT_PREFIX}process-worker.js`) return send(req, res, 200, workerScriptHeaders(), assets.scripts['process-worker.js']);
+  if (url.pathname === CONTAINER_WORKER_PATH && assets.containerWorker !== undefined) return send(req, res, 200, workerScriptHeaders(), assets.containerWorker);
   sendText(req, res, 404, headersFor('text/plain; charset=utf-8'), 'Not found.');
 }

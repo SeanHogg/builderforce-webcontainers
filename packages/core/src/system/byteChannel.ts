@@ -215,3 +215,13 @@ export function channelWhenDialled(dial: Promise<ByteChannel | undefined>): Byte
   );
   return client;
 }
+
+/** Pipe two connections into each other: bytes, credits and hang-ups, so a slow reader on one side slows the writer on the other. */
+export function joinChannels(a: ByteChannel, b: ByteChannel): void {
+  for (const [from, to] of [[a, b], [b, a]] as const) {
+    from.manualFlowControl();
+    from.onData((data) => to.send(data));
+    to.onConsumed((bytes) => from.consumed(bytes));
+    from.onClose(() => to.close());
+  }
+}

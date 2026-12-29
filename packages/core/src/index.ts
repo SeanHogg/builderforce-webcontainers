@@ -62,8 +62,8 @@ export { formatBytes, byteSize, BYTE_SIZE_UNITS } from './formatBytes.js';
 export type { ByteSize, ByteSizeUnit } from './formatBytes.js';
 /** Synchronous digests (md5, sha1, sha2): the browser runtime derives per-application preview origins with sha256. */
 export { hashAlgorithm } from './node/hashes.js';
-export { aggregateResources, CpuMeter, createUsageSampler, probeAgentMemory, probeHeap, realmCpuMs, realmUsage } from './node/resourceUsage.js';
-export type { Measured, MemorySample, PerformanceMemoryLike, ResourceReport, ServiceResources } from './node/resourceUsage.js';
+export { aggregateResources, CpuMeter, createBusySampler, createUsageSampler, isMeasure, parseMemorySample, parseServiceResources, parseUnavailable, probeAgentMemory, probeHeap, realmCpuMs, realmUsage } from './node/resourceUsage.js';
+export type { CpuReading, Measured, MemorySample, PerformanceMemoryLike, ResourceReport, ServiceResources } from './node/resourceUsage.js';
 export { resolveNodeModule, IMPORT_CONDITIONS } from './node/resolve.js';
 export type { Resolution } from './node/resolve.js';
 export { rewriteImports } from './rewriteImports.js';

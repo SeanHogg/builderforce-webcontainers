@@ -16,6 +16,6 @@ interface WorkerScope {
 
 const scope = globalThis as unknown as WorkerScope;
 
-const process = createRustWorkerProcess({ post: (message) => scope.postMessage(message) });
+const process = createRustWorkerProcess({ ownsRealm: true, post: (message) => scope.postMessage(message) });
 
 scope.addEventListener('message', (event) => process.receive(event.data));

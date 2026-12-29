@@ -167,6 +167,7 @@ export function createPgliteProvider(host: DatabaseServiceHost, options: PgliteP
           else void database.close();
         },
         url: () => undefined, // previews reach services over HTTP only, never the database port
+        resources: () => database.resources(),
         database: {
           export: () => database.export(),
           import: (data) => database.import(data),

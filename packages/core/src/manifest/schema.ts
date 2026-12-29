@@ -4,6 +4,8 @@
  * authority (references between entries, cron, tiers are beyond a schema).
  */
 import { AGENT_BUDGET_SCHEMA, AGENT_ROLE_PATTERN, BUILTIN_CAPABILITIES, EVENT_NAME_PATTERN, TOOL_LIST_SCHEMA } from '../capabilities/agents.js';
+import { CONTAINER_MEMORY_MB, CONTAINER_RUNTIME } from '../app/spec.js';
+import { VOLUME_NAME, VOLUME_PATH } from './container.js';
 import { APP_MANIFEST_SCHEMA_URL, ENVIRONMENT_TIERS, HTTP_METHODS, MANIFEST_TARGETS } from './types.js';
 
 export { APP_MANIFEST_SCHEMA_URL };
@@ -117,6 +119,7 @@ export const APP_MANIFEST_SCHEMA_V1 = {
         uses: stringList,
         dependsOn: stringList,
         reads: stringList,
+        container: ref('container'),
         preview: { type: 'boolean' },
         readiness: ref('readiness'),
         restart: { enum: ['never', 'on-failure', 'always'] },
@@ -129,7 +132,34 @@ export const APP_MANIFEST_SCHEMA_V1 = {
           additionalProperties: false,
         },
       },
-      required: ['runtime', 'command'],
+      required: ['runtime'],
+      // A container's image has a command of its own.
+      if: { properties: { runtime: { const: CONTAINER_RUNTIME } }, required: ['runtime'] },
+      then: { required: ['container'] },
+      else: { required: ['command'], not: { required: ['container'] } },
+      additionalProperties: false,
+    },
+    container: {
+      type: 'object',
+      properties: {
+        image: { type: 'string', minLength: 1 },
+        build: {
+          type: 'object',
+          properties: { context: { type: 'string' }, dockerfile: { type: 'string' }, target: { type: 'string' }, args: { type: 'object', additionalProperties: { type: 'string' } } },
+          additionalProperties: false,
+        },
+        containerPort: { type: 'integer', minimum: 1, maximum: 65535 },
+        volumes: { type: 'object', propertyNames: { pattern: VOLUME_NAME.source }, additionalProperties: { type: 'string', pattern: VOLUME_PATH.source } },
+        limits: {
+          type: 'object',
+          properties: {
+            memoryMb: { type: 'integer', minimum: CONTAINER_MEMORY_MB.min, maximum: CONTAINER_MEMORY_MB.max, default: CONTAINER_MEMORY_MB.default },
+            cpus: { type: 'number', exclusiveMinimum: 0, maximum: 1, default: 1 },
+          },
+          additionalProperties: false,
+        },
+      },
+      oneOf: [{ required: ['image'] }, { required: ['build'] }],
       additionalProperties: false,
     },
     job: {

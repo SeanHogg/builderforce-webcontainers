@@ -20,6 +20,7 @@ interface WorkerScope {
 const scope = globalThis as unknown as WorkerScope;
 
 const process = createPythonWorkerProcess({
+  ownsRealm: true,
   post: (message, transfer) => scope.postMessage(message, transfer),
   loadPyodide: (options) => loadPyodideRuntime(options),
 });

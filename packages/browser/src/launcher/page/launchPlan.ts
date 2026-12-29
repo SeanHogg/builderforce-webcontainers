@@ -11,7 +11,7 @@
  * - otherwise ready: the `ApplicationSpec` for the environment, with every warning and
  *   every declined resource (the app runs without it) listed.
  */
-import type { ApplicationSpec } from '@seanhogg/builderforce-webcontainers-core/app';
+import type { ApplicationSpec, ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import {
   describeManifestIssue, environmentsOf, type AppManifest, type DeclinedResource, type EnvironmentTier, type ManifestIssue,
 } from '@seanhogg/builderforce-webcontainers-core/manifest';
@@ -142,8 +142,10 @@ export function serviceRootsOf(spec: ApplicationSpec): string[] {
  * (run unscoped there), can open any file, so the whole project is read.
  */
 export function projectReadOf(spec: ApplicationSpec, setupSteps: number): { first: string[]; only: boolean } {
-  const reads = spec.services.flatMap((s) => (s.reads ?? []).filter((path) => path && path !== '/'));
-  const scoped = setupSteps === 0 && spec.services.every((s) => s.type === 'database' || (!!s.root && s.root !== '/'));
+  // A container reads the project only to build its image, and then from its build context.
+  const contextOf = (s: ServiceSpec) => (s.container ? (s.container.build && (s.container.build.context ?? s.root ?? '/')) : (s.root ?? '/'));
+  const reads = spec.services.flatMap((s) => [...(s.reads ?? []), contextOf(s)]).filter((path): path is string => !!path && path !== '/');
+  const scoped = setupSteps === 0 && spec.services.every((s) => s.type === 'database' || contextOf(s) !== '/');
   return { first: [...new Set([...serviceRootsOf(spec), ...reads])], only: scoped };
 }
 

@@ -1,0 +1,4 @@
+# Written by scripts/build-image.mjs.
+image/
+THIRD_PARTY_NOTICES
+sources/

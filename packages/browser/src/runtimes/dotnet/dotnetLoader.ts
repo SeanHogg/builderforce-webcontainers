@@ -22,6 +22,7 @@
  * The slice of the .NET runtime's JavaScript API the Worker uses is typed here,
  * so the package's public types never depend on it.
  */
+import type { EmscriptenHeap } from '../emscripten/wasmHeap.js';
 import type { WrappableEmscriptenFs } from '../emscripten/wrappedFsWrites.js';
 import { DOTNET_BUNDLE, DOTNET_BUNDLE_SOURCE } from './dotnetBundle.js';
 import { BUNDLE_CACHE_PREFIX, bundleCacheName, staleCaches } from './dotnetBundleCache.js';
@@ -86,6 +87,8 @@ export interface LoadedDotnet {
   exports: DotnetExports;
   /** Mono's Emscripten FS: no `trackingDelegate`, so its writes are heard by wrapping its calls (as php-wasm's). */
   FS: WrappableEmscriptenFs;
+  /** Mono's Emscripten module, read for its memory use. */
+  module?: EmscriptenHeap;
   manifest: DotnetBundleManifest;
   /** Write the named reference groups into the file system (once each): their files' paths. */
   mountReferences(groups: readonly string[]): Promise<Map<string, string>>;
@@ -132,7 +135,7 @@ interface DotnetBuilder {
 }
 
 interface DotnetRuntimeApi {
-  Module: { FS: WrappableEmscriptenFs };
+  Module: { FS: WrappableEmscriptenFs } & EmscriptenHeap;
   setModuleImports(name: string, imports: object): void;
   getAssemblyExports(assembly: string): Promise<Record<string, unknown>>;
 }

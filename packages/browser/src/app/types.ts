@@ -4,6 +4,7 @@
  */
 import type {
   ApplicationSpec,
+  ContainerSpec,
   DatabaseControl,
   ProviderRegistry,
   RestartLimits,
@@ -63,6 +64,10 @@ export interface ServiceSnapshot {
   exitCode?: number;
   /** The last error, until the service is ready again. */
   error?: ServiceError;
+  /** What a container runs and its limits. */
+  container?: ContainerSpec;
+  /** Its measured CPU and memory; absent when the runtime does not measure. */
+  resources?: ServiceResources;
 }
 
 /**

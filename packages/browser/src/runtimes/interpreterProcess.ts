@@ -27,6 +27,7 @@ import { VirtualFileSystem, applyOps, mountSnapshot, signalExitCode, type HttpHa
 import type { HostToWorker, StartMessage, WorkerToHost } from '../node/protocol.js';
 import { createServedPorts } from '../node/servedPorts.js';
 import { openPackContents } from '../node/blobPack.js';
+import { startEngineUsageReporter } from '../node/usageReporter.js';
 
 /** A served app: its port, its request handler, and how it shuts down. */
 export interface InterpreterServer {
@@ -86,20 +87,29 @@ export interface InterpreterRuntime {
   stdin?(data: StdioChunk | null): void;
   /** Messages the runtime takes itself (its dialled connections); true when taken. */
   receive?(message: HostToWorker): boolean;
+  /** The engine's WebAssembly memory, once it is loaded and if it shows it. */
+  wasmBytes?(): number | undefined;
 }
 
-export function createInterpreterProcess(post: (message: WorkerToHost) => void, create: (context: InterpreterContext) => InterpreterRuntime): { receive(message: HostToWorker): void } {
+export interface InterpreterProcessOptions {
+  /** This process has the realm to itself (true in a real Worker): it then reports its usage. */
+  ownsRealm?: boolean;
+}
+
+export function createInterpreterProcess(post: (message: WorkerToHost) => void, create: (context: InterpreterContext) => InterpreterRuntime, options: InterpreterProcessOptions = {}): { receive(message: HostToWorker): void } {
   let staging: VirtualFileSystem | undefined = new VirtualFileSystem();
   let project: MountedProject | undefined;
   let server: InterpreterServer | undefined;
   let serverPort: number | undefined;
   let dynamic: DynamicPorts | undefined;
   let exited = false;
+  let stopUsage: (() => void) | undefined;
 
   const exit = (code: number) => {
     if (exited) return;
     project?.flush(); // every write reaches the page before the exit does
     exited = true;
+    stopUsage?.();
     if (serverPort !== undefined) post({ type: 'unlisten', port: serverPort });
     for (const port of dynamic?.listening ?? []) post({ type: 'unlisten', port });
     dynamic?.closeAll();
@@ -156,6 +166,7 @@ export function createInterpreterProcess(post: (message: WorkerToHost) => void, 
   };
 
   async function start(message: StartMessage): Promise<void> {
+    if (options.ownsRealm) stopUsage = startEngineUsageReporter((report) => post({ type: 'usage', report }), () => runtime.wasmBytes?.());
     const { snapshot } = message;
     if (snapshot.pack) mountSnapshot(staging!, snapshot, openPackContents);
     else applyIncoming(snapshot.ops);

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs as PID 1 of the container's own process and mount namespaces: mounts what a container expects, then becomes the program.
+R=/newroot
+mount -t proc proc "$R/proc"
+mount -t sysfs -o ro sysfs "$R/sys"
+mount -t tmpfs -o mode=755 dev "$R/dev"
+for device in 'null 1 3' 'zero 1 5' 'full 1 7' 'random 1 8' 'urandom 1 9' 'tty 5 0'; do
+  set -- $device
+  mknod -m 666 "$R/dev/$1" c "$2" "$3"
+done
+mkdir "$R/dev/pts" "$R/dev/shm"
+mount -t devpts -o newinstance,ptmxmode=666,mode=620 devpts "$R/dev/pts"
+mount -t tmpfs -o mode=1777 shm "$R/dev/shm"
+ln -s pts/ptmx "$R/dev/ptmx"
+ln -s /proc/self/fd "$R/dev/fd"
+for stream in 'stdin 0' 'stdout 1' 'stderr 2'; do
+  set -- $stream
+  ln -s "/proc/self/fd/$2" "$R/dev/$1"
+done
+for file in hosts resolv.conf hostname; do mount -o bind "/run/$file" "$R/etc/$file"; done
+mount -o bind /run/bf "$R/.bf"
+while read -r name target; do mount -o bind "/volumes/$name" "$R$target"; done </run/mounts
+: >/run/entered
+exec chroot "$R" /.bf/sh /.bf/start.sh

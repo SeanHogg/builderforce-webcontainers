@@ -6,6 +6,7 @@
  * the application runtime runs. Every entry is keyed by id, so ids cannot
  * repeat and environment overrides merge per key. Pure data: no browser APIs.
  */
+import type { ContainerSpec } from '../app/spec.js';
 
 /** The canonical `$schema` URL of a v1 manifest. */
 export const APP_MANIFEST_SCHEMA_URL = 'https://builderforce.ai/schema/app.v1.json';
@@ -136,7 +137,7 @@ export interface ScaleSpec {
 }
 
 export interface ManifestService {
-  /** The runtime provider that starts it: `node`, `python`, `php`, `dotnet`, `rust`, `workers`. */
+  /** The runtime provider that starts it: `node`, `python`, `php`, `dotnet`, `rust`, `workers`, `container`. */
   runtime: string;
   /** Project-relative directory. Default `/`. */
   root?: string;
@@ -146,8 +147,9 @@ export interface ManifestService {
    * (before `args`). A line that needs a shell (`&&`, `|`, redirects, `FOO=1 cmd`, `$VAR`)
    * runs through `bfsh -c` for a node service on the browser target, takes no `args`, and is
    * an issue on any other runtime or target. Use forward slashes in paths: an unquoted `\` escapes.
+   * Required, except on the `container` runtime, where it replaces the image's `CMD`.
    */
-  command: string;
+  command?: string;
   /** Arguments after the command line's own. */
   args?: string[];
   port?: number;
@@ -155,6 +157,8 @@ export interface ManifestService {
   role?: 'frontend' | 'backend';
   /** Resource ids this service connects to. */
   uses?: string[];
+  /** What a `container` service runs; only on that runtime. */
+  container?: ContainerSpec;
   /** Service ids that must be ready first. */
   dependsOn?: string[];
   /**

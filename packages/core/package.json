@@ -1,6 +1,6 @@
 {
   "name": "@seanhogg/builderforce-webcontainers-core",
-  "version": "2026.11.76",
+  "version": "2026.11.77",
   "description": "BuilderForce Runtime — core. A runtime-agnostic in-browser dev server: virtual file system, module resolution, import rewriting to a package CDN, CSS/JSON/asset modules and project detection. No COOP/COEP required.",
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -25,6 +25,10 @@
     "./app/view": {
       "types": "./dist/app/view/index.d.ts",
       "import": "./dist/app/view/index.js"
+    },
+    "./containers": {
+      "types": "./dist/containers/index.d.ts",
+      "import": "./dist/containers/index.js"
     },
     "./manifest": {
       "types": "./dist/manifest/index.d.ts",

@@ -5,6 +5,7 @@
  * no provider accepts is declined with a reason, so a host can send the whole
  * application to another target instead of half-running it.
  */
+import type { ServiceResources } from '../node/resourceUsage.js';
 import type { SecurityContext } from '../system/securityContext.js';
 import type { ServiceSpec } from './spec.js';
 import type { DatabaseCredential } from './serviceEnv.js';
@@ -56,6 +57,8 @@ export interface ServiceHandle {
   checkpoint?(): Promise<void>;
   /** Where a browser reaches the service, once it is listening. */
   url(): string | undefined;
+  /** Its measured CPU and memory, when the provider measures them itself (a database, which is no process of the runtime). */
+  resources?(): ServiceResources;
   /** A database service's data operations (`ApplicationRuntime.database(id)`). */
   readonly database?: DatabaseControl;
 }

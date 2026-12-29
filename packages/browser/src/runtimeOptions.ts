@@ -23,6 +23,7 @@ import type {
   RuntimeProcess,
   SecurityContext,
   ServerAddress,
+  ServiceResources,
   StyleCompilers,
   Transformer,
   VirtualFileSystem,
@@ -362,6 +363,8 @@ export interface PreviewRuntime {
    * state (a Worker's KV, R2 and Durable Object data). Every other process still only reads it; `/.bfwc` stays read-only otherwise.
    */
   grantServiceState(context: SecurityContext, dir: string): void;
+  /** A service's measured CPU and memory, summed over its processes (`ServiceSnapshot.resources`). */
+  resourceUsage(applicationId: string, serviceId: string): ServiceResources;
   /** End every process attributed to an application (or one of its services): pass the runtime as `startApplicationRuntime`'s `processes`. */
   killApplication(applicationId: string, serviceId?: string): void;
   /** The application was disposed (`startApplicationRuntime` calls it): drop its `pip install` record and training state. */

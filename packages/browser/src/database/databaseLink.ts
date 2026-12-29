@@ -52,6 +52,8 @@ export function createLinkMux(base: DatabaseLink): LinkMux {
       case 'db-reset':
         for (const link of links) link.emit(message);
         return;
+      case 'db-usage':
+        return; // the owner's host reads it from the Worker's own link (databaseHost.ts); followers have none
       case 'db-result': {
         const route = calls.get(message.callId);
         calls.delete(message.callId);

@@ -31,13 +31,13 @@ test("regression: a tarball without a licence file, with an empty one or with an
 test("regression: the release checks both tarballs before it publishes", () => {
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const job = workflow.slice(workflow.indexOf("\n  publish:"));
-  const at = [job.indexOf("run: pnpm build"), job.indexOf('node scripts/check-packed-licenses.mjs --keep "$RUNNER_TEMP/packed" packages/core packages/browser'), job.indexOf('npm publish "${tgz[0]}" --access public --ignore-scripts')];
+  const at = [job.indexOf("run: pnpm build"), job.indexOf('node scripts/check-packed-licenses.mjs --keep "$RUNNER_TEMP/packed" packages/core packages/linux-image packages/browser'), job.indexOf('npm publish "${tgz[0]}" --access public --ignore-scripts')];
   assert.ok(at.every((index) => index > 0), at.join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
   // regression: the publish packed the folder again, so the checked tarball was not the published one.
   assert.match(job, /tgz=\("\$RUNNER_TEMP\/packed\/\$\(basename "\$dir"\)"\/\*\.tgz\)/);
   assert.doesNotMatch(job, /^(?!\s*#).*pnpm publish/m);
-  assert.match(job, /for dir in packages\/core packages\/browser; do/);
+  assert.match(job, /for dir in packages\/core packages\/linux-image packages\/browser; do/);
   // npm takes a version once: a re-run has to skip the package that already went out, so the publish stands in the `else`.
   const publish = /\n {6}- name: Publish\n[^]*?(?=\n\n|\n {6}- )/.exec(job)[0];
   assert.match(publish, /if \[ "\$\(npm view "\$name@\$version" version 2>\/dev\/null\)" = "\$version" \]; then\n +echo [^\n]*\n +else\n(?:(?! +fi\n)[^\n]*\n)* +npm publish [^\n]*\n +fi\n/);

@@ -91,7 +91,7 @@ describe('bootApplication', () => {
     const tree = runtime.writeTree.mock.calls[0]![0] as Record<string, unknown>;
     expect(tree['server.js']).toBe('listen()');
     expect(Array.from(tree['a.bin'] as Uint8Array)).toEqual([0, 255, 7]);
-    expect(all.providers).toHaveBeenCalledWith(runtime);
+    expect(all.providers).toHaveBeenCalledWith(runtime, expect.objectContaining({ info: expect.anything() }));
     expect(all.startApplicationRuntime).toHaveBeenCalledWith(PLAN.spec, { runtime, providers: [{ id: 'node' }, { id: 'pglite' }] });
     expect(application.start).not.toHaveBeenCalled(); // the page starts it, showing progress
   });

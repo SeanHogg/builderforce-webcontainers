@@ -46,7 +46,11 @@ function check(schema: Schema, value: unknown, path = '$'): string[] {
     const passing = (schema.oneOf as Schema[]).filter((option) => check(option, value, path).length === 0).length;
     if (passing !== 1) errors.push(`${path}: matches ${passing} of oneOf`);
   }
-  if (schema.if && check(schema.if, value, path).length === 0 && schema.then) errors.push(...check(schema.then, value, path));
+  if (schema.not && check(schema.not, value, path).length === 0) errors.push(`${path}: matches what it must not`);
+  if (schema.if) {
+    const branch = check(schema.if, value, path).length === 0 ? schema.then : schema.else;
+    if (branch) errors.push(...check(branch, value, path));
+  }
   return errors;
 }
 

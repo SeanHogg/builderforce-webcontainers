@@ -19,6 +19,7 @@ interface WorkerScope {
 const scope = globalThis as unknown as WorkerScope;
 
 const process = createDotnetWorkerProcess({
+  ownsRealm: true,
   post: (message) => scope.postMessage(message),
   loadDotnet: (options) => loadDotnetRuntime(options),
 });

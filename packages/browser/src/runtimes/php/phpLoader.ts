@@ -13,6 +13,7 @@
  * The slice of the php-wasm API the runtime uses is typed here, so the
  * package's public types never depend on php-wasm.
  */
+import type { EmscriptenHeap } from '../emscripten/wasmHeap.js';
 import type { WrappableEmscriptenFs } from '../emscripten/wrappedFsWrites.js';
 
 /** The php-wasm release this runtime is built and tested against (`@php-wasm/*`). */
@@ -67,7 +68,7 @@ export interface PhpLike {
 export type WebSocketConstructorLike = new (url: string, protocols?: string | string[]) => object;
 
 /** php-wasm's Emscripten module: its file system, and the socket layer's config (read at each `connect`). */
-export interface PhpModuleLike {
+export interface PhpModuleLike extends EmscriptenHeap {
   readonly FS: WrappableEmscriptenFs;
   websocket?: {
     url?: string | ((socket: unknown, addr: string, port: number) => string);

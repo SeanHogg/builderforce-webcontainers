@@ -6,6 +6,8 @@
  * SharedArrayBuffer) with flow-control credits.
  */
 
+import type { ResourceReport } from '@seanhogg/builderforce-webcontainers-core';
+
 export interface DatabaseOpenMessage {
   type: 'database-open';
   /** `idb://<name>` (persistent, IndexedDB) or `memory://`. */
@@ -38,6 +40,7 @@ export type ToDatabase =
 
 /** database → page */
 export type FromDatabase =
+  | { type: 'db-usage'; report: ResourceReport }
   | { type: 'db-ready'; serverVersion: string }
   | { type: 'db-failed'; message: string }
   | { type: 'db-log'; text: string }

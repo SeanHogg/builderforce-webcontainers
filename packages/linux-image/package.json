@@ -1,0 +1,42 @@
+{
+  "name": "@seanhogg/builderforce-linux-image",
+  "version": "2026.11.77",
+  "description": "BuilderForce Runtime — a small Linux system (kernel, BusyBox and BIOS files) that the v86 emulator boots in a browser tab.",
+  "type": "module",
+  "exports": {
+    "./manifest.json": "./image/manifest.json",
+    "./image/*": "./image/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "image",
+    "guest",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES"
+  ],
+  "scripts": {
+    "build:image": "node scripts/build-image.mjs",
+    "check:image": "node scripts/check-image.mjs",
+    "test:boot": "node scripts/boot-test.mjs",
+    "prepublishOnly": "node scripts/check-image.mjs"
+  },
+  "license": "SEE LICENSE IN README.md",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SeanHogg/builderforce-webcontainers.git",
+    "directory": "packages/linux-image"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "devDependencies": {
+    "@seanhogg/builderforce-webcontainers-core": "workspace:^",
+    "v86": "0.5.553"
+  }
+}

@@ -4,7 +4,8 @@
  * runtime: the same projection serves every surface.
  */
 import type { EnvironmentTier } from '../../manifest/types.js';
-import type { ApplicationSpec, ServiceRole, ServiceType } from '../spec.js';
+import type { ServiceResources } from '../../node/resourceUsage.js';
+import type { ApplicationSpec, ContainerLimits, ServiceRole, ServiceType } from '../spec.js';
 import type { ServiceState } from '../lifecycle.js';
 
 /** Where a service last failed, as a surface reports it (`ServiceSnapshot.error` is one). */
@@ -30,6 +31,8 @@ export interface ServiceStateInput {
   runtime?: string;
   /** The last process's exit code (a finished one-off task has 0). */
   exitCode?: number;
+  /** Its measured CPU and memory, when the surface measures. */
+  resources?: ServiceResources;
 }
 
 /** One issue or decline about the environment (a launch plan message is one). */
@@ -75,6 +78,11 @@ export interface ServiceView {
   restarts: number;
   exitCode?: number;
   lastError?: ServiceErrorView;
+  resources?: ServiceResources;
+  /** The image a container runs, or absent when it is built from a Dockerfile. */
+  image?: string;
+  /** A container's memory and CPU limits, defaults applied. */
+  limits?: Required<ContainerLimits>;
   /** Direct dependencies that are services of the spec, in the spec's order. */
   dependsOn: string[];
   /** The dependencies that are not ready yet (running, or a one-off that finished), in `dependsOn` order. */

@@ -19,6 +19,7 @@ interface WorkerScope {
 const scope = globalThis as unknown as WorkerScope;
 
 const process = createPhpWorkerProcess({
+  ownsRealm: true,
   post: (message) => scope.postMessage(message),
   loadPhp: (options) => loadPhpRuntime(options),
 });

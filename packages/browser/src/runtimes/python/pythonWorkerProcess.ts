@@ -26,10 +26,13 @@ import { runPythonInvocation } from './pythonProgram.js';
 import { applyOpsToPyodide, copyIntoPyodide, toPyodidePath, trackPyodideWrites } from './pyodideFs.js';
 import type { PyodideLike } from './pyodideLoader.js';
 import { createDialTransport } from './dialTransport.js';
+import { wasmHeapBytes } from '../emscripten/wasmHeap.js';
 import { installVirtualSockets, type VirtualTcpTransport } from './virtualSocket.js';
 import { createTrainingControl } from './trainingControl.js';
 
 export interface PythonWorkerProcessDeps {
+  /** This process has the realm to itself (true in a real Worker). */
+  ownsRealm?: boolean;
   /** `transfer`: buffers handed over with the message (training artifacts). */
   post(message: WorkerToHost, transfer?: Transferable[]): void;
   /** A fresh interpreter (`loadPyodideRuntime` in a Worker; the `pyodide` npm package in tests). */
@@ -51,6 +54,7 @@ export function createPythonWorkerProcess(deps: PythonWorkerProcessDeps): { rece
   const tcp = deps.tcp ?? dialled!.transport;
   /** A training service's control (installed only when the page's start message says so). */
   const training = createTrainingControl((message, transfer) => deps.post(message, transfer));
+  let interpreter: PyodideLike | undefined;
   const pushStdin = (text: string) => stdin.push(...text.split(/(?<=\n)/).filter(Boolean));
 
   return createInterpreterProcess(deps.post, (context) => {
@@ -58,6 +62,7 @@ export function createPythonWorkerProcess(deps: PythonWorkerProcessDeps): { rece
     async function boot(message: StartMessage, staging: VirtualFileSystem): Promise<{ py: PyodideLike; provided: ProvidedPackages }> {
       const env = { ...message.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUNBUFFERED: '1', PWD: toPyodidePath(message.cwd) };
       const py = await deps.loadPyodide({ indexURL: message.python?.indexURL, env });
+      interpreter = py;
       const write = (stream: 'stdout' | 'stderr') => ({
         write: (buffer: Uint8Array) => {
           context.io[stream](buffer.slice());
@@ -120,8 +125,9 @@ export function createPythonWorkerProcess(deps: PythonWorkerProcessDeps): { rece
       },
       stdin: (data) => pushStdin(data === null ? stdinDecoder.decode() : typeof data === 'string' ? data : stdinDecoder.decode(data, { stream: true })),
       receive: (message) => training.receive(message) || !!dialled?.receive(message),
+      wasmBytes: () => wasmHeapBytes(interpreter?._module),
     };
-  });
+  }, deps);
 }
 
 /** A request to the served app; an interpreter that died fatally ends the process. */

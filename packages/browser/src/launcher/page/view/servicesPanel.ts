@@ -17,6 +17,7 @@ import type { PlannedService } from '../launchProgress.js';
 import { el, replaceChildren } from './dom.js';
 import { createPlannedServiceItem } from './plannedServiceItem.js';
 import { createServiceCard } from './serviceCard.js';
+import { updateServiceUsage } from './serviceUsage.js';
 
 export interface ServicesPanelActions {
   restart(serviceId: string): void;
@@ -143,6 +144,14 @@ export function createServicesPanel(labels: LauncherLabels, actions: ServicesPan
       plannedById = new Map(entries.map((entry) => [entry.id, entry]));
       filesLoading = loadingFiles;
       draw();
+    },
+    /** Rewrite the CPU and memory of the cards shown, in place: nothing is redrawn, so focus and selection stay. */
+    refreshUsage(services: readonly ServiceSnapshot[]): void {
+      const views = new Map(projectLauncherEnvironment({ services }).services.map((view) => [view.id, view]));
+      for (const usage of root.querySelectorAll<HTMLElement>('[data-usage]')) {
+        const view = views.get(usage.dataset.usage!);
+        if (view) updateServiceUsage(usage, view, labels);
+      }
     },
     /** Render `services`, marking `preview` (the service the preview shows). */
     render(services: readonly ServiceSnapshot[], preview?: string): void {

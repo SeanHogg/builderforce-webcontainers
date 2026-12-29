@@ -1,9 +1,18 @@
 # Changelog
 
 Release history for `@seanhogg/builderforce-webcontainers` and
-`@seanhogg/builderforce-webcontainers-core`. Both packages share one version.
+`@seanhogg/builderforce-webcontainers-core`. Both packages, and `@seanhogg/builderforce-linux-image`, share one version.
 Upgrade steps that change your code are in the README's
 [Upgrade notes](README.md#upgrade-notes).
+
+## What's new in 2026.11.77
+
+- **Containers, without Docker.** A manifest service with `"runtime": "container"` runs a public Linux image, or builds the project's Dockerfile, in a virtual machine inside the page. It has ports, volumes that survive a restart, memory and CPU limits, `dependsOn` links to other services, `exec`, pause and stop signals. See [Containers](README.md#containers) for the format and the limits.
+- **New package `@seanhogg/builderforce-linux-image`:** the Linux kernel and tools that containers start from. It is an optional dependency of the browser package.
+- **New entry points:** `./containers` in the browser package (`createContainerProvider`, `createContainerStore`, `launcherImageSource`) and `./containers` in core (image names, layers, Dockerfile parsing).
+- **Each service card shows CPU and memory.** The figures refresh every two seconds without redrawing the card. A figure the browser cannot measure shows the reason. `ServiceSnapshot.resources` carries the same numbers, and databases now report theirs.
+- The launcher serves container images under `/__bf/images/*` and `/__bf/container-egress`, behind the launch token. It fetches only from the listed registries, the Alpine and Debian package mirrors and the manifest's `egress` hosts, always over https.
+- For hosts with their own `BootDeps`: `providers(runtime, launch)` now gets the launch as its second argument.
 
 ## What's new in 2026.11.76
 

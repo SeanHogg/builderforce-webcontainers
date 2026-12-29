@@ -20,6 +20,7 @@ import type { VirtualFileSystem } from '@seanhogg/builderforce-webcontainers-cor
 import type { HostToWorker, WorkerToHost } from '../../node/protocol.js';
 import { createWorkerDialer } from '../../node/workerConnections.js';
 import { applyOpsToMount, copyIntoMount, toMountPath } from '../emscripten/projectMirror.js';
+import { wasmHeapBytes } from '../emscripten/wasmHeap.js';
 import { trackWrappedFsWrites } from '../emscripten/wrappedFsWrites.js';
 import { createInterpreterProcess, type InterpreterOutcome } from '../interpreterProcess.js';
 import { parseDotnetCommand } from './dotnetCommand.js';
@@ -30,6 +31,8 @@ import { DOTNET_BUNDLE_SOURCE } from './dotnetBundle.js';
 
 export interface DotnetWorkerProcessDeps {
   post(message: WorkerToHost): void;
+  /** This process has the realm to itself (true in a real Worker). */
+  ownsRealm?: boolean;
   /** A started runtime (`loadDotnetRuntime` in a Worker and in the bundle-backed tests; a fake in unit tests). */
   loadDotnet(options: DotnetLoadOptions): Promise<LoadedDotnet>;
   /** Virtual TCP. Default: the process protocol's dialled connections. */
@@ -47,6 +50,8 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
   const dialer = deps.dial ? undefined : createWorkerDialer(deps.post);
   const dial: Dial = deps.dial ?? ((port) => dialer!.dial(port));
 
+  let loaded: LoadedDotnet | undefined;
+
   return createInterpreterProcess(deps.post, (context) => {
     const io = { stdout: (text: string) => context.io.stdout(text), stderr: (text: string) => context.io.stderr(text) };
     const bridge = createDotnetBridge({ post: deps.post, dial, taken: context.takenPorts, ...io });
@@ -54,6 +59,7 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
     /** Mono up from the bundle, the project copied in and tracked, the host program initialised. */
     async function boot(bundleUrl: string, framework: string, env: Record<string, string>, cwd: string, staging: VirtualFileSystem): Promise<LoadedDotnet> {
       const runtime = await deps.loadDotnet({ bundleUrl, framework, env, imports: bridge.imports, onExit: (code) => context.exit(code), fetch: deps.fetch });
+      loaded = runtime;
       copyIntoMount(staging, runtime.FS);
       const tracker = trackWrappedFsWrites(runtime.FS, (ops) => {
         if (!context.exited) deps.post({ type: 'fs', ops });
@@ -85,6 +91,7 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
     return {
       addressInUse,
       receive: (message) => !!dialer?.receive(message),
+      wasmBytes: () => wasmHeapBytes(loaded?.module),
       plan(message) {
         const parsed = parseDotnetCommand(message.command, message.args);
         if (!parsed.ok) return { ok: false, message: `${parsed.reason}\n`, code: 1 };
@@ -114,5 +121,5 @@ export function createDotnetWorkerProcess(deps: DotnetWorkerProcessDeps): { rece
         };
       },
     };
-  });
+  }, deps);
 }

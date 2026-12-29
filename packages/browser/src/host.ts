@@ -261,7 +261,11 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     listProcesses: () => processes.list().map((info) => ({ ...info, cwd: baseToProject(root, info.cwd) ?? info.cwd })),
     request: (port, request, caller) => processes.request(port, { method: 'GET', headers: {}, body: null, ...request }, caller),
     listenTcp: (port, accept, owner) => processes.ports.listen(port, async () => textResponse(502, 'Not an HTTP server'), undefined, accept, owner),
-    listenService: (port, { connection, http, upgrade }, owner) => processes.ports.listen(port, http, upgrade, connection, owner),
+    listenService: (port, { connection, http, upgrade }, owner) => {
+      // An application of containers alone starts no process, so nothing else would open the origin its previews load from.
+      origins.transportFor(owner.applicationId);
+      return processes.ports.listen(port, http, upgrade, connection, owner);
+    },
     listenHttp: (port, handler, owner) => {
       if (!owner) throw new Error('listenHttp needs an owning service.');
       return processes.ports.listenExclusive(port, handler, owner);
@@ -273,6 +277,7 @@ export async function startPreviewRuntime(options: PreviewRuntimeOptions): Promi
     declareServiceReads: (applicationId, serviceRoot, reads) => processes.declareServiceReads(applicationId, projectToBase(root, serviceRoot), serviceRootsInBase(root, reads)),
     forgetServiceRoots: (applicationId, owner) => processes.forgetServiceRoots(applicationId, owner),
     grantServiceState: (context, dir) => processes.grantServiceState(context, projectToBase(root, dir)),
+    resourceUsage: (applicationId, serviceId) => processes.resourceUsage(applicationId, serviceId),
     killApplication(applicationId, serviceId) {
       processes.killApplication(applicationId, serviceId);
       if (serviceId === undefined) origins.release(applicationId); // its relay closes; its origin stays its own

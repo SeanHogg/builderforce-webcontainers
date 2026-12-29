@@ -72,7 +72,7 @@ import type { Proc } from './procRecord.js';
 import { DevHandoffs } from './devHandoffs.js';
 import { describeWorkerFailure, type WorkerFailureEvent } from '../workerFailure.js';
 import { PRIVATE_TMP, privateHomeEnv } from './privateHome.js';
-import { parseResourceReport, ProcessUsageLedger } from './processUsage.js';
+import { receiveUsage, ProcessUsageLedger } from './processUsage.js';
 
 /** The part of `Worker` the host uses — a real Worker, or an in-thread fake in tests. */
 export interface WorkerLike {
@@ -234,7 +234,7 @@ export class ProcessHost {
 
   /** A service's measured CPU and memory: its live processes' latest reports plus the CPU of those that ended (`app.diagnostics()`). */
   resourceUsage(applicationId: string, serviceId: string): ServiceResources {
-    const live = [...this.procs].filter((proc) => this.identities.attributedTo(proc.pid, applicationId, serviceId)).map((proc) => proc.usage);
+    const live = [...this.procs].filter((proc) => this.identities.attributedTo(proc.pid, applicationId, serviceId)).map((proc) => proc.usage?.report);
     return this.usage.forService(applicationId, serviceId, live);
   }
 
@@ -473,7 +473,7 @@ export class ProcessHost {
   }
 
   private cleanup(proc: Proc): void {
-    this.usage.retire(this.identityOf(proc.pid), proc.usage); // before the identity is released: its CPU stays with its service
+    this.usage.retire(this.identityOf(proc.pid), proc.usage?.report); // before the identity is released: its CPU stays with its service
     this.handoffs.end(proc.pid);
     this.served.close(proc);
     proc.connections.closeAll();
@@ -511,7 +511,7 @@ export class ProcessHost {
       case 'primed':
         return; // a spare's acknowledgement; WorkerSupply reads it before the spare becomes a process
       case 'usage':
-        proc.usage = parseResourceReport(message.report) ?? proc.usage; // a malformed report keeps the last good one
+        proc.usage = receiveUsage(proc.usage, message.report);
         return;
       case 'ipc':
         return proc.ipc?.receive(message.data);

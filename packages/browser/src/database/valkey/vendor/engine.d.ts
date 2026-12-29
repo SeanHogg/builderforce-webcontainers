@@ -7,5 +7,5 @@ export class WasmHost {
   serve(socket: ByteSocket): Promise<void>;
   drain(): Promise<unknown>;
   flushFiles(): void;
-  stats(): { vfs: { writes: number } };
+  stats(): { wasmMemoryBytes: number; vfs: { writes: number } };
 }

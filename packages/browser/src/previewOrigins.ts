@@ -9,7 +9,7 @@
  * same path on the application's origin — so its preview documents, process
  * Workers, service worker scope, Cache Storage, IndexedDB and BroadcastChannels
  * live on an origin no other application shares. A relay opens on the
- * application's first process and closes when the application ends, and its
+ * application's first process or page-side service and closes when the application ends, and its
  * origin is then forgotten (`accepts` no longer takes it); the origin key is
  * stable (`previewOriginKey` over the runtime id and the application's stable
  * id), so the application gets the same origin — and storage — next time.

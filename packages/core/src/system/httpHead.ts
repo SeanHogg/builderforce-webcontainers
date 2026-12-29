@@ -21,17 +21,23 @@ export interface ParsedHead {
   statusText: string;
   /** Names lower-cased; a repeated header keeps its last value. */
   headers: Record<string, string>;
+  /** Every `Set-Cookie` value, when there is one: the only header whose repeats must all survive. */
+  cookies?: string[];
 }
 
 export function parseHead(text: string): ParsedHead {
   const [statusLine = '', ...lines] = text.split('\r\n');
   const headers: Record<string, string> = {};
+  const cookies: string[] = [];
   for (const line of lines) {
     const colon = line.indexOf(':');
-    if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    headers[name] = line.slice(colon + 1).trim();
+    if (name === 'set-cookie') cookies.push(headers[name]);
   }
   const status = /^HTTP\/\d(?:\.\d)?\s+(\d{3})\s*(.*)$/.exec(statusLine);
-  return { status: Number(status?.[1] ?? 0), statusText: status?.[2] ?? '', headers };
+  return { status: Number(status?.[1] ?? 0), statusText: status?.[2] ?? '', headers, ...(cookies.length > 0 ? { cookies } : {}) };
 }
 
 export function concatBytes(chunks: Uint8Array[]): Uint8Array {

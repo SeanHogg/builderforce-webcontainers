@@ -664,7 +664,7 @@ iframe.src = app.getUrl('web')!;
 
 Runtimes plug in as `RuntimeProvider`s (`{ id, accepts(service), start(service, ctx) }`).
 `start()` first checks that every service has a provider that accepts it (the
-`node` provider declines databases, `wrangler dev` and Docker). If any is
+`node` provider declines databases, `wrangler dev` and the `docker` command; the `container` provider runs images, see [Containers](../../README.md#containers)). If any is
 declined, nothing starts and `start()` rejects with the reasons (phase
 `declined`) — never a half-started app. `validateSpec`, `serviceGraph`,
 `serviceEnv` and the lifecycle state machine are exported too, as pure functions.

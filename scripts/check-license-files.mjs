@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Licence guard: every package.json that can be published declares MIT and has the root LICENSE beside it, word for
+ * Licence guard: every package.json that can be published declares MIT (or its own entry below) and has the root LICENSE beside it, word for
  * word (line endings aside), and the root text is the pinned one. One `git ls-files`, each file read once.
  */
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,9 @@ import { fileURLToPath } from "node:url";
 
 /** sha256 of the root LICENSE with LF line endings: changing the licence means changing this too. */
 export const ROOT_LICENSE_SHA256 = "15a9fcb4b73240d97f28c505842dff8112669d38355e15bf8a2cb0ba98e56fc8";
+
+/** Packages that ship other people's binaries, so "MIT" alone would be untrue: each README names the licences. */
+const MIXED_LICENSES = new Map([["packages/linux-image/package.json", "SEE LICENSE IN README.md"]]);
 
 /** What is wrong with a repo's licence files. `files`: tracked paths; `read`: a file's text, `null` when absent. */
 export function licenseProblems(files, read) {
@@ -26,7 +29,8 @@ export function licenseProblems(files, read) {
     const text = read(file);
     const manifest = text === null ? { private: true } : JSON.parse(text);
     if (manifest.private === true) continue;
-    if (manifest.license !== "MIT") problems.push(`${file}: "license" is ${JSON.stringify(manifest.license) ?? "absent"}, not "MIT"`);
+    const expected = MIXED_LICENSES.get(file) ?? "MIT";
+    if (manifest.license !== expected) problems.push(`${file}: "license" is ${JSON.stringify(manifest.license) ?? "absent"}, not "${expected}"`);
     const dir = file.slice(0, -"package.json".length);
     if (dir) check(dir);
   }

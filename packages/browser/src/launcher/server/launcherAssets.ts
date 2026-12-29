@@ -18,6 +18,8 @@ import type { PreviewScript } from './previewHeaders.js';
 export interface LauncherAssets {
   relayHtml: string;
   scripts: Readonly<Record<PreviewScript, string>>;
+  /** The container Worker, served on the host page's origin only; absent from a `distDir` older than containers. */
+  containerWorker?: string;
   /** The launcher page's files by name under `/launcher/`, including generated module chunks. */
   page: Readonly<Record<string, string | Buffer>>;
 }
@@ -50,6 +52,7 @@ interface AssetsModule {
   phpWorkerSource: string;
   dotnetWorkerSource: string;
   rustWorkerSource: string;
+  containerWorkerSource?: string;
 }
 
 /** The package's `dist/` directory, or undefined when it has not been built. */
@@ -108,6 +111,7 @@ export async function loadLauncherAssets(distDir?: string): Promise<LauncherAsse
       'dotnet-worker.js': assets.dotnetWorkerSource,
       'rust-worker.js': assets.rustWorkerSource,
     },
+    ...(assets.containerWorkerSource !== undefined ? { containerWorker: assets.containerWorkerSource } : {}),
     page,
   };
 }

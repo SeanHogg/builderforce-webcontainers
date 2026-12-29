@@ -51,6 +51,22 @@ export interface ShellLabels {
   previewSelectionWaiting: string;
   port: string;
   restarts: string;
+  /** The image a container runs. `{image}`. */
+  image: string;
+  /** A service's CPU as a share of one core. `{percent}`. */
+  cpu: string;
+  /** The same, when the runtime can only estimate it. `{percent}`. */
+  cpuEstimated: string;
+  /** Between a service's first and second CPU reading. */
+  cpuMeasuring: string;
+  /** `{reason}`. */
+  cpuUnavailable: string;
+  /** `{used}` (formatted by `formatBytes`, unit included). */
+  memory: string;
+  /** A container's memory. `{used}`, `{limit}` (both formatted by `formatBytes`). */
+  memoryOfLimit: string;
+  /** `{reason}`. */
+  memoryUnavailable: string;
   restart: string;
   /** The card action that stops one service (and what depends on it). */
   stop: string;
@@ -156,6 +172,14 @@ export const SHELL_LABELS: Readonly<ShellLabels> = {
   previewSelectionWaiting: '{service} is not serving right now; the preview returns to it when it is.',
   port: 'Port {port}',
   restarts: 'Restarts: {count}',
+  image: 'Image {image}',
+  cpu: 'CPU {percent}%',
+  cpuEstimated: 'CPU about {percent}%',
+  cpuMeasuring: 'CPU: measuring',
+  cpuUnavailable: 'CPU not measured: {reason}',
+  memory: 'Memory {used}',
+  memoryOfLimit: 'Memory {used} / {limit}',
+  memoryUnavailable: 'Memory not measured: {reason}',
   restart: 'Restart',
   stop: 'Stop',
   start: 'Start',

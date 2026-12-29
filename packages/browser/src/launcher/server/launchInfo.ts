@@ -11,6 +11,7 @@ import type { LauncherLabels } from '../labels.js';
 import type { LaunchPluginInfo } from '../plugin.js';
 import { DOTNET_BUNDLE_PREFIX, PREVIEW_SCRIPT_PREFIX, type LaunchInfo } from '../protocol.js';
 import type { DotnetBundleSource } from './dotnetBundle.js';
+import type { LinuxBundleSource } from './linuxBundle.js';
 import type { LauncherHosts } from './hosts.js';
 import { readHostSettings, type HostSettings, type HostSettingsOverrides } from './hostSettings.js';
 import { readRuntimeVersion } from './runtimeVersion.js';
@@ -38,6 +39,7 @@ export interface LaunchInfoInput {
   /** The validated page (`validateLaunchPage`), when one was asked for. */
   page?: string;
   dotnet: DotnetBundleSource;
+  linux?: LinuxBundleSource;
   /** Whether the host supplied a model relay (`LocalLauncherOptions.forwardAi`). */
   aiRelay: boolean;
   /** Whether the host supplied a live-source read (`LocalLauncherOptions.fetchSource`). */
@@ -88,6 +90,7 @@ export async function buildLaunchInfo(input: LaunchInfoInput): Promise<LaunchInf
     hostWorkerUrl: `${hosts.pageOrigin}${PREVIEW_SCRIPT_PREFIX}process-worker.js`,
     ...(input.frameAncestors && input.frameAncestors.length > 0 ? { frameAncestors: [...input.frameAncestors] } : {}),
     dotnet: input.dotnet.dir !== null ? { bundleUrl: `${hosts.relayOrigin}${DOTNET_BUNDLE_PREFIX}` } : { bundleUrl: null, reason: input.dotnet.reason },
+    ...(input.linux ? { containers: input.linux.dir !== null ? { available: true as const } : { available: false as const, reason: input.linux.reason } } : {}),
     aiRelay: input.aiRelay,
     ...(input.sourceRelay ? { sourceRelay: true } : {}),
     ...(input.platformRelay ? { platformRelay: true } : {}),

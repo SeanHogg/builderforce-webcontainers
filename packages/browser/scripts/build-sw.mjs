@@ -6,6 +6,7 @@
 //   dist/node/worker.js   the process worker (Node runtime, npm, shell);
 //   dist/runtimes/python/worker.js  the Python process worker (Pyodide);
 //   dist/runtimes/php/worker.js  the PHP process worker (php-wasm fetched at run time, never bundled);
+//   dist/container-worker.js  the container worker (v86; the Linux system fetched at run time, never bundled);
 //   dist/runtimes/dotnet/worker.js  the .NET process worker (the runtime bundle fetched at run time, never bundled);
 // dist/assets.js exports what a preview origin serves (the service worker, the
 // relay page, the Node, Python, PHP and .NET process workers) as strings, so a server (a
@@ -19,7 +20,7 @@ await mkdir('dist/database/valkey/vendor', { recursive: true });
 await copyFile('src/database/valkey/vendor/engine.js', 'dist/database/valkey/vendor/engine.js');
 
 const metafiles = [];
-async function bundle(entry) {
+async function bundle(entry, options = {}) {
   const result = await build({
     entryPoints: [entry],
     bundle: true,
@@ -28,6 +29,7 @@ async function bundle(entry) {
     minify: true,
     write: false,
     metafile: true,
+    ...options,
   });
   metafiles.push(result.metafile);
   return result.outputFiles[0].text;
@@ -90,6 +92,13 @@ const rustWorker = await bundle('src/runtimes/rust/worker.ts');
 await writeFile('dist/runtimes/rust/worker.js', rustWorker);
 await writeFile('dist/rust-worker.js', rustWorker);
 
+// The container worker: one per container, with v86 inlined and the Linux system fetched at run time. The page starts it
+// from its own origin (`<page>/__bfwc/container-worker.js`), never from a preview's.
+// v86 loads these itself, and only when it runs in Node.
+const V86_NODE_MODULES = ['crypto', 'node:crypto', 'fs', 'node:fs/promises', 'perf_hooks'];
+const containerWorker = await bundle('src/containers/worker.ts', { external: V86_NODE_MODULES });
+await writeFile('dist/container-worker.js', containerWorker);
+
 recordBundles('workers', metafiles);
 
 await writeFile('dist/sw.js', serviceWorker);
@@ -109,7 +118,9 @@ await writeFile(
     `/** The .NET process worker — serve as \`<scope>/dotnet-worker.js\`, text/javascript, beside relay.html. */\n` +
     `export const dotnetWorkerSource = ${JSON.stringify(dotnetWorker)};\n` +
     `/** The Rust process worker — serve as \`<scope>/rust-worker.js\`, text/javascript, beside relay.html. */\n` +
-    `export const rustWorkerSource = ${JSON.stringify(rustWorker)};\n`,
+    `export const rustWorkerSource = ${JSON.stringify(rustWorker)};\n` +
+    `/** The container worker — serve on the page's own origin only, text/javascript. */\n` +
+    `export const containerWorkerSource = ${JSON.stringify(containerWorker)};\n`,
 );
 await writeFile(
   'dist/assets.d.ts',
@@ -126,5 +137,7 @@ await writeFile(
     `/** The .NET process worker — serve as \`<scope>/dotnet-worker.js\`, text/javascript, beside relay.html. */\n` +
     `export declare const dotnetWorkerSource: string;\n` +
     `/** The Rust process worker — serve as \`<scope>/rust-worker.js\`, text/javascript, beside relay.html. */\n` +
-    `export declare const rustWorkerSource: string;\n`,
+    `export declare const rustWorkerSource: string;\n` +
+    `/** The container worker — serve on the page's own origin only, text/javascript. */\n` +
+    `export declare const containerWorkerSource: string;\n`,
 );

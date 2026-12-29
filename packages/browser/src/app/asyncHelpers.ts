@@ -59,6 +59,23 @@ export function within<T, U = never>(promise: Promise<T>, options: WithinOptions
 /** A promise that never settles (the body of a sleep). */
 export const never = (): Promise<never> => NEVER;
 
+/** A promise settled from outside it. */
+export interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T | PromiseLike<T>): void;
+  reject(reason: unknown): void;
+}
+
+export function deferred<T>(): Deferred<T> {
+  let resolve!: Deferred<T>['resolve'];
+  let reject!: Deferred<T>['reject'];
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
 /** Resolves after `ms`, or as soon as `signal` aborts. */
 export const sleep = (ms: number, signal?: AbortSignal): Promise<void> => within(never(), { ms, onTimeout: () => undefined, signal, onAbort: () => undefined });
 

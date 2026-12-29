@@ -40,6 +40,7 @@ export async function startValkey(settings: ValkeySettings, wasm: WebAssembly.Mo
     engine = new WasmHost(wasm, databaseStorage(db), { args, log() {}, fatal });
   } catch (error) { db.close(); state?.close(); throw error; }
   return {
+    wasmBytes: () => engine.stats().wasmMemoryBytes,
     serve(socket: ByteSocket) {
       const writer = socket.writable.getWriter();
       const output = new WritableStream<Uint8Array>({

@@ -28,5 +28,5 @@ export type { PackagePatch } from './packagePatches.js';
 export { parseInstallSpec, parseDependency } from './spec.js';
 export type { ParsedSpec, PackageJson } from './spec.js';
 export { normalizeBin, readBinLink, binShim, linkBins } from './bins.js';
-export { untar, tar } from './tar.js';
+export { untar, tar, writeTar } from './tar.js';
 export * as semver from './semver.js';

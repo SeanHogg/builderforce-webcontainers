@@ -75,6 +75,8 @@ async function buildDist() {
   tsc(core, 'core');
   tsc(browser, 'browser');
   run('scripts/build-sw.mjs', 'service worker + process Workers (dist/assets.js)');
+  const linuxImage = join(repo, 'packages/linux-image');
+  if (!existsSync(join(linuxImage, 'image/manifest.json'))) run(join(linuxImage, 'scripts/build-image.mjs'), 'Linux image (containers)');
   if (!run('scripts/build-launcher.mjs', 'launcher page')) {
     await buildLauncherPage();
     notes.push({ step: 'launcher page', errors: ['scripts/build-launcher.mjs failed; the page was bundled by the harness with the idb helper of @seanhogg/builderforce-memory resolved from its dist/storage (the installed package predates its ./idb export)'], total: 1 });

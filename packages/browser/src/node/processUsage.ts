@@ -2,30 +2,39 @@
  * What the page knows of its processes' measured usage: the latest report of each live process Worker (an untrusted message, so
  * checked), and the CPU of processes that already ended, kept per service so a restart does not zero its total.
  */
-import { aggregateResources, type ResourceReport, type SecurityContext, type ServiceResources } from '@seanhogg/builderforce-webcontainers-core';
+import { now } from '../shared/clock.js';
+import { aggregateResources, isMeasure, parseMemorySample, parseUnavailable, type ResourceReport, type SecurityContext, type ServiceResources } from '@seanhogg/builderforce-webcontainers-core';
 
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-
-/** A Worker's `usage` report, or undefined when it is not one (a Worker's message is never trusted). */
+/** A Worker's `usage` report, or undefined when it is not one (a Worker's message is never trusted). A `cpuPercent` in it is dropped: only the page works that out. */
 export function parseResourceReport(value: unknown): ResourceReport | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { cpuMs, memory } = value as { cpuMs?: unknown; memory?: unknown };
-  if (!finite(cpuMs) || typeof memory !== 'object' || memory === null) return undefined;
-  const reading = memory as Record<string, unknown>;
-  if (reading.available === true) {
-    if (!finite(reading.heapUsedBytes) || !finite(reading.heapTotalBytes)) return undefined;
-    return {
-      cpuMs,
-      memory: {
-        available: true,
-        heapUsedBytes: reading.heapUsedBytes,
-        heapTotalBytes: reading.heapTotalBytes,
-        ...(finite(reading.residentBytes) ? { residentBytes: reading.residentBytes } : {}),
-      },
-    };
-  }
-  return typeof reading.reason === 'string' ? { cpuMs, memory: { available: false, reason: reading.reason.slice(0, 200) } } : undefined;
+  const { cpuMs, cpuEstimated, memory } = value as Record<string, unknown>;
+  const reading = parseMemorySample(memory) ?? parseUnavailable(memory);
+  if (!isMeasure(cpuMs) || !reading) return undefined;
+  return { cpuMs, ...(cpuEstimated === true ? { cpuEstimated } : {}), memory: reading };
 }
+
+/** `next` with its CPU as a share of one core since `previous`; without one on the first report, or when CPU went backwards. */
+export function withCpuPercent(previous: ResourceReport | undefined, next: ResourceReport, elapsedMs: number): ResourceReport {
+  if (!previous || elapsedMs <= 0 || next.cpuMs < previous.cpuMs) return next;
+  return { ...next, cpuPercent: ((next.cpuMs - previous.cpuMs) / elapsedMs) * 100 };
+}
+
+/** A Worker's latest report and when the page received it. */
+export interface StampedReport {
+  report: ResourceReport;
+  at: number;
+}
+
+/** The latest usage after `message` arrived at `at`; a malformed message keeps the last good report. */
+export function receiveUsage(previous: StampedReport | undefined, message: unknown, at: number = now()): StampedReport | undefined {
+  const report = parseResourceReport(message);
+  if (!report) return previous;
+  return { report: withCpuPercent(previous?.report, report, previous ? at - previous.at : 0), at };
+}
+
+/** The resources of a service that is one engine Worker (a database), from its latest report. */
+export const engineResources = (usage: StampedReport | undefined): ServiceResources => aggregateResources([usage?.report], 0);
 
 const keyOf = (applicationId: string, serviceId: string) => `${applicationId}\u0000${serviceId}`;
 

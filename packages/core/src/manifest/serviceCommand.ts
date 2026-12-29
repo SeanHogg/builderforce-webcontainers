@@ -44,7 +44,7 @@ export function isCommandLineWarning(issue: ManifestIssue): boolean {
  * shell line runs as `bfsh -c <line>` for a node service on the browser target,
  * and is a `shell-command-unsupported` issue anywhere else. Issues go to `issues`.
  */
-export function serviceCommand(id: string, service: ManifestService, target: ManifestTargetId, issues: ManifestIssue[]): Pick<ServiceSpec, 'command' | 'args'> {
+export function serviceCommand(id: string, service: ManifestService & { command: string }, target: ManifestTargetId, issues: ManifestIssue[]): Pick<ServiceSpec, 'command' | 'args'> {
   const extra = service.args ?? [];
   const path = `services.${id}`;
   const line = splitCommandLine(service.command);

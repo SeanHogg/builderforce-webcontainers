@@ -4,7 +4,7 @@
  * about. `assertValidSpec` throws them together as one `ApplicationSpecError`.
  */
 import { envName } from './serviceEnv.js';
-import { ingressPathKey, readinessOf, type ApplicationSpec, type ReadinessKind } from './spec.js';
+import { CONTAINER_RUNTIME, ingressPathKey, readinessOf, type ApplicationSpec, type ReadinessKind } from './spec.js';
 
 /** Starts with a letter, so `<ID>_URL` is a valid environment variable name. */
 export const SERVICE_ID =/^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -112,7 +112,7 @@ export function validateSpec(spec: ApplicationSpec): SpecIssue[] {
     if ((readiness.kind === 'port' || readiness.kind === 'http') && service.port === undefined) issues.push({ code: 'missing-port', serviceId: service.id, readiness: readiness.kind });
     if (readiness.kind === 'http' && !readiness.path?.trim()) issues.push({ code: 'missing-health-path', serviceId: service.id });
     if (readiness.timeoutMs !== undefined && !(Number.isFinite(readiness.timeoutMs) && readiness.timeoutMs > 0)) issues.push({ code: 'invalid-timeout', serviceId: service.id, timeoutMs: readiness.timeoutMs });
-    if (service.type !== 'database' && !service.command) issues.push({ code: 'missing-command', serviceId: service.id });
+    if (service.type !== 'database' && service.runtime !== CONTAINER_RUNTIME && !service.command) issues.push({ code: 'missing-command', serviceId: service.id });
     if (service.type === 'database' && !service.database) issues.push({ code: 'missing-database', serviceId: service.id });
     if (service.type === 'training' && service.port !== undefined) issues.push({ code: 'training-port', serviceId: service.id });
   }

@@ -4,6 +4,7 @@
  * (a CDN by default, overridable), so neither the page nor the process Worker
  * bundle carries Postgres; its WebAssembly loads beside that module.
  */
+import type { EmscriptenHeap } from '../runtimes/emscripten/wasmHeap.js';
 
 /** The PGlite build this runtime is tested against. */
 export const PGLITE_VERSION = '0.5.16';
@@ -11,6 +12,8 @@ export const DEFAULT_PGLITE_URL = `https://cdn.jsdelivr.net/npm/@electric-sql/pg
 
 /** The slice of a PGlite instance the database Worker uses. */
 export interface PGliteLike {
+  /** Its Emscripten module: read for the engine's memory use. */
+  readonly Module?: EmscriptenHeap;
   execProtocolRaw(message: Uint8Array, options?: { syncToFs?: boolean }): Promise<Uint8Array>;
   /** Flush the data directory to its storage (a full IDBFS sync on `idb://`). */
   syncToFs(): Promise<void>;

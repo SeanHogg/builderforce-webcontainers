@@ -1,3 +1,4 @@
+import { startEngineUsageReporter } from '../../node/usageReporter.js';
 import { SQL_JS_URL, startValkey, valkeyModule, VALKEY_WASM_URL, type ByteSocket, type ValkeySettings } from './engine.js';
 
 type SqlInit = () => Promise<Parameters<typeof startValkey>[2]>;
@@ -16,8 +17,10 @@ export function createValkeyWorker() {
       if (!response.ok) throw new Error('Valkey WASM download failed: ' + response.status);
       const [module, sqlite] = await Promise.all([valkeyModule(await response.arrayBuffer()), scope.initSqlJs()]);
       engine = await startValkey(settings, module, sqlite, fatal);
+      const stopUsage = startEngineUsageReporter(report => scope.postMessage({ type: 'usage', report }), engine.wasmBytes);
       scope.postMessage({ type: 'ready' });
       await closed;
+      stopUsage();
       await engine.close();
       scope.postMessage({ type: 'closed' });
     };

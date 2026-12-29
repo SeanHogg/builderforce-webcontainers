@@ -1,0 +1,131 @@
+#!/bin/sh
+# PID 1 of a container's virtual machine. ttyS0 carries the program's output after a start marker; ttyS1 carries one-line
+# control messages (packages/browser/src/containers/guestControl.ts is the other end). Files cross over the 9p share.
+/bin/busybox --install -s /bin
+export PATH=/bin
+R=/newroot
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+dmesg -n 1
+stty -F /dev/ttyS0 raw -echo
+stty -F /dev/ttyS1 raw -echo
+exec 3</dev/ttyS1 4>/dev/ttyS1
+
+say() { printf '%s\n' "$*" >&4; }
+fatal() { say "failed $*"; while :; do sleep 3600; done; }
+
+while read -r module; do insmod "/modules/$module.ko" || fatal "kernel module $module did not load"; done </modules/order
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=65536 host9p /mnt || fatal 'the file share did not mount'
+# The virtual machine's memory is the limit, so neither tmpfs needs a smaller one of its own.
+mount -t tmpfs -o size=100%,mode=755 root "$R"
+mount -t tmpfs -o size=100%,mode=755 volumes /volumes
+mount -t tmpfs run /run
+mkfifo -m 666 /run/out
+
+ip link set lo up
+ip addr add 192.168.86.100/24 dev eth0
+ip link set eth0 up
+ip route add default via 192.168.86.1
+
+# Busy and total CPU ticks, then memory, every two seconds. Shell built-ins only, so measuring costs next to nothing.
+usage() {
+  while :; do
+    read -r _ user nice system idle iowait irq softirq _ </proc/stat
+    busy=$((user + nice + system + irq + softirq))
+    while read -r key value _; do
+      case $key in MemTotal:) total=$value ;; MemAvailable:) available=$value; break ;; esac
+    done </proc/meminfo
+    say "usage $busy $((busy + idle + iowait)) $total $available"
+    sleep 2
+  done
+}
+
+program_pid() { pgrep -P "$(cat /run/namespace.pid)"; }
+
+# Puts the container's volumes, network files and helper directory where /bin/enter mounts them from.
+prepare() {
+  mkdir -p "$R/proc" "$R/sys" "$R/dev" "$R/etc" "$R/tmp" "$R/.bf" /run/bf
+  chmod 1777 "$R/tmp"
+  cp /bin/busybox /run/bf/busybox
+  ln -s busybox /run/bf/sh
+  for file in hosts resolv.conf hostname; do
+    cp "/mnt/$file" "/run/$file"
+    [ -e "$R/etc/$file" ] || : >"$R/etc/$file"
+  done
+  hostname -F /run/hostname
+  cp /mnt/start.sh /run/bf/start.sh
+  cp /mnt/mounts /run/mounts
+  while read -r name target; do
+    mkdir -p "/volumes/$name" "$R$target"
+    if [ -e "/mnt/volume-$name.tar" ]; then
+      tar -xpf "/mnt/volume-$name.tar" -C "/volumes/$name" || return 1
+    else
+      # A new volume starts with what the image has at that path, as in Docker.
+      cp -a "$R$target/." "/volumes/$name/"
+      chmod "$(stat -c %a "$R$target")" "/volumes/$name"
+      chown "$(stat -c %u:%g "$R$target")" "/volumes/$name"
+    fi
+  done </run/mounts
+}
+
+start() {
+  tar -xpf /mnt/rootfs.tar -C "$R" || { say 'failed the image did not fit in memory'; return; }
+  prepare || { say 'failed a volume did not fit in memory'; return; }
+  rm -f /mnt/rootfs.tar /mnt/volume-*.tar
+  printf '\036' >/dev/ttyS0
+  (
+    cat /run/out >/dev/ttyS0 &
+    output=$!
+    setsid unshare -m -p -f /bin/sh /bin/enter </dev/null >/run/out 2>&1 3<&- 4>&- &
+    echo $! >/run/namespace.pid
+    # Commands may follow at once, and they need the mounts /bin/enter makes.
+    while [ ! -e /run/entered ] && kill -0 $! 2>/dev/null; do usleep 20000; done
+    say started
+    wait $!
+    code=$?
+    wait $output
+    say "exit $code"
+  ) &
+}
+
+run_exec() {
+  cp "/mnt/exec-$1.sh" "/run/bf/exec-$1.sh"
+  nsenter -t "$(program_pid)" -m -p -F chroot "$R" /.bf/sh "/.bf/exec-$1.sh" </dev/null >"/mnt/exec-$1.out" 2>&1 3<&- 4>&-
+  code=$?
+  rm -f "/run/bf/exec-$1.sh"
+  say "exec-exit $1 $code"
+}
+
+# Writes a volume to the share when it changed since the last save.
+save() {
+  if [ -e "/run/saved-$1" ] && [ -z "$(find "/volumes/$1" -newer "/run/saved-$1" | head -n 1)" ]; then
+    say "unchanged $1"
+    return
+  fi
+  : >"/run/saving-$1"
+  if tar -cf "/mnt/volume-$1.tar" -C "/volumes/$1" .; then
+    mv "/run/saving-$1" "/run/saved-$1"
+    say "saved $1"
+  else
+    say "save-failed $1"
+  fi
+}
+
+# The program's mounts live in its own namespace, so this sees only the root file system.
+snapshot() {
+  if tar -cf /mnt/snapshot.tar -C "$R" .; then say snapshot-ready; else say snapshot-failed; fi
+}
+
+usage &
+say ready
+while read -r command argument <&3; do
+  case $command in
+    start) start ;;
+    signal) kill "-$argument" "$(program_pid)" 2>/dev/null ;;
+    exec) run_exec "$argument" & ;;
+    save) save "$argument" ;;
+    snapshot) snapshot ;;
+  esac
+done

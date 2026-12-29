@@ -15,10 +15,11 @@
  * connection is authenticated here, against this tab's logins and the caller
  * the port registry names, before it is relayed (pgAuthentication.ts).
  */
-import { createChannelPair, type ByteChannel, type ConnectionHandler, type HttpHandler, type UpgradeHandler, type SecurityContext, type ShieldReasonCode } from '@seanhogg/builderforce-webcontainers-core';
+import { createChannelPair, type ByteChannel, type ConnectionHandler, type HttpHandler, type UpgradeHandler, type SecurityContext, type ServiceResources, type ShieldReasonCode } from '@seanhogg/builderforce-webcontainers-core';
 import { authenticateConnection, type ConnectionAuthenticator } from './pgAuthentication.js';
 import type { DatabaseControl } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { WorkerLike } from '../node/processHost.js';
+import { engineResources, receiveUsage, type StampedReport } from '../node/processUsage.js';
 import { describeWorkerFailure } from '../workerFailure.js';
 import { RelayedChannels } from '../node/relayedChannels.js';
 import type { DatabaseLink, DatabaseOperation, FromDatabase } from './databaseProtocol.js';
@@ -90,6 +91,8 @@ export interface DatabaseHost extends DatabaseControl {
    * judges (page-side identity).
    */
   connect(caller?: SecurityContext): ByteChannel;
+  /** The database's measured CPU and memory; unavailable in a `follower`, whose database runs in another tab. */
+  resources(): ServiceResources;
   /** Close every connection, close PGlite (flushed; `terminate()` after `closeTimeoutMs`), release the database; resolves once it is free to claim again. */
   close(): Promise<void>;
   /** Stop at once: terminate the Worker, release the database. PGlite does not get to flush. */
@@ -97,6 +100,8 @@ export interface DatabaseHost extends DatabaseControl {
   /** Resolves with 0 once closed, 1 when the database failed, 137 when terminated (after the database is released). */
   readonly closed: Promise<number>;
 }
+
+const unmeasured = (reason: string): ServiceResources => ({ processes: 0, cpu: { available: false, reason }, memory: { available: false, reason } });
 
 const defaultLocks = () => (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
 
@@ -109,6 +114,7 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
 
   let link: DatabaseLink | undefined;
   let worker: WorkerLike | undefined;
+  let usage: StampedReport | undefined;
   let tabs: { close(): void } | undefined;
   let role: 'owner' | 'follower' = 'follower';
   const clients = new RelayedChannels('db-conn', (message) => link?.post(message));
@@ -192,6 +198,8 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
         calls.delete(message.callId);
         return message.ok ? pending?.resolve(message.value) : pending?.reject(new Error(message.message));
       }
+      case 'db-usage':
+        return; // read from the Worker's own link (becomeOwner)
       default:
         return clients.receive(message);
     }
@@ -213,6 +221,9 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
       void end(1, 'The database Worker failed.');
     };
     const base = workerLink(worker);
+    base.onMessage((message) => {
+      if (message.type === 'db-usage') usage = receiveUsage(usage, message.report);
+    });
     const mux = createLinkMux(base);
     attach(mux.subLink());
     base.post({ type: 'database-open', dataDir: options.dataDir, relaxedDurability: options.relaxedDurability, pgliteUrl: options.pgliteUrl, extensions: options.extensions, idleInTransactionTimeoutMs: options.idleInTransactionTimeoutMs });
@@ -261,6 +272,7 @@ export async function startDatabaseHost(options: DatabaseHostOptions): Promise<D
     booted: bootedPromise,
     closed,
     connect,
+    resources: () => (role === 'follower' ? unmeasured('The database runs in another tab.') : engineResources(usage)),
     query: (sql) => call({ op: 'query', sql }) as Promise<never>,
     export: () => call({ op: 'export' }) as Promise<Blob>,
     import: async (data) => void (await call({ op: 'import', data })),

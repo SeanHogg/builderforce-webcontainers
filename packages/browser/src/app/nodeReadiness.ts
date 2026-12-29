@@ -4,6 +4,7 @@
  * the runtime's in-runtime localhost — never the page's network.
  */
 import type { PortChange, RuntimeProcess, SecurityContext, ServerAddress } from '@seanhogg/builderforce-webcontainers-core';
+import type { ReadinessSpec } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { SpawnOptions } from '../node/processIdentity.js';
 import { sleep, within } from './asyncHelpers.js';
 import { exitWithin } from './stopService.js';
@@ -81,5 +82,39 @@ export async function untilHttpHealthy(host: NodeServiceHost, port: number, path
     if (signal.aborted) throw new Error(`Gave up waiting for http://localhost:${port}${path}.`);
     if (await probeHttp(host, port, path, Math.max(intervalMs * 4, 2000), as)) return;
     await sleep(intervalMs, signal);
+  }
+}
+
+/** What a started service shows of itself, for {@link untilReady}. */
+export interface ReadinessSignals {
+  /** The runtime's id, for the reason it cannot check a kind of readiness. */
+  runtime: string;
+  port?: number;
+  started: Promise<void>;
+  portOpen: Promise<void>;
+  exit: Promise<number>;
+  /** Resolves once `path` answers healthy; asked only after the port opened. */
+  healthy(path: string): Promise<void>;
+}
+
+/** Resolves when the service meets `readiness`; rejects with the reason it cannot. */
+export function untilReady(readiness: ReadinessSpec, { runtime, port, started, portOpen, exit, healthy }: ReadinessSignals): Promise<void> {
+  const exitsBefore = (what: string) =>
+    exit.then((code): never => {
+      throw new Error(`Exited with code ${code} before ${what}.`);
+    });
+  switch (readiness.kind) {
+    case 'port':
+      return Promise.race([portOpen, exitsBefore(`opening port ${port}`)]);
+    case 'http':
+      return Promise.race([portOpen.then(() => healthy(readiness.path)), exitsBefore(`answering ${readiness.path}`)]);
+    case 'exit-zero':
+      return exit.then((code) => {
+        if (code !== 0) throw new Error(`Exited with code ${code}.`);
+      });
+    case 'started':
+      return started;
+    case 'query':
+      return Promise.reject(new Error(`The ${runtime} runtime cannot check "query" readiness.`));
   }
 }

@@ -1,5 +1,6 @@
 import type { ByteChannel } from '@seanhogg/builderforce-webcontainers-core';
 import { mayConnectToDatabase, type Acceptance, type RuntimeProvider, type ServiceSpec } from '@seanhogg/builderforce-webcontainers-core/app';
+import { engineResources, receiveUsage, type StampedReport } from '../node/processUsage.js';
 import type { DatabaseServiceHost } from './pgliteProvider.js';
 
 export function acceptsValkeyService(service: ServiceSpec): Acceptance {
@@ -69,6 +70,7 @@ export function createValkeyProvider(host: DatabaseServiceHost): RuntimeProvider
       let listener: ReturnType<typeof host.listenTcp> | undefined;
       const sockets = new Set<ByteChannel>();
       let stopped = false;
+      let usage: StampedReport | undefined;
       const stop = (code: number, reason: string) => {
         if (stopped) return;
         stopped = true;
@@ -83,7 +85,8 @@ export function createValkeyProvider(host: DatabaseServiceHost): RuntimeProvider
       worker.onerror = event => stop(1, event.message ?? 'Redis worker exited.');
       worker.onmessage = event => {
         if (stopped) return;
-        const message = event.data as { type: string; message?: string };
+        const message = event.data as { type: string; message?: string; report?: unknown };
+        if (message.type === 'usage') { usage = receiveUsage(usage, message.report); return; }
         if (message.type === 'closed') return stop(0, 'Redis stopped.');
         if (message.type === 'error') return stop(1, message.message ?? 'Redis worker failed.');
         if (message.type !== 'ready') return;
@@ -102,7 +105,7 @@ export function createValkeyProvider(host: DatabaseServiceHost): RuntimeProvider
         name: JSON.stringify([context.projectId, service.id]), persistent: service.database!.persistent,
         password: passwordFor(service), maxMemoryMb: service.database!.maxMemoryMb ?? 64,
       } });
-      return { output, ready: () => ready, wait: () => done, url: () => undefined,
+      return { output, ready: () => ready, wait: () => done, url: () => undefined, resources: () => engineResources(usage),
         kill(signal) {
           if (stopped) return;
           if (signal === 'SIGKILL') return stop(137, 'Redis terminated.');

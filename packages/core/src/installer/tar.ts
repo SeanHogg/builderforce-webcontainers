@@ -1,9 +1,11 @@
 /**
- * A minimal tar reader: enough for npm tarballs. ustar headers with the `prefix`
- * field, pax extended headers (`path`, `linkpath`, `size`) and GNU long names.
+ * A minimal tar reader and writer: enough for npm tarballs and container image layers. Reads ustar headers with the
+ * `prefix` field, pax extended headers (`path`, `linkpath`, `size`, `uid`, `gid`, `mtime`) and GNU long names.
  * Everything else (devices, fifos) is skipped. Symlinks are surfaced as entries
  * so the caller can decide; npm tarballs essentially never contain them.
  */
+
+import { concatBytes } from '../system/httpHead.js';
 
 export interface TarEntry {
   path: string;
@@ -11,6 +13,13 @@ export interface TarEntry {
   data: Uint8Array;
   mode: number;
   linkpath?: string;
+  /** Owner; absent for root (0). */
+  uid?: number;
+  gid?: number;
+  /** Seconds since the epoch; absent for 0. */
+  mtime?: number;
+  /** A hard link to `linkpath`. Its `type` is `symlink`, as npm installs treat it. */
+  hardlink?: true;
 }
 
 const BLOCK = 512;
@@ -59,6 +68,11 @@ function isZeroBlock(bytes: Uint8Array, at: number): boolean {
   return true;
 }
 
+/** The owner and time fields worth keeping: zero is the default, so it is left out. */
+function ownerOf(uid: number, gid: number, mtime: number): Pick<TarEntry, 'uid' | 'gid' | 'mtime'> {
+  return { ...(uid ? { uid } : {}), ...(gid ? { gid } : {}), ...(mtime > 0 ? { mtime } : {}) };
+}
+
 export function untar(bytes: Uint8Array): TarEntry[] {
   const entries: TarEntry[] = [];
   let offset = 0;
@@ -71,6 +85,9 @@ export function untar(bytes: Uint8Array): TarEntry[] {
     if (isZeroBlock(bytes, offset)) break;
     const name = str(bytes, offset, 100);
     const mode = octal(bytes, offset + 100, 8);
+    const uid = octal(bytes, offset + 108, 8);
+    const gid = octal(bytes, offset + 116, 8);
+    const mtime = octal(bytes, offset + 136, 12);
     const headerSize = octal(bytes, offset + 124, 12);
     const typeflag = String.fromCharCode(bytes[offset + 156] || 48);
     const linkname = str(bytes, offset + 157, 100);
@@ -101,55 +118,74 @@ export function untar(bytes: Uint8Array): TarEntry[] {
 
     const path = merged.path ?? longName ?? (prefix ? `${prefix}/${name}` : name);
     const linkpath = merged.linkpath ?? longLink ?? linkname;
+    const owner = ownerOf(Number(merged.uid ?? uid), Number(merged.gid ?? gid), Math.floor(Number(merged.mtime ?? mtime)));
     pax = {};
     longName = undefined;
     longLink = undefined;
 
-    if (typeflag === '0' || typeflag === '\0' || typeflag === '7') entries.push({ path, type: 'file', data, mode });
-    else if (typeflag === '5') entries.push({ path, type: 'directory', data: new Uint8Array(0), mode });
-    else if (typeflag === '2') entries.push({ path, type: 'symlink', data: new Uint8Array(0), mode, linkpath });
-    else if (typeflag === '1') entries.push({ path, type: 'symlink', data: new Uint8Array(0), mode, linkpath }); // hard link: same treatment
+    const empty = new Uint8Array(0);
+    if (typeflag === '0' || typeflag === '\0' || typeflag === '7') entries.push({ path, type: 'file', data, mode, ...owner });
+    else if (typeflag === '5') entries.push({ path, type: 'directory', data: empty, mode, ...owner });
+    else if (typeflag === '2') entries.push({ path, type: 'symlink', data: empty, mode, linkpath, ...owner });
+    else if (typeflag === '1') entries.push({ path, type: 'symlink', data: empty, mode, linkpath, hardlink: true, ...owner });
   }
   return entries;
 }
 
-/** Write a tar archive (ustar). Used by tests to build fixture tarballs. */
-export function tar(files: Record<string, string | Uint8Array>): Uint8Array {
-  const encoder = new TextEncoder();
+const encoder = new TextEncoder();
+const NAME_BYTES = 100;
+const TYPE_FLAGS = { file: '0', directory: '5', symlink: '2' } as const;
+const HARD_LINK_FLAG = '1';
+/** GNU's long-name records rather than pax ones: BusyBox `tar` reads the first and skips the second. */
+const LONG_NAME_FLAG = 'L';
+const LONG_LINK_FLAG = 'K';
+
+function headerBlock(name: Uint8Array, link: Uint8Array, typeflag: string, size: number, entry: Pick<TarEntry, 'mode' | 'uid' | 'gid' | 'mtime'>): Uint8Array {
+  const header = new Uint8Array(BLOCK);
+  const put = (value: string | Uint8Array, at: number, length: number) => header.set((typeof value === 'string' ? encoder.encode(value) : value).subarray(0, length), at);
+  const octalField = (value: number, at: number, length: number) => put(`${value.toString(8).padStart(length - 1, '0')}\0`, at, length);
+  put(name, 0, NAME_BYTES);
+  octalField(entry.mode & 0o7777, 100, 8);
+  octalField(entry.uid ?? 0, 108, 8);
+  octalField(entry.gid ?? 0, 116, 8);
+  octalField(size, 124, 12);
+  octalField(entry.mtime ?? 0, 136, 12);
+  put('        ', 148, 8);
+  put(typeflag, 156, 1);
+  put(link, 157, NAME_BYTES);
+  put('ustar\u000000', 257, 8);
+  let sum = 0;
+  for (const byte of header) sum += byte;
+  put(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8);
+  return header;
+}
+
+const padding = (length: number) => new Uint8Array((BLOCK - (length % BLOCK)) % BLOCK);
+
+function longRecord(typeflag: string, value: Uint8Array): Uint8Array[] {
+  const data = new Uint8Array(value.length + 1); // NUL-terminated
+  data.set(value);
+  return [headerBlock(encoder.encode('././@LongLink'), new Uint8Array(0), typeflag, data.length, { mode: 0 }), data, padding(data.length)];
+}
+
+/** Write a tar archive: modes, owners, times, symbolic and hard links, and names of any length. */
+export function writeTar(entries: Iterable<TarEntry>): Uint8Array {
   const chunks: Uint8Array[] = [];
-  for (const [path, contents] of Object.entries(files)) {
-    const data = typeof contents === 'string' ? encoder.encode(contents) : contents;
-    const header = new Uint8Array(BLOCK);
-    const put = (text: string, at: number, length: number) => header.set(encoder.encode(text).subarray(0, length), at);
-    let name = path;
-    let prefix = '';
-    if (encoder.encode(path).length > 100) {
-      const cut = path.lastIndexOf('/', 155);
-      prefix = path.slice(0, cut);
-      name = path.slice(cut + 1);
-    }
-    put(name, 0, 100);
-    put('0000644\0', 100, 8);
-    put('0000000\0', 108, 8);
-    put('0000000\0', 116, 8);
-    put(data.length.toString(8).padStart(11, '0') + '\0', 124, 12);
-    put('00000000000\0', 136, 12);
-    put('        ', 148, 8);
-    header[156] = 48; // '0'
-    put('ustar\0', 257, 6);
-    put('00', 263, 2);
-    put(prefix, 345, 155);
-    let sum = 0;
-    for (const byte of header) sum += byte;
-    put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
-    chunks.push(header, data, new Uint8Array((BLOCK - (data.length % BLOCK)) % BLOCK));
+  for (const entry of entries) {
+    const name = encoder.encode(entry.type === 'directory' && !entry.path.endsWith('/') ? `${entry.path}/` : entry.path);
+    const link = encoder.encode(entry.linkpath ?? '');
+    if (name.length > NAME_BYTES) chunks.push(...longRecord(LONG_NAME_FLAG, name));
+    if (link.length > NAME_BYTES) chunks.push(...longRecord(LONG_LINK_FLAG, link));
+    const data = entry.type === 'file' ? entry.data : new Uint8Array(0);
+    chunks.push(headerBlock(name, link, entry.hardlink ? HARD_LINK_FLAG : TYPE_FLAGS[entry.type], data.length, entry), data, padding(data.length));
   }
   chunks.push(new Uint8Array(BLOCK * 2));
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
+  return concatBytes(chunks);
+}
+
+/** Write a tar archive of plain files. */
+export function tar(files: Record<string, string | Uint8Array>): Uint8Array {
+  return writeTar(
+    Object.entries(files).map(([path, contents]) => ({ path, type: 'file' as const, mode: 0o644, data: typeof contents === 'string' ? encoder.encode(contents) : contents })),
+  );
 }

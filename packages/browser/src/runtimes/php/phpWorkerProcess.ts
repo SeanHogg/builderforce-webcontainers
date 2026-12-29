@@ -21,6 +21,7 @@ import type { HostToWorker, StartMessage, WorkerToHost } from '../../node/protoc
 import { createWorkerDialer } from '../../node/workerConnections.js';
 import { createInterpreterProcess, type InterpreterContext, type InterpreterOutcome } from '../interpreterProcess.js';
 import { mapInvocationPaths, parsePhpCommand, phpSurroundings, type PhpInvocation } from './phpCommand.js';
+import { wasmHeapBytes } from '../emscripten/wasmHeap.js';
 import { trackWrappedFsWrites } from '../emscripten/wrappedFsWrites.js';
 import { applyOpsToPhp, copyIntoPhp, toPhpPath } from './phpFs.js';
 import { checkPhpVersion, type LoadedPhp, type PhpLoadOptions } from './phpLoader.js';
@@ -30,6 +31,8 @@ import { installPhpSockets, type Dial } from './phpSockets.js';
 
 export interface PhpWorkerProcessDeps {
   post(message: WorkerToHost): void;
+  /** This process has the realm to itself (true in a real Worker). */
+  ownsRealm?: boolean;
   /** A fresh PHP (`loadPhpRuntime` in a Worker; `@php-wasm/node` in tests). */
   loadPhp(options: PhpLoadOptions): Promise<LoadedPhp>;
   /** Virtual TCP for PHP's sockets. Default: the process protocol's dialled connections. */
@@ -44,11 +47,13 @@ export function createPhpWorkerProcess(deps: PhpWorkerProcessDeps): { receive(me
   const dialer = deps.dial ? undefined : createWorkerDialer(deps.post);
   const dial: Dial = deps.dial ?? ((port) => dialer!.dial(port));
   let host = 'localhost';
+  let loaded: LoadedPhp | undefined;
 
   return createInterpreterProcess(deps.post, (context) => {
     /** PHP up, sockets on virtual TCP, the runtime library in, the project copied in and tracked. */
     async function boot(message: StartMessage, staging: VirtualFileSystem): Promise<LoadedPhp> {
       const php = await deps.loadPhp({ baseUrl: message.php?.baseUrl, phpVersion: checkPhpVersion(message.php?.phpVersion) });
+      loaded = php;
       installPhpSockets(php.module, dial);
       installRuntimeLibrary(php.module.FS);
       copyIntoPhp(staging, php.module.FS);
@@ -89,6 +94,7 @@ export function createPhpWorkerProcess(deps: PhpWorkerProcessDeps): { receive(me
         return { ok: true, port: invocation.kind === 'serve' ? invocation.server.port : undefined, run: (staging) => run(message, invocation, staging, context) };
       },
       receive: (message) => !!dialer?.receive(message),
+      wasmBytes: () => wasmHeapBytes(loaded?.module),
     };
-  });
+  }, deps);
 }

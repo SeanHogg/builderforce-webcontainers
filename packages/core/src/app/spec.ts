@@ -55,6 +55,39 @@ export interface DatabaseSpec {
 /** The Postgres extensions a database provider can load; the manifest refuses any other. A provider registers its loader for each. */
 export const POSTGRES_EXTENSIONS: readonly string[] = ['vector'];
 
+/** What a `container` service runs. Exactly one of `image` and `build`. */
+export interface ContainerSpec {
+  /** `redis:alpine`, `ghcr.io/owner/app:1`. It needs a `linux/386` build. */
+  image?: string;
+  build?: ContainerBuildSpec;
+  /** The port the program listens on inside the container. Default: the service's `port`. */
+  containerPort?: number;
+  /** Volume name to absolute path in the container; its files outlive the container. */
+  volumes?: Record<string, string>;
+  limits?: ContainerLimits;
+}
+
+export interface ContainerBuildSpec {
+  /** Project-relative directory `COPY` reads. Default: the service's `root`. */
+  context?: string;
+  /** Path below `context`. Default `Dockerfile`. */
+  dockerfile?: string;
+  /** Build this stage. Default: the last. */
+  target?: string;
+  args?: Record<string, string>;
+}
+
+export interface ContainerLimits {
+  /** The container's memory, its files included. */
+  memoryMb?: number;
+  /** Share of one core, above 0 up to 1. */
+  cpus?: number;
+}
+
+/** The runtime provider that runs containers. */
+export const CONTAINER_RUNTIME = 'container';
+export const CONTAINER_MEMORY_MB = { min: 64, max: 2048, default: 256 } as const;
+
 export interface ServiceSpec {
   /** Unique within the application: `web`, `api`, `db`. */
   id: string;
@@ -90,6 +123,8 @@ export interface ServiceSpec {
   restartPolicy?: RestartPolicy;
   /** Required for `database` services. */
   database?: DatabaseSpec;
+  /** Required on the `container` runtime. */
+  container?: ContainerSpec;
   /** Host-delivered resources this service uses. Not `dependsOn` — nothing to wait for. Browser-runtime seam only. */
   resourceUses?: readonly { id: string; type: 'ai' | 'connection' | 'object-storage' | 'queue'; models?: readonly string[] }[];
 }
@@ -122,6 +157,11 @@ export interface ApplicationSpec {
   env?: Record<string, string>;
   /** Path-prefix routing to services' ports (see {@link ApplicationIngress}). */
   ingress?: ApplicationIngress;
+}
+
+/** The limits a container is held to, defaults applied. */
+export function containerLimitsOf(container: ContainerSpec): Required<ContainerLimits> {
+  return { memoryMb: container.limits?.memoryMb ?? CONTAINER_MEMORY_MB.default, cpus: container.limits?.cpus ?? 1 };
 }
 
 /** The readiness a service is held to, defaults applied. */

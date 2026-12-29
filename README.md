@@ -19,6 +19,7 @@ canvas previews, and it is built to be forked.
 |---|---|
 | [`@seanhogg/builderforce-webcontainers-core`](packages/core) | The runtime-agnostic half, testable in Node: virtual file system, dev server, module resolution, production build, npm installer, process kernel, app manifest, application and environment view, and the capability and agent contracts |
 | [`@seanhogg/builderforce-webcontainers`](packages/browser) | The browser runtime: previews in an iframe through a service worker, Node processes and a shell, multi-service applications (Node, Python, PHP, .NET, Rust, Workers), databases, agents, recovery and the local launcher. Compiles with esbuild-wasm. |
+| [`@seanhogg/builderforce-linux-image`](packages/linux-image) | The Linux kernel and tools that containers start from. Needed only for [containers](#containers). |
 | [`@seanhogg/builderforce-webcontainers-dotnet`](packages/browser/README.md#net) | The .NET runtime files (one runtime per supported major) a host serves so `dotnet` services can run. Needed only for .NET apps. |
 
 ## Where this fits
@@ -50,6 +51,7 @@ Entry points are subpaths of `@seanhogg/builderforce-webcontainers`; `.` is the 
 | Type-check, with optional ESLint | `./check` | [Type-checking](#type-checking) |
 | Node programs and servers, npm / pnpm / yarn installs, the `bfsh` shell | `runtime.run()` | [Node.js, npm and a terminal](#nodejs-npm-and-a-terminal) |
 | Multi-service applications in Node, Python, PHP, .NET, Rust and Workers | `./app` | [Applications](packages/browser/README.md#applications-the-app-subpath) |
+| Linux containers from public images or a Dockerfile, without Docker | `./containers`, `./launcher/server` | [Containers](#containers) |
 | Postgres (PGlite, with pgvector), Valkey and S3-style storage | `./app` | [Databases](packages/browser/README.md#databases-pglite) · [State and persistence](#state-and-persistence) |
 | The environment view: services, topology and diagnostics as plain data | `./app` | [The environment view](packages/browser/README.md#the-environment-view-appview) |
 | Agents, workforce and child runtimes | `./agents` | [Autonomous agents](#autonomous-agents-inside-the-environment) |
@@ -231,6 +233,7 @@ project, use [`diagnostics()`](packages/browser/README.md#diagnostics).
 | Blocked-request reports | `runtime.onCspViolation(listener)`: the directive and origin the preview's CSP blocked, no paths ([Preview origin headers](packages/browser/README.md#preview-origin-headers)) | — |
 | Production build, type-check | In the browser: `runtime.build()`, `createChecker()` | Via `npm run build` / `tsc` in the container |
 | Node.js programs and servers, `npm install`, shell | Yes: one Web Worker per process, still no COOP/COEP (limits in [ROADMAP](ROADMAP.md)) | Yes |
+| Linux container images | Yes: public `linux/386` images and Dockerfiles, each in a virtual machine in the page ([limits](#containers)) | — |
 | Autonomous agents with scoped MCP tools | Yes: declared by role, allowlisted tools, typed refusals ([details](#autonomous-agents-inside-the-environment)) | — |
 
 
@@ -801,6 +804,61 @@ service) and the handoff serves neither the whole project nor a directory holdin
 another application. While one application's handoff is live, another
 application's is refused and reported (`ingress.handoff_conflict`): the first
 keeps the shared preview until it ends.
+
+## Containers
+
+A service with `"runtime": "container"` runs a Linux image from a public registry, or one built from the project's
+Dockerfile, in the page. Docker takes no part: each container is a small virtual machine
+([v86](https://github.com/copy/v86), a PC emulator) in its own Web Worker, with its own Linux kernel.
+
+```json
+{
+  "version": 1,
+  "name": "shop",
+  "services": {
+    "cache": {
+      "runtime": "container",
+      "port": 6379,
+      "container": { "image": "redis:alpine", "volumes": { "data": "/data" }, "limits": { "memoryMb": 192 } }
+    },
+    "site": {
+      "runtime": "container",
+      "port": 8080,
+      "container": { "build": { "context": "site" }, "containerPort": 80 }
+    },
+    "api": { "runtime": "node", "command": "node server.js", "port": 3000, "dependsOn": ["cache"] }
+  }
+}
+```
+
+| `container` field | What it does |
+|---|---|
+| `image` | A public image on Docker Hub, `ghcr.io`, `quay.io`, `public.ecr.aws` or `mcr.microsoft.com`. Every layer is checked against its digest. Give it this or `build`. |
+| `build` | `context` (default the service's `root`), `dockerfile`, `target` and `args`. `.dockerignore` is honoured, and `.env` files are never copied in. The result is kept until a file in the context changes. |
+| `containerPort` | The port the program listens on. Default: the service's `port`. |
+| `volumes` | Volume name to absolute path. Kept in the browser's IndexedDB, for one tab at a time. |
+| `limits` | `memoryMb` (64 to 2048, default 256; the image's files count towards it) and `cpus` (above 0, up to 1). |
+
+`command` and `args` replace the image's own arguments, as in Docker. Other services reach the container at
+`localhost:<port>`. The container reaches the services in its `dependsOn` by their names. The launcher shows each
+container's image, CPU and memory on its card.
+
+This needs `@seanhogg/builderforce-linux-image`, an optional dependency that holds the kernel. Without it, a container
+service fails with that reason.
+
+**Limits**
+
+- 32-bit x86 only, so the image needs a `linux/386` build. `redis`, `nginx`, `postgres`, `alpine` and `debian` have one.
+  The official `node` image has none: Node apps keep `"runtime": "node"`.
+- One virtual CPU, and slower than native. On the development PC the Linux system starts in about 5 seconds and uses
+  about 50 MB of a 128 MB container before the image's files.
+- Public images with gzip layers only, up to 512 MB compressed.
+- No HTTPS from inside. `apk` and `apt-get` work, because the launcher downloads for them. `apt-get` is slow: `update`
+  and the install of two small packages took about 2.5 minutes on the same PC. `npm install` and
+  `pip install` do not. The manifest's `egress` hosts can be reached on port 80.
+- A container cannot depend on a service that uses port 80.
+- Volumes are saved every 10 seconds and when the program ends. Closing the tab loses what was written after the last save.
+- `RUN` with a here-document or `--mount`, and `ADD` of a URL, are refused with the Dockerfile's line number.
 
 ## Launcher manifest
 

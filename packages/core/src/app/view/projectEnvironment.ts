@@ -3,7 +3,7 @@
  * order with state, what each waits for, the dependency edges, issues and freshness. A pure function over plain
  * data, so the launcher page, the web frontend and a container target all draw the same picture.
  */
-import { readinessOf, roleOf, type ServiceSpec } from '../spec.js';
+import { containerLimitsOf, readinessOf, roleOf, type ServiceSpec } from '../spec.js';
 import { isFinishedTask, orderServices } from './serviceOrder.js';
 import type { EnvironmentEdge, EnvironmentSnapshot, EnvironmentView, ServiceStateInput, ServiceView } from './types.js';
 
@@ -34,6 +34,9 @@ function viewOf(spec: ServiceSpec, reported: ServiceStateInput | undefined, know
     restarts: reported?.restarts ?? 0,
     ...(exitCode !== undefined ? { exitCode } : {}),
     ...(reported?.lastError ? { lastError: reported.lastError } : {}),
+    ...(reported?.resources ? { resources: reported.resources } : {}),
+    ...(spec.container?.image ? { image: spec.container.image } : {}),
+    ...(spec.container ? { limits: containerLimitsOf(spec.container) } : {}),
     dependsOn: [...new Set(spec.dependsOn ?? [])].filter((id) => known.has(id)),
     waitingOn: [],
   };

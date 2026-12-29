@@ -4,6 +4,7 @@
  * launcher page (`dist/launcher/page.js`) reads. Pure types and constants, shared
  * by both sides, so neither spells a path or a header twice.
  */
+import type { ImageConfig, ImageDescriptor } from '@seanhogg/builderforce-webcontainers-core/containers';
 import type { ManifestIssue } from '@seanhogg/builderforce-webcontainers-core/manifest';
 import { PREVIEW_ID } from '../protocol.js';
 import type { LaunchPluginInfo } from './plugin.js';
@@ -36,6 +37,38 @@ export const LAUNCH_PATHS = {
   /** `GET` (server-sent events): the host's commands to the page (environmentProtocol.ts). */
   commands: '/__bf/commands',
 } as const;
+
+/** The container API's paths (server/containerRoutes.ts), behind the same token. */
+export const CONTAINER_PATHS = {
+  /** `GET ?ref=`: a {@link ResolvedImage}. */
+  resolve: '/__bf/images/resolve',
+  /** `GET ?ref=&digest=`: one compressed layer. */
+  layer: '/__bf/images/blob',
+  /** `GET ?file=`: one of {@link CONTAINER_BOOT_FILES}. */
+  boot: '/__bf/images/boot',
+  /** `POST` a {@link ContainerEgressRequest}: one `GET` a container makes on port 80. */
+  egress: '/__bf/container-egress',
+} as const;
+
+/** The files a container's virtual machine starts from, named as the Linux image package names them. */
+export const CONTAINER_BOOT_FILES = ['vmlinuz', 'initramfs.gz', 'seabios.bin', 'vgabios.bin', 'v86.wasm'] as const;
+export type ContainerBootFile = (typeof CONTAINER_BOOT_FILES)[number];
+
+/** A pulled image's settings and layers, lowest first. */
+export interface ResolvedImage {
+  /** The digest of its `linux/386` manifest. */
+  digest: string;
+  config: ImageConfig;
+  layers: ImageDescriptor[];
+}
+
+export interface ContainerEgressRequest {
+  url: string;
+  headers?: Record<string, string>;
+}
+
+/** Whether this launch can run containers, or why not. */
+export type LaunchContainers = { available: true } | { available: false; reason: string };
 
 /** The largest `/__bf/report` body the launcher reads. */
 export const MAX_REPORT_BYTES = 1024 * 1024;
@@ -79,6 +112,9 @@ export interface AiRelayEnvelope {
 
 /** Where the runtime's files are served on every preview origin (the relay's and each application's). */
 export const PREVIEW_SCRIPT_PREFIX = '/__bfwc/';
+
+/** Where the page starts a container's Worker from: the host page's own origin, never a preview's. */
+export const CONTAINER_WORKER_PATH = `${PREVIEW_SCRIPT_PREFIX}container-worker.js`;
 
 /**
  * The probe every preview origin answers the host page (204, readable by the page's
@@ -175,6 +211,8 @@ export interface LaunchInfo {
    */
   frameAncestors?: string[];
   dotnet: LaunchDotnet;
+  /** Absent from a launcher older than containers. */
+  containers?: LaunchContainers;
   /** The host supplies a model relay at {@link LAUNCH_PATHS.ai}: the page then runs `ai` resources through it. */
   aiRelay: boolean;
   /** The host supplies a live-source read at {@link LAUNCH_PATHS.source}; absent or false: the page's relay has no `fetchSource`, so a live source is unavailable (not failed). */

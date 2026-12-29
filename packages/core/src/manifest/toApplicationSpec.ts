@@ -8,7 +8,7 @@
  * without it. Jobs the target cannot run yet are a warning, not a decline.
  * The produced spec goes through `validateSpec`, whose issues pass through.
  */
-import type { ReadinessSpec, ServiceSpec, ApplicationSpec } from '../app/spec.js';
+import { CONTAINER_RUNTIME, type ReadinessSpec, type ServiceSpec, type ApplicationSpec } from '../app/spec.js';
 import { validateSpec } from '../app/validateSpec.js';
 import { JOB_CAPABILITIES, resourceCapability } from './capabilities.js';
 import { parseDuration } from './duration.js';
@@ -21,7 +21,7 @@ import type { AppManifest, ManifestReadiness, ManifestService, ResolvedEnvironme
 import { validateManifest } from './validate.js';
 
 export interface DeclinedResource {
-  /** The resource id. */
+  /** The resource's id, or the service's (a container on a target that runs none). */
   id: string;
   /** Why the target does not host it, from the capability matrix. */
   reason: string;
@@ -93,8 +93,9 @@ function applicationService(id: string, service: ManifestService, environment: R
   };
   if (service.role) spec.role = service.role;
   if (service.root) spec.root = service.root;
-  if (service.command) Object.assign(spec, serviceCommand(id, service, environment.target, issues));
+  if (service.command) Object.assign(spec, serviceCommand(id, { ...service, command: service.command }, environment.target, issues));
   else if (service.args) spec.args = [...service.args];
+  if (service.container) spec.container = structuredClone(service.container);
   if (service.port !== undefined) spec.port = service.port;
   if (dependsOn.length > 0) spec.dependsOn = dependsOn;
   if (service.reads && service.reads.length > 0) spec.reads = [...service.reads];
@@ -193,7 +194,10 @@ export function toApplicationSpec(manifest: AppManifest, envName: string, option
     }
   }
 
-  for (const [id, service] of active) specServices.push(applicationService(id, service, environment, databaseIds, resources, issues));
+  for (const [id, service] of active) {
+    if (service.runtime === CONTAINER_RUNTIME && environment.target !== 'browser') declined.push({ id, reason: `The ${environment.target} target does not run container services; only the browser target does.` });
+    else specServices.push(applicationService(id, service, environment, databaseIds, resources, issues));
+  }
 
   const jobs = isRecord(resolved.jobs) ? Object.keys(resolved.jobs) : [];
   for (const [id, job] of Object.entries(resolved.jobs ?? {})) issues.push(...jobCommandIssues(id, job, services, environment.target));

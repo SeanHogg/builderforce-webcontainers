@@ -1,5 +1,5 @@
 /**
- * One service's card: its state, port, restarts and last error, with Restart, Stop or Start, and Logs.
+ * One service's card: its state, port, restarts, CPU, memory and last error, with Restart, Stop or Start, and Logs.
  * A previewable card (see `previewTarget.ts`) is also the preview's switch: its head is
  * a toggle button (`aria-pressed`, Enter/Space), and a click anywhere on the card
  * outside its buttons does the same. The action buttons never switch the preview.
@@ -11,10 +11,11 @@ import { ACTIVE_STATES } from '@seanhogg/builderforce-webcontainers-core/app';
 import type { ServiceErrorView, ServiceView } from '@seanhogg/builderforce-webcontainers-core/app/view';
 import { formatLabel, type LauncherLabels } from '../../labels.js';
 import { el } from './dom.js';
+import { createServiceUsage } from './serviceUsage.js';
 import { stateText } from './serviceText.js';
 
 /** What a card draws: a `ServiceView` from the environment projection (`projectLauncherEnvironment`), with its `lastError`. */
-export type CardService = Pick<ServiceView, 'id' | 'runtime' | 'state' | 'restarts' | 'port'> & { lastError?: ServiceErrorView };
+export type CardService = Pick<ServiceView, 'id' | 'runtime' | 'state' | 'restarts' | 'port'> & Partial<Pick<ServiceView, 'image' | 'limits' | 'resources'>> & { lastError?: ServiceErrorView };
 
 export interface ServiceCardOptions {
   labels: LauncherLabels;
@@ -76,8 +77,10 @@ export function createServiceCard(service: CardService, options: ServiceCardOpti
     el('div', { className: 'bf-service-meta' }, [
       service.port !== undefined && el('span', { text: formatLabel(labels.port, { port: service.port }) }),
       el('span', { text: formatLabel(labels.restarts, { count: service.restarts }) }),
+      service.image !== undefined && el('span', { text: formatLabel(labels.image, { image: service.image }) }),
       previewing && el('span', { className: 'bf-shown', text: labels.shownInPreview }),
     ]),
+    createServiceUsage(service, labels),
     lastError && el('p', { className: 'bf-service-error', text: `${lastError.phase}: ${lastError.message}` }),
     el('div', { className: 'bf-actions' }, [restart, stopButton, startButton, logs]),
   ]);
