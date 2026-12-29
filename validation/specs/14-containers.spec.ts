@@ -66,11 +66,11 @@ test.describe('14 Containers', () => {
 
   test('a Dockerfile builds and runs', async ({ page }) => {
     await open(page, {
-      Dockerfile: 'FROM busybox:musl\nRUN echo "built in the page" > /www.txt\nCOPY index.html /www/\nRUN cat /www.txt >> /www/index.html\nCMD ["httpd", "-f", "-p", "8080", "-h", "/www"]\n',
+      Dockerfile: 'FROM busybox:musl\nRUN mkdir /www && adduser -D web && chown web /www\nWORKDIR /www\nCOPY --chown=web index.html .\nUSER web\nRUN echo "built in the page by $(id -un)" >> index.html\nCMD ["httpd", "-f", "-p", "8080"]\n',
       'index.html': '<h1>from the project</h1>',
-      'builderforce.json': JSON.stringify({ version: 1, name: 'demo', services: { web: { runtime: 'container', port: 8080, role: 'frontend', readiness: { http: '/' }, container: { build: {}, limits: { memoryMb: 128 } } } } }),
+      'builderforce.json': JSON.stringify({ version: 1, name: 'demo', services: { web: { runtime: 'container', port: 8080, role: 'frontend', readiness: { http: '/' }, container: { build: { context: '.' }, limits: { memoryMb: 128 } } } } }),
     });
-    await expect(preview(page)).toContainText('built in the page', { timeout: 120_000 });
+    await expect(preview(page)).toContainText('built in the page by web', { timeout: 120_000 });
     await expect(preview(page)).toContainText('from the project');
   });
 });

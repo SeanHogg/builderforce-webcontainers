@@ -87,7 +87,8 @@ describe('the container API', () => {
   it('downloads from package mirrors and the manifest’s egress only, over https and without cookies', async () => {
     const fetchImpl = registryOf({ 'https://dl-cdn.alpinelinux.org/a': () => new Response('package'), 'https://files.example/b': () => new Response('listed') });
     const base = await api(fetchImpl, ['https://files.example']);
-    expect(await (await egress(base, 'http://dl-cdn.alpinelinux.org/a')).text()).toBe('package');
+    const answer = await egress(base, 'http://dl-cdn.alpinelinux.org/a');
+    expect([answer.headers.get('content-type'), await answer.text()]).toEqual(['application/octet-stream', 'package']);
     expect(await (await egress(base, 'http://files.example/b')).text()).toBe('listed');
     const sent = vi.mocked(fetchImpl).mock.calls.map(([, init]) => [...new Headers(init!.headers).keys()]);
     expect(sent).toEqual([['accept'], ['accept']]);

@@ -121,6 +121,8 @@ describe('projectReadOf', () => {
     expect(projectReadOf(spec([{ root: '/api' }, {}]), 0).only).toBe(false);
     expect(projectReadOf(spec([{ root: '/api' }, { root: '/' }]), 0).only).toBe(false);
     expect(projectReadOf(spec([{ root: '/api' }]), 1).only).toBe(false);
+    expect(projectReadOf(spec([{ root: '/api' }, { container: { build: { context: '.' } } }]), 0).only).toBe(false);
+    expect(projectReadOf(spec([{ container: { build: { context: 'site' } } }]), 0)).toEqual({ first: ['/site'], only: true });
   });
 });
 

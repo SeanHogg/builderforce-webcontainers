@@ -1,6 +1,6 @@
 /**
  * Builds an image from a Dockerfile, in the container's own Worker. `COPY` and settings change the root file system in
- * memory; each run of consecutive `RUN` lines executes in one virtual machine, whose files are read back afterwards.
+ * memory; `RUN` lines with no `COPY`, `WORKDIR` or `USER` between them share one virtual machine, whose files are read back afterwards.
  */
 import {
   applyLayers, effectiveCommand, expandWord, globToRegExp, guestScript, imageEnv, parseDockerfile, placeEntry, resolveGuestUser, resolveInRootfs, untar,
@@ -14,6 +14,8 @@ import { unpackImage } from './unpackImage.js';
 
 const DEFAULT_SHELL = ['/bin/sh', '-c'];
 const IDLE = ['/.bf/busybox', 'sleep', '2147483647'];
+/** Settings that depend on the files earlier `RUN` lines leave: the folder one made, the user one added. */
+const READS_FILES: ReadonlySet<DockerfileInstruction['kind']> = new Set(['WORKDIR', 'USER']);
 /** Paths the machine makes for itself. */
 const MACHINE_PATHS: ReadonlySet<string> = new Set(['.bf']);
 const EMPTY_BASE = 'scratch';
@@ -35,6 +37,8 @@ export interface BuildHost {
 
 interface Stage extends BuiltImage {
   args: Record<string, string>;
+  /** This stage has a `CMD` of its own, which a later `ENTRYPOINT` keeps. */
+  hasOwnCommand?: boolean;
 }
 
 type RunInstruction = Extract<DockerfileInstruction, { kind: 'RUN' }>;
@@ -199,11 +203,12 @@ function applySetting(stage: Stage, instruction: SettingInstruction, input: Buil
       return;
     case 'CMD':
       settings.Cmd = commandOf(stage, instruction.command);
+      stage.hasOwnCommand = true;
       return;
     case 'ENTRYPOINT':
       settings.Entrypoint = commandOf(stage, instruction.command);
       // As in Docker, a new entry point drops the base image's arguments.
-      settings.Cmd = null;
+      if (!stage.hasOwnCommand) settings.Cmd = null;
       return;
   }
 }
@@ -241,11 +246,18 @@ export async function buildImage(input: BuildInput, host: BuildHost): Promise<Bu
   const built = new Map<string, Stage>();
   const context = contextTree(input.files);
   /** An image named by `FROM` or `COPY --from` that is not a stage. */
-  const pulled = async (name: string): Promise<Stage> => {
+  const pull = async (name: string): Promise<Stage> => {
     if (name === EMPTY_BASE) return { rootfs: new Map(), settings: {}, args: {} };
     host.log(`Pulling ${name}\n`);
     const image = await host.pull(name);
     return { rootfs: await unpackImage(image), settings: cloneSettings(image.config.config), args: {} };
+  };
+  /** Each image is downloaded and unpacked once, however many lines name it. A stage copies it before changing it. */
+  const images = new Map<string, Promise<Stage>>();
+  const pulled = (name: string): Promise<Stage> => {
+    const image = images.get(name) ?? pull(name);
+    images.set(name, image);
+    return image;
   };
 
   let result: Stage | undefined;
@@ -268,7 +280,10 @@ export async function buildImage(input: BuildInput, host: BuildHost): Promise<Bu
           const source = expandWord(instruction.from, variablesOf(stage));
           copyInto(stage, instruction, (built.get(source.toLowerCase()) ?? (await pulled(source))).rootfs, true);
         }
-      } else applySetting(stage, instruction, input, globalArgs);
+      } else {
+        if (READS_FILES.has(instruction.kind)) await flush();
+        applySetting(stage, instruction, input, globalArgs);
+      }
     }
     await flush();
     built.set(String(index), stage);

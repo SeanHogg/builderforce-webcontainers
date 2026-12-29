@@ -15,7 +15,8 @@ const PACKAGE_MIRRORS: readonly string[] = ['dl-cdn.alpinelinux.org', 'deb.debia
 const MAX_EGRESS_BYTES = 256 * 1024 * 1024;
 const EGRESS_TIMEOUT_MS = 5 * 60_000;
 const FORWARDED_REQUEST_HEADERS: readonly string[] = ['accept', 'range', 'if-modified-since', 'if-none-match'];
-const FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type', 'content-range', 'last-modified', 'etag'];
+/** Not `content-type`: a container's download never decides how the page's origin treats it. */
+const FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-range', 'last-modified', 'etag'];
 const HTTPS_ORIGIN = /^https:\/\/([^/:]+)$/;
 
 export interface ContainerRouteContext {
@@ -58,7 +59,6 @@ async function serveEgress(req: IncomingMessage, res: ServerResponse, context: C
   const allowed = [...PACKAGE_MIRRORS, ...context.egress().flatMap((origin) => HTTPS_ORIGIN.exec(origin)?.[1] ?? [])];
   const answer = await context.download({ ...request, allowsHost: (host) => allowed.some((pattern) => hostMatches(host, pattern)), maxBytes: MAX_EGRESS_BYTES, timeoutMs: EGRESS_TIMEOUT_MS, signal });
   const headers = Object.fromEntries(FORWARDED_RESPONSE_HEADERS.flatMap((name) => (answer.headers.has(name) ? [[name, answer.headers.get(name)!]] : [])));
-  // `apiHeaders` is spread last: a container's download never decides how the page's origin treats it.
   send(req, res, answer.status, { ...headers, ...BYTES }, answer.body);
 }
 

@@ -1,5 +1,5 @@
 /** Puts a root file system into a booted machine and starts a program in it; shared by a running container and a build. */
-import { mountTable, rootfsArchive, rootfsBytes, type RootFs } from '@seanhogg/builderforce-webcontainers-core/containers';
+import { mountTable, resolveInRootfs, rootfsArchive, rootfsBytes, type RootFs } from '@seanhogg/builderforce-webcontainers-core/containers';
 import { GUEST_ADDRESS, HOST_ADDRESS } from './guestNetwork.js';
 import type { Machine } from './machine.js';
 
@@ -40,10 +40,12 @@ export interface GuestProgram {
 }
 
 export async function startProgram(machine: Machine, { name, rootfs, script, hostNames = [], mounts = {}, volumes = {} }: GuestProgram): Promise<void> {
+  // The guest mounts from outside the container's root, where an image's absolute link (`/var/run`) would lead out of it.
+  const targets = Object.fromEntries(Object.entries(mounts).map(([volume, path]) => [volume, `/${resolveInRootfs(rootfs, path)}`]));
   const files: Record<string, string | Uint8Array> = {
     'rootfs.tar': rootfsArchive(withPackageDownloads(rootfs)),
     'start.sh': script,
-    mounts: mountTable(mounts),
+    mounts: mountTable(targets),
     hosts: `127.0.0.1 localhost\n${GUEST_ADDRESS} ${name}\n${HOST_ADDRESS} ${['host.containers.internal', ...hostNames].join(' ')}\n`,
     'resolv.conf': `nameserver ${HOST_ADDRESS}\n`,
     hostname: `${name}\n`,
