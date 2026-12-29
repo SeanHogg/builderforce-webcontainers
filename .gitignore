@@ -9,3 +9,4 @@ packages/browser/THIRD_PARTY_NOTICES
 *.tgz
 coverage/
 .claude/
+.universalcode/

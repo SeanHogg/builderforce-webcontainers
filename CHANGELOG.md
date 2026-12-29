@@ -532,7 +532,7 @@ the `state` capability.
 ## What's new in 2026.11.24
 
 Autonomous agents now run inside the environment. See
-[New in 2026.11.24](README.md#new-in-20261124-autonomous-agents-inside-the-environment).
+[Autonomous agents inside the environment](README.md#autonomous-agents-inside-the-environment).
 
 - **Manifest v1 `capabilities` and `agents`.** Agents are declared by role or
   workload, never by model id (`agent-model-id`). `capabilities.agents` sets the

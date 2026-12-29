@@ -17,14 +17,15 @@ canvas previews, and it is built to be forked.
 
 | Package | What it is |
 |---|---|
-| [`@seanhogg/builderforce-webcontainers-core`](packages/core) | The dev server, runtime-agnostic and testable in Node: virtual file system, module resolution, import rewriting, CSS/JSON/asset modules, project detection |
-| [`@seanhogg/builderforce-webcontainers`](packages/browser) | The browser runtime: boots the dev server in a page and serves it to an iframe through a service worker. Compiles with esbuild-wasm. |
+| [`@seanhogg/builderforce-webcontainers-core`](packages/core) | The runtime-agnostic half, testable in Node: virtual file system, dev server, module resolution, production build, npm installer, process kernel, app manifest, application and environment view, and the capability and agent contracts |
+| [`@seanhogg/builderforce-webcontainers`](packages/browser) | The browser runtime: previews in an iframe through a service worker, Node processes and a shell, multi-service applications (Node, Python, PHP, .NET, Rust, Workers), databases, agents, recovery and the local launcher. Compiles with esbuild-wasm. |
+| [`@seanhogg/builderforce-webcontainers-dotnet`](packages/browser/README.md#net) | The .NET runtime files (one runtime per supported major) a host serves so `dotnet` services can run. Needed only for .NET apps. |
 
 ## Where this fits
 
 Part of BuilderForce's **Idea → Make → Run → Measure → Reach** method ([definitions](https://github.com/SeanHogg/Builderforce.ai/blob/main/docs/specs/README.md)). This repo serves **Make** and **Run** as the foundational execution environment: one execution contract that browser, IDE, desktop and cloud hosts adapt to.
 
-- **Runtimes:** Node, Python, PHP, .NET and Rust.
+- **Runtimes:** Node, Python, PHP, .NET, Rust and Cloudflare Workers (`runtime: 'workers'`, see [the browser README](packages/browser/README.md#cloudflare-workers)).
 - **Manifest:** `builderforce.json` declares the application, its services and its capabilities.
 - **Security Shield tier:** ingress and egress policy and isolation, enforced before a preview boots.
 - **Marketing page:** [builderforce.ai/features/web-containers](https://builderforce.ai/features/web-containers).
@@ -38,31 +39,32 @@ Part of BuilderForce's **Idea → Make → Run → Measure → Reach** method ([
 - **Ship-ready output in the page.** `runtime.build()` produces a production build and `createChecker()` type-checks, with no server round-trip.
 - **Secure by default.** The Security Shield refuses unsafe preview setups before they boot, and relay mode isolates untrusted code on its own origin.
 
-## What's new (unreleased): the environment view
+## What it does
 
-`@seanhogg/builderforce-webcontainers-core/app/view` projects a running application into one plain
-`EnvironmentView` (`projectEnvironment`: services with state, what each waits for, edges, issues,
-freshness), lays its services out in layers for a diagram (`topologyLayout`) and writes its diagnostics
-as sections (`environmentReport`, `renderDiagnosticsText`). The launcher page now draws and reports from
-it, and `ApplicationRuntime` gains `stopService(id)` and `startService(id)` beside `restart(id)`, with
-Stop and Start buttons on the launcher's service cards. A finished one-off dependency is not run again
-by `startService`, unless `stopService` stopped it with its own dependency; Start on a finished one-off
-runs it again. See the
-[package README](packages/browser/README.md#the-environment-view-appview).
+Entry points are subpaths of `@seanhogg/builderforce-webcontainers`; `.` is the package root.
 
-## New in 2026.11.25 — stable application identity
+| Capability | Entry point | Read more |
+|---|---|---|
+| Instant preview with hot updates: Vite (React, Vue, Svelte), Create React App, Angular 17–20, static sites | `.` | [Quick start](#quick-start) · [Angular](packages/browser/README.md#angular) |
+| Production build in the page | `runtime.build()` | [Building for deployment](#building-for-deployment) |
+| Type-check, with optional ESLint | `./check` | [Type-checking](#type-checking) |
+| Node programs and servers, npm / pnpm / yarn installs, the `bfsh` shell | `runtime.run()` | [Node.js, npm and a terminal](#nodejs-npm-and-a-terminal) |
+| Multi-service applications in Node, Python, PHP, .NET, Rust and Workers | `./app` | [Applications](packages/browser/README.md#applications-the-app-subpath) |
+| Postgres (PGlite, with pgvector), Valkey and S3-style storage | `./app` | [Databases](packages/browser/README.md#databases-pglite) · [State and persistence](#state-and-persistence) |
+| The environment view: services, topology and diagnostics as plain data | `./app` | [The environment view](packages/browser/README.md#the-environment-view-appview) |
+| Agents, workforce and child runtimes | `./agents` | [Autonomous agents](#autonomous-agents-inside-the-environment) |
+| Checkpoint and resume | `./recovery` | [Recovery](packages/browser/README.md#recovery-the-recovery-subpath) |
+| Security events and origin isolation | `./security`, `./preview-headers` | [Security events](#security-events-securitysink) · [Relay mode](#isolating-the-preview-relay-mode) |
+| Run a local project from the command line | `./launcher/server`, `bfwc-launch` | [Local launcher](packages/browser/README.md#local-launcher-launcherserver-bfwc-launch) |
+| Self-hosted package proxy | `./package-proxy/server`, `bfwc-package-proxy` | [Package proxy](packages/browser/README.md#self-hosted-package-proxy) |
 
-Set a unique `name` for each application in a project's manifest or
-`ApplicationSpec`. The runtime derives `applicationId` from the project ID
-and name. Applications with identical services get distinct IDs, and each ID
-stays stable as services change. See the [upgrade notes](#upgrading-to-20261125)
-for the preview-origin change.
+Every subpath is listed in the [browser README](packages/browser/README.md#what-is-in-the-package).
+Release history: [CHANGELOG.md](CHANGELOG.md).
 
-## New in 2026.11.24: autonomous agents inside the environment
+## Autonomous agents inside the environment
 
-Agents no longer work on your app from the outside. Declare them in the
-project's `.builderforce/builderforce.json`, and they run inside the environment,
-next to the code, processes and services they work on.
+Declare agents in the project's `.builderforce/builderforce.json`, and they run
+inside the environment, next to the code, processes and services they work on.
 
 - **Declared by role, never by model.** Each entry under `agents` names a `role`
   (or a `workload`). The host's model router picks the model, so a declaration
@@ -179,6 +181,42 @@ Shield refuses to boot a preview on your page's own origin otherwise
 code your own user wrote, use [relay mode](#isolating-the-preview-relay-mode).
 
 
+## Performance
+
+Recorded results, not guarantees: they depend on the machine, the browser and the
+network. They predate release 2026.11.76. The full records are in [DONE.md](DONE.md).
+
+**In a real browser.** Recorded 2026-12-17 in headless Chromium 156 on Windows
+(22 threads, 32 GB), Next.js 14.2.15, median of 3 runs, warm spare worker on.
+
+| Measure | Result |
+|---|---|
+| Runtime boot, cold / warm | 1.5 s / 0.14 s |
+| Preview ready, cold / warm | 1.5 s / 0.18 s |
+| Next.js install | 6.0 s |
+| Next.js boot | 0.83 s |
+| Next.js first page | 6.2 s (range 5.9–7.6 s) |
+
+**Runtime overhead.** Recorded 2026-11-29 on an AMD Ryzen 7 7735HS (Windows 11,
+Node 26.13), median of 7 runs, warm spare worker on unless stated. These scripts run
+in Node with a stand-in for the browser's Worker, so they **exclude real browser
+thread start-up**.
+
+| Measure | Result |
+|---|---|
+| First process start with 100 / 1,000 / 10,000 files | 7.4 / 23.4 / 263.8 ms |
+| Repeat process start, same sizes | 0.66 / 0.39 / 0.43 ms |
+| Repeat process start without the warm spare, same sizes | 3.05 / 19.32 / 198.85 ms |
+| Page to server, 2 B / 1 MB GET | 0.84 / 2.60 ms |
+| First chunk of a streamed response | 0.32 ms |
+| WebSocket connect | 0.88 ms |
+| WebSocket round trip, 16 B / 64 KB | 0.18 / 5.67 ms |
+| 1 / 4 / 16 processes started together, all answered | 3.82 / 7.95 / 21.90 ms |
+
+To run the overhead scripts yourself, see
+[scripts/benchmark/README.md](scripts/benchmark/README.md). To measure your own
+project, use [`diagnostics()`](packages/browser/README.md#diagnostics).
+
 ## How it compares
 
 
@@ -193,11 +231,11 @@ code your own user wrote, use [relay mode](#isolating-the-preview-relay-mode).
 | Blocked-request reports | `runtime.onCspViolation(listener)`: the directive and origin the preview's CSP blocked, no paths ([Preview origin headers](packages/browser/README.md#preview-origin-headers)) | — |
 | Production build, type-check | In the browser: `runtime.build()`, `createChecker()` | Via `npm run build` / `tsc` in the container |
 | Node.js programs and servers, `npm install`, shell | Yes: one Web Worker per process, still no COOP/COEP (limits in [ROADMAP](ROADMAP.md)) | Yes |
-| Autonomous agents with scoped MCP tools | Yes (2026.11.24): declared by role, allowlisted tools, typed refusals ([details](#new-in-20261124-autonomous-agents-inside-the-environment)) | — |
+| Autonomous agents with scoped MCP tools | Yes: declared by role, allowlisted tools, typed refusals ([details](#autonomous-agents-inside-the-environment)) | — |
 
 
 It runs **frontend apps** (Vite with React, Vue or Svelte, Create React App,
-static sites), which it previews, builds for deployment and type-checks; and
+Angular 17–20, static sites), which it previews, builds for deployment and type-checks; and
 **Node programs**: `npm install` from the real registry, Node scripts and
 Express-style servers, and an interactive shell for a terminal. Framework dev
 servers run as the real thing: `next dev` serves a Next.js app from its own
@@ -572,7 +610,9 @@ if (saved) runtime.importZip(saved); // installed packages back in a moment
 else if ((await runtime.run('npm', ['install']).wait()) === 0) {
   await snapshots.save(key, runtime.exportZip({ include: ['node_modules', 'package-lock.json'], level: 1 }));
 }
-``` Console forwarding stops after
+```
+
+Console forwarding stops after
 1,000 messages per page load, so a logging loop cannot flood the host.
 
 ### State and persistence
@@ -595,7 +635,7 @@ host): `capabilities.state.durability`.
 
 `resolveStatePolicy(manifest)` returns the policy an environment runs with, and
 `resourcePersistent(persistent, durability)` returns a resource's setting.
-Both are exported from `/manifest`. In an `ephemeral` environment, a
+Both are exported from `@seanhogg/builderforce-webcontainers-core/manifest`. In an `ephemeral` environment, a
 `durable` value for `transcripts`, `checkpoints` or `tempFiles` is a validation
 error. It is not silently dropped.
 
@@ -765,7 +805,7 @@ keeps the shared preview until it ends.
 ## Launcher manifest
 
 `bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path] [--host address] [--lan]`
-(or `LocalLauncher` from `@seanhogg/builderforce-webcontainers-browser`) runs a project
+(or `createLocalLauncher` from `@seanhogg/builderforce-webcontainers/launcher/server`) runs a project
 from its `builderforce.json`. These optional top-level fields are the ones the launcher
 acts on. Each is additive to manifest v1, and a launcher option of the same name
 (`ingress`, `setup`, `startPage`, `egress`, `cdnPins`) replaces the manifest's field.
@@ -1009,9 +1049,12 @@ without changing your code, three things can break:
      in 2026.11.5, list your CDN's origin yourself);
    - whatever you list in `previewEgress`.
 
-   Everything else a previewed app loads or fetches is blocked: map tiles, web
-   fonts, public APIs, analytics. The app may render blank or half-styled. To
-   allow a source, list it in `previewEgress` as an https or wss origin. A `*.`
+   **In current releases** scripts, styles, images, fonts and media may load from
+   any `https:` origin. fetch, XHR, WebSocket and form posts stay limited to the
+   list above ([the full policy](packages/browser/README.md#preview-origin-headers)).
+
+   So a previewed app's calls to a public API or an analytics endpoint are
+   blocked until you allow them. To allow a source, list it in `previewEgress` as an https or wss origin. A `*.`
    wildcard is allowed. Paths are not. The runtime keeps at most 64 sources and
    silently drops anything else (an `http:` origin, a path, a keyword). The
    runtime adds the policy beside any CSP the app sets, so it can only tighten

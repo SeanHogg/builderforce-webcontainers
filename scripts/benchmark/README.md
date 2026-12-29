@@ -102,8 +102,8 @@ node <vite-node>/vite-node.mjs scripts/concurrency-bench.ts  # N Node processes 
 Set `BENCH_WARM=0` to turn off the primed spare Worker, so every spawn is cold
 (on by default, as in production). Compare runs only on the same machine and
 Node version: the output starts with the Node version and the warm-spare setting.
-Do not commit the numbers; the baseline values belong in DONE.md once someone
-has run the scripts.
+Do not commit raw result files. Record dated values and the machine in DONE.md,
+then update the Performance tables in the root and browser READMEs from that record.
 
 ## Chromium worker startup and snapshot memory
 

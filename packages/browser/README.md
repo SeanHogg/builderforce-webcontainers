@@ -2,11 +2,43 @@
 
 The browser runtime of
 [BuilderForce WebContainers](https://github.com/SeanHogg/builderforce-webcontainers):
-boot an in-browser dev server and preview the project in an iframe. No COOP/COEP
-headers, no session caps, MIT licensed.
+preview a project in an iframe, run its Node programs, and run whole multi-service
+applications (Node, Python, PHP, .NET, Rust, Workers, Postgres, Valkey) with agents
+inside, all in the page. No COOP/COEP headers, no session caps, MIT licensed.
+
+```bash
+npm install @seanhogg/builderforce-webcontainers
+```
+
+## What is in the package
+
+| Import | What it is |
+|---|---|
+| `@seanhogg/builderforce-webcontainers` | `startPreviewRuntime`: previews, builds, Node processes and the shell. See [Quick start](#quick-start) |
+| `…/check` | `createChecker`: TypeScript and optional ESLint checks in the page. See [Type-checking](../../README.md#type-checking) |
+| `…/app` | `startApplicationRuntime`, the runtime and database providers, jobs and schedules, the environment view. See [Applications](#applications-the-app-subpath) |
+| `…/agents` | Agents, workforce and child runtimes. See [Agents](#agents-the-agents-subpath) |
+| `…/recovery` | Runtime lease, checkpoint and resume. See [Recovery](#recovery-the-recovery-subpath) |
+| `…/manifest` | `locateManifest` and `manifestWritePath`: where a project's `builderforce.json` is. Parsing is in `…/app`. See [Launcher manifest](../../README.md#launcher-manifest) |
+| `…/ml` | Memory residency and prefetch for in-browser models. See [The `./ml` subpath](#the-ml-subpath) |
+| `…/security` | Security events, evidence redaction and `SHIELD_RULES`. See [Security events](../../README.md#security-events-securitysink) |
+| `…/preview-headers` | `previewHeaders` and the CSP builders a relay host serves. See [Preview origin headers](#preview-origin-headers) |
+| `…/source-guard` | One policy for read-only requests to live sources: https only, exact host allowlist, size cap, timeout, no redirects, no credentials |
+| `…/launcher/server` | `createLocalLauncher`. See [Local launcher](#local-launcher-launcherserver-bfwc-launch) |
+| `…/package-proxy/server` | `createPackageProxy`, `createPackageProxyServer`. See [Self-hosted package proxy](#self-hosted-package-proxy) |
+| `…/assets` | The relay page and worker scripts as strings, for a host that serves them itself |
+| `…/sw.js`, `…/relay.html`, `…/process-worker.js`, `…/python-worker.js`, `…/php-worker.js`, `…/dotnet-worker.js`, `…/rust-worker.js` | The files your origin serves. See [Assets fetched at runtime](../../README.md#assets-fetched-at-runtime) |
+| `…/check/worker.js`, `…/node/worker.js`, `…/runtimes/python/worker.js`, `…/runtimes/php/worker.js`, `…/runtimes/dotnet/worker.js`, `…/runtimes/rust/worker.js` | Worker modules the runtime starts itself |
+
+| Command | What it does |
+|---|---|
+| `bfwc-launch` | Runs a project folder in a local browser page. See [Local launcher](#local-launcher-launcherserver-bfwc-launch) |
+| `bfwc-package-proxy` | Runs the package proxy. See [Self-hosted package proxy](#self-hosted-package-proxy) |
 
 ## Where this fits
-Part of BuilderForce's **Idea → Make → Run → Measure → Reach** method ([definitions](https://github.com/SeanHogg/Builderforce.ai/blob/main/docs/specs/README.md)). This package serves **Make** and **Run**: the browser runtime that boots the dev server and previews the project in an iframe.
+Part of BuilderForce's **Idea → Make → Run → Measure → Reach** method ([definitions](https://github.com/SeanHogg/Builderforce.ai/blob/main/docs/specs/README.md)). This package serves **Make** and **Run**.
+
+## Quick start
 
 1. Serve `dist/sw.js` from your site, ideally at `/__bfwc/sw.js` so the worker's
    scope stays off the rest of your app. You can resolve its path with
@@ -43,15 +75,6 @@ third-party origins, and same-origin previews are refused by default: read
 strict CSP or an offline host, see
 [Assets fetched at runtime](../../README.md#assets-fetched-at-runtime) for every
 origin the runtime downloads from and how to self-host each one.
-
-New in 2026.11.9: a manifest `command` is a command line (`npm run dev` is
-`npm` with `run dev`; a line with `&&`, `|` or redirects runs as `bfsh -c` on a
-node service), the node provider's decline list checks every command inside a
-shell line, the local launcher page has a "Copy diagnostics" button (labels
-`copyDiagnostics`, `copyDiagnosticsDone`, `copyDiagnosticsFailed`), and
-credential redaction (`scrubString` and the diagnostics report) catches `*_TOKEN=`, `*_PASSWORD=`, JSON keys and
-`Authorization` headers of any scheme. See
-[What's new in 2026.11.32](../../CHANGELOG.md#whats-new-in-20261132).
 
 ### Preview origin headers
 
@@ -259,6 +282,36 @@ bounded (past 64 origins the rest are counted under `*`).
 For an application, `app.diagnostics()` adds each service's state, restarts,
 last exit code and last log lines (see [Applications](#applications-the-app-subpath)).
 
+## Performance
+
+Recorded results, not guarantees: they depend on the machine, the browser and the
+network. They predate release 2026.11.76.
+
+**In a real browser.** Recorded 2026-12-17 in headless Chromium 156 on Windows
+(22 threads, 32 GB), Next.js 14.2.15, median of 3 runs, warm spare worker on.
+
+| Measure | Result |
+|---|---|
+| Runtime boot, cold / warm | 1.5 s / 0.14 s |
+| Preview ready, cold / warm | 1.5 s / 0.18 s |
+| Next.js install | 6.0 s |
+| Next.js boot | 0.83 s |
+| Next.js first page | 6.2 s (range 5.9–7.6 s) |
+
+**Process start.** Recorded 2026-11-29 on an AMD Ryzen 7 7735HS (Windows 11,
+Node 26.13), median of 7 runs, warm spare worker on. Measured in Node with a
+stand-in for the browser's Worker, so it **excludes real browser thread start-up**.
+
+| Files in the project | First start | Repeat start |
+|---:|---:|---:|
+| 100 | 7.4 ms | 0.66 ms |
+| 1,000 | 23.4 ms | 0.39 ms |
+| 10,000 | 263.8 ms | 0.43 ms |
+
+HTTP, WebSocket and concurrency timings are in the
+[repository README](../../README.md#performance). To measure your own project, use
+[Diagnostics](#diagnostics).
+
 ## Offline package cache
 
 Previews load packages at **exact versions** and keep what they load, so a reload
@@ -355,8 +408,8 @@ openInBrowser(launcher.url); // https://localhost:<port>/#token=…
 // later: await launcher.close();
 ```
 
-or `npx bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path]`. It binds
-127.0.0.1 only and serves https, on one port: the launcher page on
+or `npx bfwc-launch [dir] [--env name] [--port n] [--trust] [--ca-dir path] [--host address] [--lan]`. It binds
+127.0.0.1 by default (`--host <address>`, or `--lan` for `0.0.0.0`, opts in to LAN access) and serves https, on one port: the launcher page on
 `https://localhost:<port>`, the relay on `https://127.0.0.1:<port>` and each application on
 its own `https://<key>.localhost:<port>` — per-application origins hold locally, under the
 same https-only preview-origin rules as production (there is no plain-http exception).
@@ -504,6 +557,13 @@ the KV prefix cache, the adaptive CPU/GPU controller and the online learner) is
 (`createKnowledgeMemory`, chunking, vector indexes) lives in
 `@seanhogg/builderforce-memory/knowledge-memory`.
 
+- `createMemoryManager` decides which models stay in memory, with a choice of
+  eviction strategy: `lruStrategy`, `lfuStrategy`, `arcStrategy` or
+  `costAwareStrategy`. `planWorkspace` and `detectPressure` size the workspace, and
+  `createModelCacheSink` spills evicted entries to storage.
+- `createPrefetcher` loads what is likely to be needed next, predicted from history,
+  a graph or the current context.
+
 ```ts
 import { createIdbModelStore } from '@seanhogg/builderforce-local-inference/model-store';
 
@@ -546,6 +606,9 @@ iframe.src = app.getUrl('web')!;
   `projectId` and `name` for a stable `app.applicationId` across launches and
   service changes. `toApplicationSpec` carries over the manifest's `name`.
   Unnamed applications use their service IDs and roots.
+- **Commands.** A manifest `command` is a command line: `npm run dev` is `npm` with
+  `run dev`, and on a Node service a line with `&&`, `|` or redirects runs as
+  `bfsh -c`. In an `ApplicationSpec`, pass `command` and `args` separately, as above.
 - **Order.** A service starts once everything in its `dependsOn` is ready.
   `stop()` stops dependents first: `SIGTERM`, then `SIGKILL` after `stopTimeoutMs`.
 - **Preview.** In the launcher, the preview shows a default website first: the service with
@@ -1317,6 +1380,62 @@ preview 2 component:
   `./assets`) as `<scope>/rust-worker.js` beside `process-worker.js`
   (`node.rustWorkerUrl` otherwise); the preview origin's CSP must allow
   `'wasm-unsafe-eval'`.
+
+## Agents (the `./agents` subpath)
+
+Agents declared in the manifest run inside the environment. The concepts, the
+policy rules and a full manifest are in the
+[root README](../../README.md#autonomous-agents-inside-the-environment).
+
+| Export | What it is |
+|---|---|
+| `createEnvironmentToolPort` | The `env.*` tools (files, commands, preview fetch, service status) bound to one environment |
+| `createRuntimeAgents` | The `runtime.agents.*` tools: list, start, steer, cancel and status |
+| `createAgentsCapability` | The manifest's `agents` as a capability the host loads |
+| `createWorkforceCapability` | The manifest's workforce as a capability, over the engine the host supplies |
+| `createChildRuntimes` | Child environments whose limits can only be narrower than the parent's |
+| `createTranscriptStore` | Durable storage for agent run transcripts |
+| `loadCapabilities` | Runs the hooks of the loaded capabilities in dependency order |
+
+## Recovery (the `./recovery` subpath)
+
+Recovery restores an environment after a crash or a closed tab.
+`claimRuntimeLease` makes sure one tab owns the environment, and
+`createEnvironmentRecovery` checkpoints and restores what the host registers with it:
+
+| Participant | What it covers |
+|---|---|
+| `createVfsParticipant` | The project's files |
+| `createDatabaseParticipant` | Database data |
+| `createServiceParticipant` | The running services |
+| `capabilityParticipants` | The state of loaded capabilities, agents included |
+
+What is kept, and for how long, is in
+[State and persistence](../../README.md#state-and-persistence).
+
+## Other exports
+
+Lower-level exports, for hosts that assemble their own runtime.
+
+| Export | Entry | What it is |
+|---|---|---|
+| `loadEsbuildWasm` | `.` | esbuild compiled to WebAssembly, run off the main thread; one instance per page, shared by the dev server and the production bundler. |
+| `createSwRouter` | `.` | Request routing for the preview service worker, with no worker globals in it. |
+| `ProcessHost` | `.` | Runs processes for the runtime; applications register their service graph on its `portPolicy`. |
+| `watchForPreviewUpdates` | `.` | Watches the files and tells open previews what each burst of edits means (style swap, in-place re-render or reload). Returns the stop function. |
+| `createCacheStoragePackageCache` | `.` | A package cache in Cache Storage, so a reload reuses tarballs; a no-op where Cache Storage is unavailable. |
+| `createWorkersProvider` | `./app` | The provider for `runtime: 'workers'` services (see [Cloudflare Workers](#cloudflare-workers)). |
+| `createValkeyProvider` | `./app` | Serves native Valkey RESP through an attributed virtual TCP port. |
+| `startDatabaseHost` | `./app` | The page side of one database: puts the Postgres gateway on a virtual TCP port and relays each client connection to it. |
+| `claimDatabase` | `./app` | Which tab owns a persistent project database: takes ownership if free, else joins the line for it. |
+| `createJobRunner` | `./app` | Runs a manifest job (`jobs.<name>`) when its trigger fires, inside the target service's filesystem, environment and port policy. |
+| `createManifestScheduler` | `./app` | Fires every cron trigger of the manifest (its `jobs` and its agents' `triggers.cron`) under one lock per application. |
+| Mobile web runtimes (`createMobileWebProvider`, `mobileWebService`, `MOBILE_WEB_PROFILES`, …) | `./app` | The web target of Expo and Capacitor apps; native commands are declined. |
+
+### Valkey (Redis)
+
+A Redis resource runs as Valkey in a worker (`createValkeyProvider`). Persistence
+and storage keys are in the [root README's state table](../../README.md#state-and-persistence).
 
 ## Licence
 
