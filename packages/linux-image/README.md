@@ -20,5 +20,8 @@ finished build, and publishing runs it first. `pnpm test:boot` starts the image 
 ## Licences and source
 
 The scripts are MIT (`LICENSE`). Linux and BusyBox are GPL-2.0, the BIOS files are LGPL and v86 is BSD-2-Clause.
+If you use our scripts, attribution is required; if you build on their ideas, please credit them.
+[NOTICE.md](./NOTICE.md) has the wording.
+
 Each release on GitHub carries the matching source files. `node scripts/build-image.mjs --sources` downloads the same
 files to `sources/`.

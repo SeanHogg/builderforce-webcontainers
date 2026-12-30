@@ -37,7 +37,7 @@ jobs:
       - name: ${{ matrix.script }}
         run: pnpm ${{ matrix.script }}
 
-      # Every publishable package carries the root LICENSE, word for word.
+      # Every publishable package carries and ships the root LICENSE and NOTICE.md, word for word.
       - name: License files
         if: matrix.script == 'test'
         run: node scripts/check-license-files.mjs && node scripts/check-packed-licenses.mjs packages/core packages/browser && node --test scripts/check-license-files.test.mjs scripts/check-packed-licenses.test.mjs

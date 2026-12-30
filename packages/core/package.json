@@ -42,6 +42,7 @@
     "src",
     "README.md",
     "LICENSE",
+    "NOTICE.md",
     "THIRD_PARTY_NOTICES"
   ],
   "scripts": {

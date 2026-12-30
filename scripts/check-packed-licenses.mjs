@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Packs the package folders it is given and fails when a tarball lacks LICENSE or THIRD_PARTY_NOTICES, has another text
- * than the built folder, or still names a workspace dependency. Run after the build.
+ * Packs the package folders it is given and fails when a tarball lacks LICENSE, NOTICE.md or THIRD_PARTY_NOTICES, has
+ * another text than the built folder, or still names a workspace dependency. Run after the build.
  *
  *   node scripts/check-packed-licenses.mjs [--keep <dir>] <package folder>...
  *
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PACKED_FILES = ["LICENSE", "THIRD_PARTY_NOTICES"];
+export const PACKED_FILES = ["LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES"];
 
 /** What is wrong with the one tarball in `packed`, made from the package folder `dir`. */
 export function packedProblems(packed, dir) {

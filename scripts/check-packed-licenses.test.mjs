@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), "packed-licenses-test-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 /** A folder whose own files are `built` and whose tarball holds `packed`. */
-function pack(name, packed, built = { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "Node.js\n" }) {
+function pack(name, packed, built = { LICENSE: "MIT\n", "NOTICE.md": "Keep it\n", THIRD_PARTY_NOTICES: "Node.js\n" }) {
   const dir = join(root, name);
   mkdirSync(join(dir, "package"), { recursive: true });
   for (const [file, text] of Object.entries(built)) writeFileSync(join(dir, file), text);
@@ -22,7 +22,8 @@ function pack(name, packed, built = { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "No
 
 test("regression: a tarball without a licence file, with an empty one or with another text is refused", () => {
   // regression: the publish step packed whatever `files` named, so a missing THIRD_PARTY_NOTICES went out unseen.
-  assert.deepEqual(pack("whole", { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "Node.js\n" }), []);
+  assert.deepEqual(pack("whole", { LICENSE: "MIT\n", "NOTICE.md": "Keep it\n", THIRD_PARTY_NOTICES: "Node.js\n" }), []);
+  assert.match(pack("unattributed", { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "Node.js\n" }).join(), /has no NOTICE\.md/);
   assert.match(pack("lacking", { LICENSE: "MIT\n" }).join(), /has no THIRD_PARTY_NOTICES/);
   assert.match(pack("empty", { LICENSE: " \n", THIRD_PARTY_NOTICES: "Node.js\n" }).join(), /LICENSE is empty/);
   assert.match(pack("stale", { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "old\n" }).join(), /THIRD_PARTY_NOTICES is not the one in/);
@@ -54,7 +55,7 @@ test("regression: each package's tarball is kept in its own directory, and a wor
     assert.deepEqual(readdirSync(join(root, "kept", folder)), [`${name.slice(1).replace("/", "-")}-1.0.0.tgz`]);
     assert.deepEqual(readdirSync(dir), ["package.json"]);
   }
-  const files = { LICENSE: "MIT\n", THIRD_PARTY_NOTICES: "Node.js\n" };
+  const files = { LICENSE: "MIT\n", "NOTICE.md": "Keep it\n", THIRD_PARTY_NOTICES: "Node.js\n" };
   assert.match(pack("ranged", { ...files, "package.json": JSON.stringify({ dependencies: { a: "workspace:^" } }) }).join(), /still has a workspace: range/);
 });
 
@@ -63,7 +64,7 @@ test("regression: a real pnpm packs, also on Windows and in a folder whose path 
   const dir = join(root, "with space & more");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@s/real", version: "1.0.0" }));
-  for (const file of ["LICENSE", "THIRD_PARTY_NOTICES"]) writeFileSync(join(dir, file), "text\n");
+  for (const file of ["LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES"]) writeFileSync(join(dir, file), "text\n");
   packInto(dir, join(root, "out of it"));
   assert.deepEqual(packedProblems(join(root, "out of it"), dir), []);
 });
