@@ -17,8 +17,8 @@ export const ALPINE = {
       origin: 'linux-lts',
       buildFilesCommit: '58ecc27a083ca0d6a1ee0cef234bc965f56dbb9a',
       sources: [
-        'https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz',
-        'https://cdn.kernel.org/pub/linux/kernel/v6.x/patch-6.18.71.xz',
+        { url: 'https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.tar.xz', sha256: '9106a4605da9e31ff17659d958782b815f9591ab308d03b0ee21aad6c7dced4b' },
+        { url: 'https://cdn.kernel.org/pub/linux/kernel/v6.x/patch-6.18.71.xz', sha256: '60e6e4de75f61a06a1d41f095af1b250527e9648332f6b68134c1479905329a4' },
       ],
     },
     {
@@ -27,7 +27,7 @@ export const ALPINE = {
       sha256: 'c2e3ba4055b234aa52665efb19a4c5fdae6c639fa9a61d6d6b25a44279cefeeb',
       origin: 'busybox',
       buildFilesCommit: 'f6af83adcb64af9bf1f0cdb7f6955f17775e38d1',
-      sources: ['https://busybox.net/downloads/busybox-1.37.0.tar.bz2'],
+      sources: [{ url: 'https://busybox.net/downloads/busybox-1.37.0.tar.bz2', sha256: '3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4' }],
     },
   ],
 };

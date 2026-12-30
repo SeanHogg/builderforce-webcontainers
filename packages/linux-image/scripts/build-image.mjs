@@ -1,12 +1,13 @@
 /**
  * Builds `image/`: the kernel and BusyBox from pinned Alpine packages, the BIOS files, v86's WebAssembly and
- * `manifest.json` with each boot file's SHA-256. Needs only Node. `--sources` writes the GPL sources to `sources/` too.
+ * `manifest.json` with each boot file's SHA-256. `--sources` uses Git to write the GPL sources to `sources/` too.
  */
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { untar } from '@seanhogg/builderforce-webcontainers-core';
+import { writeSources } from './releaseSources.mjs';
 import { writeCpio } from './cpio.mjs';
 import { ALPINE, BOOT_FILES, IMAGE_DIR, KERNEL_MODULES, LEGAL_FILES, PACKAGE_DIR, PINNED_DOWNLOADS, sha256 } from './imagePins.mjs';
 
@@ -74,19 +75,6 @@ async function initramfs(kernel, busybox) {
   ]);
 }
 
-async function writeSources() {
-  const dir = join(PACKAGE_DIR, 'sources');
-  await mkdir(dir, { recursive: true });
-  const files = ALPINE.packages.flatMap(({ origin, version, buildFilesCommit, sources }) => [
-    ...sources.map((url) => ({ url, name: basename(url) })),
-    {
-      url: `https://gitlab.alpinelinux.org/alpine/aports/-/archive/${buildFilesCommit}/aports.tar.gz?path=main/${origin}`,
-      name: `alpine-${origin}-${version}-build-files.tar.gz`,
-    },
-  ]);
-  await Promise.all(files.map(async ({ url, name }) => writeFile(join(dir, name), await download(url))));
-}
-
 const writeImageFile = (name, bytes) => writeFile(join(IMAGE_DIR, name), bytes);
 
 await rm(IMAGE_DIR, { recursive: true, force: true });
@@ -101,7 +89,7 @@ await Promise.all([
   writeImageFile('legal/packages.json', `${JSON.stringify(ALPINE, null, 2)}\n`),
   ...PINNED_DOWNLOADS.map(async ({ url, to, sha256: expected }) => writeImageFile(to, checked(url, await download(url), expected))),
 ]);
-if (process.argv.includes('--sources')) await writeSources();
+if (process.argv.includes('--sources')) await writeSources(join(PACKAGE_DIR, 'sources'), ALPINE.packages, download);
 // The one file every package of this repository carries its third-party licence texts in.
 const texts = await Promise.all(LEGAL_FILES.map(async (name) => `${name}\n\n${(await readFile(join(IMAGE_DIR, name), 'utf8')).trim()}\n`));
 await writeFile(join(PACKAGE_DIR, 'THIRD_PARTY_NOTICES'), texts.join(`\n${'-'.repeat(78)}\n\n`));

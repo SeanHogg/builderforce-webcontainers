@@ -20,6 +20,7 @@
   "scripts": {
     "build:image": "node scripts/build-image.mjs",
     "check:image": "node scripts/check-image.mjs",
+    "test": "node --test scripts/releaseSources.test.mjs",
     "test:boot": "node scripts/boot-test.mjs",
     "prepublishOnly": "node scripts/check-image.mjs"
   },

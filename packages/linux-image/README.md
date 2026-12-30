@@ -24,4 +24,5 @@ If you use our scripts, attribution is required; if you build on their ideas, pl
 [NOTICE.md](./NOTICE.md) has the wording.
 
 Each release on GitHub carries the matching source files. `node scripts/build-image.mjs --sources` downloads the same
-files to `sources/`.
+files to `sources/`. This option needs Git. It archives only each package’s build directory from the pinned
+commit of Alpine’s GitHub mirror. The Linux sources, patch and BusyBox tarball must match their pinned SHA-256.
