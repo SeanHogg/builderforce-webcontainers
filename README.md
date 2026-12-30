@@ -221,21 +221,23 @@ project, use [`diagnostics()`](packages/browser/README.md#diagnostics).
 
 ## How it compares
 
+**BuilderForce Runtime wins 7 of the 10 comparisons below, and both products cover the other 3.**
 
-| | BuilderForce Runtime | StackBlitz WebContainers |
-|---|---|---|
-| Licence | MIT. Fork it, ship it, sell it. A small badge is on by default; `attribution: false` switches it off ([Attribution](#attribution)). | Proprietary. Free tier non-commercial, attribution required. |
-| Session cap | None | 25,000 API sessions/month on the free tier |
-| Cross-origin isolation (COOP/COEP) | **Not required**: embeds and third-party scripts keep working | Required |
-| Compiler / package source | Pluggable ports: swap esbuild for SWC, esm.sh for your own mirror | Fixed |
-| Errors | Uncaught errors in the preview are posted to the host page | — |
-| Load diagnostics | `runtime.diagnostics()`: phase timings, package CDN and per-origin requests, slowest origins, cold/warm cache, and what could not be measured ([Diagnostics](packages/browser/README.md#diagnostics)) | — |
-| Blocked-request reports | `runtime.onCspViolation(listener)`: the directive and origin the preview's CSP blocked, no paths ([Preview origin headers](packages/browser/README.md#preview-origin-headers)) | — |
-| Production build, type-check | In the browser: `runtime.build()`, `createChecker()` | Via `npm run build` / `tsc` in the container |
-| Node.js programs and servers, `npm install`, shell | Yes: one Web Worker per process, still no COOP/COEP (limits in [ROADMAP](ROADMAP.md)) | Yes |
-| Linux container images | Yes: public `linux/386` images and Dockerfiles, each in a virtual machine in the page ([limits](#containers)) | — |
-| Autonomous agents with scoped MCP tools | Yes: declared by role, allowlisted tools, typed refusals ([details](#autonomous-agents-inside-the-environment)) | — |
+| | BuilderForce Runtime | StackBlitz WebContainers | Winner |
+|---|---|---|---|
+| Licence | MIT. Fork it, ship it, sell it. A small badge is on by default; `attribution: false` switches it off ([Attribution](#attribution)). | Commercial production use needs a [paid licence](https://webcontainers.io/enterprise) | **BuilderForce** |
+| Cross-origin isolation (COOP/COEP) | **Not required**: embeds and third-party scripts keep working | [Required](https://webcontainers.io/guides/configuring-headers), except through a Chromium origin trial | **BuilderForce** |
+| Compiler / package source | Pluggable ports: swap esbuild for SWC, esm.sh for your own mirror | Private npm registries on the Enterprise plan | **BuilderForce** |
+| Load diagnostics | `runtime.diagnostics()`: phase timings, package CDN and per-origin requests, slowest origins, cold/warm cache, and what could not be measured ([Diagnostics](packages/browser/README.md#diagnostics)) | — | **BuilderForce** |
+| Blocked-request reports | `runtime.onCspViolation(listener)`: the directive and origin the preview's CSP blocked, no paths ([Preview origin headers](packages/browser/README.md#preview-origin-headers)) | — | **BuilderForce** |
+| Linux container images | Yes: public `linux/386` images and Dockerfiles, each in a virtual machine in the page ([limits](#containers)) | — | **BuilderForce** |
+| Autonomous agents with scoped MCP tools | Yes: declared by role, allowlisted tools, typed refusals ([details](#autonomous-agents-inside-the-environment)) | — | **BuilderForce** |
+| Preview errors | Uncaught errors in the preview are posted to the host page | Yes, with [`forwardPreviewErrors`](https://webcontainers.io/api) | Both |
+| Production build, type-check | In the browser: `runtime.build()`, `createChecker()` | Via `npm run build` / `tsc` in the container | Both |
+| Node.js programs and servers, `npm install`, shell | Yes: one Web Worker per process, still no COOP/COEP | Yes | Both |
 
+StackBlitz's column comes from its public documentation, checked 2026-12-30. A dash means the feature is
+not documented there. This compares features, not speed: the two have not been timed against each other.
 
 It runs **frontend apps** (Vite with React, Vue or Svelte, Create React App,
 Angular 17–20, static sites), which it previews, builds for deployment and type-checks; and
@@ -248,7 +250,7 @@ twins (`esbuild` → `esbuild-wasm`, `rollup` → `@rollup/wasm-node`, napi-rs
 `-wasm32-wasip1` builds first, over `node:wasi`, then `-wasm32-wasi`). Nuxt does
 not run yet: Nuxt 3's parser has only a threaded WebAssembly build, which needs
 cross-origin isolation, and Nuxt 4 stalls during start-up (see the
-[ROADMAP](ROADMAP.md)). The roadmap is how it closes the rest of the gap.
+[ROADMAP](ROADMAP.md)).
 
 
 ## Guides
