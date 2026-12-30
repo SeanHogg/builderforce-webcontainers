@@ -142,7 +142,7 @@
     "drizzle-orm": "^0.45.4",
     "esbuild-wasm": "^0.24.0",
     "ignore": "^7.0.5",
-    "node-forge": "^1.4.4",
+    "node-forge": "^1.5.0",
     "smol-toml": "1.9.1",
     "workers-qb": "1.16.0"
   },
