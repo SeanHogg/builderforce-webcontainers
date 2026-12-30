@@ -8,10 +8,15 @@ import { aggregateResources, isMeasure, parseMemorySample, parseUnavailable, typ
 /** A Worker's `usage` report, or undefined when it is not one (a Worker's message is never trusted). A `cpuPercent` in it is dropped: only the page works that out. */
 export function parseResourceReport(value: unknown): ResourceReport | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { cpuMs, cpuEstimated, memory } = value as Record<string, unknown>;
+  const { cpuMs, cpuEstimated, memory, sampledPeakAgentBytes } = value as Record<string, unknown>;
   const reading = parseMemorySample(memory) ?? parseUnavailable(memory);
   if (!isMeasure(cpuMs) || !reading) return undefined;
-  return { cpuMs, ...(cpuEstimated === true ? { cpuEstimated } : {}), memory: reading };
+  return {
+    cpuMs,
+    ...(cpuEstimated === true ? { cpuEstimated } : {}),
+    memory: reading,
+    ...(isMeasure(sampledPeakAgentBytes) ? { sampledPeakAgentBytes } : {}),
+  };
 }
 
 /** `next` with its CPU as a share of one core since `previous`; without one on the first report, or when CPU went backwards. */

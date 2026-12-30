@@ -72,6 +72,14 @@ Exported from `src/index.ts`:
 For the in-browser runtime, use
 [`@seanhogg/builderforce-webcontainers`](../browser).
 
+## Memory diagnostics
+
+Where the browser allows whole-agent measurements, `createUsageSampler().report()`, service diagnostics and
+the guest's `process.resourceUsage()` expose `sampledPeakAgentBytes`. The field is absent until a successful reading.
+The sampler probes in the background at most once every 30 seconds, so it can miss short spikes. A reading
+includes the page and other workers. Use it to investigate memory growth. It cannot verify a training job’s
+peak memory or qualify a model for automatic promotion.
+
 ## Performance
 
 The published timings cover this package and the browser runtime working together,

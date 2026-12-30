@@ -11,6 +11,14 @@ import { fakeProvider, stubRuntime } from './app-fakeProvider.js';
 const report = (cpuMs: number, heap = 100): ResourceReport => ({ cpuMs, memory: { available: true, heapUsedBytes: heap, heapTotalBytes: heap * 2 } });
 
 describe('parseResourceReport', () => {
+  it('regression: only carries a measured agent peak from a worker with no heap reading', () => {
+    const message = { cpuMs: 1, memory: { available: false, reason: 'no api' } };
+    expect(parseResourceReport({ ...message, sampledPeakAgentBytes: 123 })?.sampledPeakAgentBytes).toBe(123);
+    for (const invalid of ['123', -1, NaN, Infinity]) {
+      expect(parseResourceReport({ ...message, sampledPeakAgentBytes: invalid })).toEqual(message);
+    }
+  });
+
   it('accepts a measured report and an explicit unavailable one', () => {
     expect(parseResourceReport(report(5))).toEqual(report(5));
     expect(parseResourceReport({ cpuMs: 1, memory: { available: false, reason: 'no api' } })).toEqual({ cpuMs: 1, memory: { available: false, reason: 'no api' } });

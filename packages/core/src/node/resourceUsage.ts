@@ -28,6 +28,8 @@ export interface ResourceReport {
   /** `cpuMs` comes from a {@link createBusySampler}, not from metered callbacks. */
   cpuEstimated?: true;
   memory: Measured<MemorySample>;
+  /** Largest observed whole-agent reading since sampling began. This includes the page and other workers. */
+  sampledPeakAgentBytes?: number;
 }
 
 /** The slice of `performance` read here (Chromium's non-standard `memory`, and the isolated-page API). */
@@ -134,7 +136,7 @@ export async function probeAgentMemory(
   }
   try {
     const { bytes } = await perf.measureUserAgentSpecificMemory();
-    return Number.isFinite(bytes) ? { available: true, bytes } : { available: false, reason: 'measureUserAgentSpecificMemory returned no byte count.' };
+    return isMeasure(bytes) ? { available: true, bytes } : { available: false, reason: 'measureUserAgentSpecificMemory returned no byte count.' };
   } catch (error) {
     return { available: false, reason: `measureUserAgentSpecificMemory failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -156,6 +158,7 @@ export function createUsageSampler(options: UsageSamplerOptions = {}): { report(
   const cpuMs = options.cpuMs ?? realmCpuMs;
   const now = options.now ?? hostNow;
   let resident: number | undefined;
+  let sampledPeakAgentBytes: number | undefined;
   let probing = false;
   let probedAt = -Infinity;
 
@@ -165,6 +168,7 @@ export function createUsageSampler(options: UsageSamplerOptions = {}): { report(
     probedAt = now();
     void probeAgentMemory(perf).then((reading) => {
       probing = false;
+      if (reading.available) sampledPeakAgentBytes = Math.max(sampledPeakAgentBytes ?? 0, reading.bytes);
       resident = reading.available ? reading.bytes : undefined; // an unavailable reading simply leaves residentBytes out of the report
     });
   };
@@ -173,7 +177,11 @@ export function createUsageSampler(options: UsageSamplerOptions = {}): { report(
     report() {
       refreshResident();
       const heap = probeHeap(perf);
-      return { cpuMs: cpuMs(), memory: heap.available && resident !== undefined ? { ...heap, residentBytes: resident } : heap };
+      return {
+        cpuMs: cpuMs(),
+        memory: heap.available && resident !== undefined ? { ...heap, residentBytes: resident } : heap,
+        ...(sampledPeakAgentBytes !== undefined ? { sampledPeakAgentBytes } : {}),
+      };
     },
   };
 }
@@ -193,6 +201,8 @@ export interface CpuReading {
 export interface ServiceResources {
   /** Live processes counted below. */
   processes: number;
+  /** Largest agent-wide memory sample seen by any live worker, including when the heap API is absent. */
+  sampledPeakAgentBytes?: number;
   /** CPU milliseconds of its live processes and those that already ended (its restarts included); unavailable while a live process has not reported. */
   cpu: Measured<CpuReading>;
   /** Heap of its live processes: summed over those that reported one (`processesMeasured`), or why none did. */
@@ -203,6 +213,12 @@ export interface ServiceResources {
 export function aggregateResources(live: readonly (ResourceReport | undefined)[], endedCpuMs: number): ServiceResources {
   const reports = live.filter((report): report is ResourceReport => report !== undefined);
   const measured = reports.flatMap((report) => (report.memory.available ? [report.memory] : []));
+  // Workers can see the same agent. Never add their agent-wide observations.
+  let highest: number | undefined;
+  for (const { sampledPeakAgentBytes } of reports) {
+    if (isMeasure(sampledPeakAgentBytes)) highest = Math.max(highest ?? 0, sampledPeakAgentBytes);
+  }
+  const peak = highest === undefined ? {} : { sampledPeakAgentBytes: highest };
   const ms = endedCpuMs + reports.reduce((sum, report) => sum + report.cpuMs, 0);
   const percents = reports.flatMap((report) => (report.cpuPercent === undefined ? [] : [report.cpuPercent]));
   const cpu: ServiceResources['cpu'] =
@@ -217,6 +233,7 @@ export function aggregateResources(live: readonly (ResourceReport | undefined)[]
   if (measured.length === 0) {
     const reason = reports.find((report) => !report.memory.available)?.memory;
     return {
+      ...peak,
       processes: live.length,
       cpu,
       memory: { available: false, reason: reason && !reason.available ? reason.reason : live.length === 0 ? 'No live process to measure.' : 'No process has reported yet.' },
@@ -225,6 +242,7 @@ export function aggregateResources(live: readonly (ResourceReport | undefined)[]
   const residents = measured.filter((sample) => sample.residentBytes !== undefined);
   const wasm = measured.flatMap((sample) => (sample.wasmBytes === undefined ? [] : [sample.wasmBytes]));
   return {
+    ...peak,
     processes: live.length,
     cpu,
     memory: {
@@ -272,5 +290,6 @@ export function parseServiceResources(value: unknown): ServiceResources | undefi
   const memory: ServiceResources['memory'] | undefined = sample
     ? isMeasure(value.memory.processesMeasured) ? { ...sample, processesMeasured: value.memory.processesMeasured } : undefined
     : parseUnavailable(value.memory);
-  return cpu && memory ? { processes: value.processes, cpu, memory } : undefined;
+  const peak = isMeasure(value.sampledPeakAgentBytes) ? { sampledPeakAgentBytes: value.sampledPeakAgentBytes } : {};
+  return cpu && memory ? { processes: value.processes, cpu, memory, ...peak } : undefined;
 }

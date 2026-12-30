@@ -2,15 +2,17 @@
  * Measured resource usage (WC-G024): the CPU meter, the memory probes with and without the engine's APIs, how a service's
  * processes add up, and `process.resourceUsage()` / `memoryUsage()` as guest code sees them.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AGENT_MEMORY_INTERVAL_MS,
   aggregateResources,
   CpuMeter,
   createUsageSampler,
+  parseServiceResources,
   probeAgentMemory,
   probeHeap,
   realmCpuMs,
+  realmUsage,
   trackMeter,
   type ResourceReport,
 } from '../../src/node/resourceUsage.js';
@@ -84,6 +86,29 @@ describe('memory probes', () => {
 });
 
 describe('createUsageSampler', () => {
+  it('regression: isolated workers retain the highest whole-agent sample even without a heap API', async () => {
+    const time = clock();
+    let bytes = -1;
+    const sampler = createUsageSampler({
+      perf: { measureUserAgentSpecificMemory: async () => ({ bytes }) },
+      now: time.now,
+    });
+    for (const next of [-1, 0, 128, 32, NaN]) {
+      bytes = next;
+      time.advance(AGENT_MEMORY_INTERVAL_MS);
+      sampler.report();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      const sample = sampler.report();
+      expect(sample.memory.available).toBe(false);
+      expect(sample.sampledPeakAgentBytes).toBe(next === -1 ? undefined : next === 0 ? 0 : 128);
+    }
+    const reports = [sampler.report(), { ...sampler.report(), sampledPeakAgentBytes: 96 }];
+    const usage = aggregateResources(reports, 0);
+    expect(usage.sampledPeakAgentBytes).toBe(128);
+    expect(parseServiceResources(usage)).toEqual(usage);
+    expect(parseServiceResources({ ...usage, sampledPeakAgentBytes: Infinity })?.sampledPeakAgentBytes).toBeUndefined();
+  });
+
   it('reports the CPU total and the heap, and adds the agent memory once its background measurement lands', async () => {
     const time = clock();
     time.advance(AGENT_MEMORY_INTERVAL_MS);
@@ -129,6 +154,23 @@ describe('aggregateResources', () => {
 });
 
 describe('process.resourceUsage() in a node process', () => {
+  it('regression: a guest can distinguish the agent sample from unavailable process RSS', async () => {
+    const mock = vi.spyOn(realmUsage, 'report').mockReturnValue({
+      cpuMs: 0,
+      memory: { available: false, reason: 'no heap API' },
+      sampledPeakAgentBytes: 8192,
+    });
+    try {
+      const { output, code } = await runNode({
+        'index.js': `const r = process.resourceUsage(); console.log(JSON.stringify([r.sampledPeakAgentBytes, r.unavailable.fields]));`,
+      });
+      expect(code).toBe(0);
+      expect(JSON.parse(output.trim())).toEqual([8192, expect.arrayContaining(['maxRSS'])]);
+    } finally {
+      mock.mockRestore();
+    }
+  });
+
   it('regression: process.resourceUsage reports measured cpu time, not constants', async () => {
     const { output, code } = await runNode({
       'index.js': `

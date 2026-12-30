@@ -23,9 +23,10 @@ export function startEngineUsageReporter(post: (report: ResourceReport) => void,
   const stop = startUsageReporter({
     post,
     report() {
-      const { cpuMs, memory } = sampler.report();
+      const sample = sampler.report();
+      const { memory } = sample;
       const wasm = wasmBytes();
-      return { cpuMs, cpuEstimated: true, memory: memory.available && wasm !== undefined ? { ...memory, wasmBytes: wasm } : memory };
+      return { ...sample, cpuEstimated: true, memory: memory.available && wasm !== undefined ? { ...memory, wasmBytes: wasm } : memory };
     },
   });
   return () => {

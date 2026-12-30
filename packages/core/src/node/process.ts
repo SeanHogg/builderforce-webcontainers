@@ -279,9 +279,12 @@ export function createProcess(options: ProcessOptions): NodeProcess {
       return Object.defineProperty(usage, 'unavailable', { value: { fields: ['system'], reason: 'A browser does not split user and system CPU time.' } });
     },
     resourceUsage: () => {
-      const heap = realmUsage.report().memory;
+      const { memory: heap, sampledPeakAgentBytes } = realmUsage.report();
       const resident = heap.available ? heap.residentBytes : undefined;
-      const usage = { userCPUTime: cpuMicros(), systemCPUTime: 0, maxRSS: resident === undefined ? 0 : Math.round(resident / 1024) };
+      const usage = {
+        userCPUTime: cpuMicros(), systemCPUTime: 0, maxRSS: resident === undefined ? 0 : Math.round(resident / 1024),
+        ...(sampledPeakAgentBytes !== undefined ? { sampledPeakAgentBytes } : {}),
+      };
       const fields = ['systemCPUTime', ...(resident === undefined ? ['maxRSS'] : [])];
       return Object.defineProperty(usage, 'unavailable', {
         value: { fields, reason: 'A browser does not split system CPU time, and reports resident memory only on a cross-origin isolated page.' },
